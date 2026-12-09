@@ -1,0 +1,13 @@
+diff --git a/duel.h b/duel.h
+index 35926aa..e0d8359 100644
+--- a/duel.h
++++ b/duel.h
+@@ -76,6 +76,8 @@ public:
+ 	explicit duel(const OCG_DuelOptions& options, bool& valid_lua_lib);
+ 	~duel();
+ 	void clear();
++	// ygo-zero: replace the duel's RNG state (honest-search root reseed: one future coin/dice stream per world).
++	void reseed_random(const std::array<uint64_t, 4>& state) { random = RNG::Xoshiro256StarStar(state); }
+ 	
+ 	card* new_card(uint32_t code);
+ 	template<typename... Args>

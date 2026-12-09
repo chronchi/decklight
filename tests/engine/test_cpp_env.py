@@ -9,7 +9,7 @@ import pytest
 from decklight.engine.duel import DuelConfig
 from decklight.engine.env import PyEnv
 
-cpp_env = pytest.importorskip("decklight.engine.cpp_env", reason="extension not built: scripts/build_ext.sh")
+cpp_env = pytest.importorskip("decklight.engine.cpp_env", reason="extension not built: scripts/dev/build_ext.sh")
 
 
 def lockstep(engine, config, seed, max_steps=100_000):

@@ -68,12 +68,14 @@ def main() -> None:
     if len(cards) < 50:
         print(f"ALERT build_mock_cards: only {len(cards)} cards", file=sys.stderr)
         sys.exit(2)
+    snake = dict(decks["snake-eye"])
+    snake["side"] = [15693423, 15693423, 15693423]   # Evenly Matched, Side only: the library's Side search fixture
     user = [
-        {"id": "my-snake-eye-3fa21c", "name": "My Snake-Eye", "updated": "2026-11-12T21:40:00",
-         **decks["snake-eye"]},
+        {"id": "my-snake-eye-3fa21c", "name": "My Snake-Eye", "updated": "2026-11-12T21:40:00", **snake,
+         "state": "ready", "rev": 4},
         {"id": "ryzeal-test-8b01d2", "name": "Ryzeal test", "updated": "2026-11-10T18:05:00",
          "main": decks["ryzeal-mitsurugi-meta1"]["main"][:36], "extra": decks["ryzeal-mitsurugi-meta1"]["extra"],
-         "side": []},
+         "side": [], "state": "draft", "rev": 2},
     ]
     out = ROOT / "web/mock/deckbuilder.json"
     out.write_text(json.dumps({"cards": cards, "decks": user}, ensure_ascii=False, separators=(",", ":")) + "\n")

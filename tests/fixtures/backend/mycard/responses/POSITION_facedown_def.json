@@ -1,0 +1,23 @@
+{
+ "canonical": {
+  "args": [
+   8
+  ],
+  "fn": "int32"
+ },
+ "canonical_hex": "08000000",
+ "form": "int32",
+ "message": {
+  "class": "SelectPosition",
+  "code": 777,
+  "player": 0,
+  "positions": 10
+ },
+ "name": "POSITION_facedown_def",
+ "native_hex": "08000000",
+ "native_len": 4,
+ "sources": [
+  "data/cache/mycard/src/core/playerop.cpp:478-514"
+ ],
+ "why": "POSITION reads ivalue[0]: one POS_* bit that is offered."
+}

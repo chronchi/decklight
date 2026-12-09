@@ -1,0 +1,8 @@
+/* build/rust/libygoenv_capi_rs.so exports only the C ABI (ygo_*); the C++ core, the env's C++ symbols and
+ * the Rust core's OCG_* stay local, so this library never interposes on the statically linked C++ core. */
+{
+  global:
+    ygo_*;
+  local:
+    *;
+};

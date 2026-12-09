@@ -13,6 +13,10 @@ typedef struct ygo_engine ygo_engine;
 typedef struct ygo_env ygo_env;
 typedef struct ygo_decision ygo_decision;
 
+// The core this env drives: "rust" when compiled with -DYGOENV_RUST (tsoj's libocgcore_rs), else "cpp"
+// (EDOPro's ygopro-core). A process can hold both (static C++ env and the dlopened Rust one).
+const char* ygo_core_name(void);
+
 // Layout check for the Rust mirror of ygo::Obs: total size and the byte offset of field i (in declaration order:
 // cards, card_mask, card_known, known_code, priv_code, global, chain, chain_mask, actions, action_mask, history,
 // history_mask, hist_long, hist_long_mask); offset(i) for i >= 14 returns SIZE_MAX.
@@ -50,6 +54,34 @@ ygo_env* ygo_env_new(ygo_engine* e, const uint32_t* main0, size_t n_main0, const
                      size_t n_seed_state, const uint8_t* team_order, size_t n_team_order, int edopro_add, int auto_single,
                      char* err, size_t err_len);
 void ygo_env_free(ygo_env* env);
+
+// ---- belief worlds (wsp adopt) -------------------------------------------------------------
+// The sync fields an adopted world takes from the viewer's env (`Env::viewer_book`): needed size,
+// copies only if it fits. 0 when the env has no duel (call `reset` first).
+size_t ygo_env_viewer_book(const ygo_env* env, uint8_t* buf, size_t cap);
+// Adopt the in-process belief reconstruction's duel (`handle`, from `OCG_ExtBeliefAdopt`) for
+// `viewer`, with the viewer's serialized book (`ygo_env_viewer_book`) and the reconstruction's
+// pending prompt (`pending_hex`). Config arguments are `ygo_env_new`'s. NULL on error (message in
+// `err`); the Rust-core build only (the C++ build always fails).
+ygo_env* ygo_env_adopt_book(ygo_engine* e, const uint32_t* main0, size_t n_main0, const uint32_t* extra0,
+                            size_t n_extra0, const uint32_t* main1, size_t n_main1, const uint32_t* extra1,
+                            size_t n_extra1, uint64_t seed, uint64_t flags, uint32_t lp, uint32_t hand,
+                            uint32_t draw, const uint64_t* seed_state, size_t n_seed_state,
+                            const uint8_t* team_order, size_t n_team_order, int edopro_add, const uint8_t* book,
+                            size_t book_len, int32_t viewer, uint64_t handle, const char* pending_hex,
+                            int auto_single, char* err, size_t err_len);
+
+// A full, independent copy of `env` at its current state (`Env::clone`: without the Rust core). Belief worlds
+// branch from a world's root env exactly like Python's `WindowSearch._branch_envs` (`root.clone()`, then a step
+// per candidate); replaying the world's (config, prefix) instead is a different duel (its orders, stand-ins and
+// past responses are not in the config). NULL on error (message in `err`); the C++ build always fails there
+// because ygopro-core has no `OCG_DuelClone`.
+ygo_env* ygo_env_clone(const ygo_env* env, char* err, size_t err_len);
+
+// The codes the viewer of player `p`'s hand knows are in it without knowing which card (`Duel::hand_floating`,
+// sorted, with multiplicity; the Python `SeenTracker.floating` / `CppEnv.hand_floating`). Needed size; copies
+// only if it fits. 0 = no duel / no such code.
+size_t ygo_env_hand_floating(const ygo_env* env, int32_t p, uint32_t* out, size_t cap);
 
 // reset/step: 1 = a decision is pending and `obs` (an ygo::Obs, ygo_obs_size() bytes) holds it; 0 = the duel ended
 // (`obs` untouched); -1 = error (message in err).

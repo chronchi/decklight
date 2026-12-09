@@ -133,8 +133,7 @@ def test_saved_games_replay_and_render(engine, decks, tmp_path):
         d = tmp_path / "games" / "test" / str(k)
         d.mkdir(parents=True)
         (d / "state.json").write_text(json.dumps(st))
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-    from render_games import main as render_main
+    from scripts.app.render_games import main as render_main
 
     render_main([str(tmp_path), "--decisions"])
     txts = sorted(tmp_path.rglob("game.txt"))

@@ -1,0 +1,27 @@
+{
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "edopro_fields": {
+  "code": 423706,
+  "loc": {
+   "controller": 0,
+   "location": 4,
+   "position": 8,
+   "sequence": 0
+  }
+ },
+ "expected_hex": "361a77060000040000000008000000",
+ "mycard_fields": {
+  "code": 423706,
+  "loc": {
+   "controller": 0,
+   "location": 4,
+   "position": 8,
+   "sequence": 0
+  }
+ },
+ "mycard_length": 9,
+ "name": "SET",
+ "type": 54,
+ "writer": "operations.cpp:2407-2409,2485,2613",
+ "writer_note": "Monster set from hand: code u32 + old packed location; canonical code + loc_info. Both cores keep the code and write position 0x8 (face-down defence)."
+}

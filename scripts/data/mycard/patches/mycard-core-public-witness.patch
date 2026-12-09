@@ -1,0 +1,220 @@
+--- a/card.cpp
++++ b/card.cpp
+@@ -157,6 +157,208 @@
+ 	else
+ 		query_flag &= ~flag;
+ }
++/* =====================================================================================
++ * ADR 0013 stage 1a.0 test-only conditional-public witness.
++ *
++ * This block is applied by scripts/data/mycard/patches/mycard-core-public-witness.patch to the
++ * unpatched pin 1f7769c and lives in its own build directory. It is NOT the release or the
++ * writer-metadata patch and no release symbol allowlist accepts it.
++ *
++ * It evaluates EDOPro's canonical predicate at the exact insertion point (after the
++ * QUERY_STATUS block, before the QUERY_LSCALE branches) and records the result out of band.
++ * Nothing here writes into `buf`, `query_flag` or `q_cache`; the only mutation is the one the
++ * predicate itself performs through `is_affected_by_effect` (a condition may bump field_id,
++ * set EFFECT_STATUS_AVAILABLE or change Lua state). That mutation is the direct shadow's
++ * measured cost, never a released behaviour.
++ *
++ * The candidate census is a pure key scan over the five containers, with no availability or
++ * target filter. `public_witness_evaluate` is single-threaded by contract (one duel per
++ * process); the harness asserts that.
++ * ===================================================================================== */
++namespace public_witness {
++constexpr uint32_t MAX_ROWS = 8192;
++constexpr uint32_t ROW_SIZE = 48;
++
++struct row {
++	uint64_t cardid;
++	uint32_t location;
++	uint32_t position;
++	uint32_t status;
++	int32_t field_id_before;
++	int32_t field_id_after;
++	int32_t error_before;
++	int32_t error_after;
++	uint16_t sequence;
++	uint8_t flags;
++	uint8_t containers;
++	uint8_t diag;
++	uint8_t evaluated;
++	uint16_t rsvd;
++	uint32_t rsvd2;
++};
++
++static row rows[MAX_ROWS];
++static uint32_t row_count = 0;
++static uint32_t dropped = 0;
++static uint32_t sequence = 0;
++static uint32_t enabled = 0;
++static uint32_t errors = 0;
++static uint32_t chain_null = 0;
++
++static void put_u16(uint8_t*& p, uint16_t v) {
++	p[0] = (uint8_t)(v & 0xff);
++	p[1] = (uint8_t)((v >> 8) & 0xff);
++	p += 2;
++}
++static void put_u32(uint8_t*& p, uint32_t v) {
++	p[0] = (uint8_t)(v & 0xff);
++	p[1] = (uint8_t)((v >> 8) & 0xff);
++	p[2] = (uint8_t)((v >> 16) & 0xff);
++	p[3] = (uint8_t)((v >> 24) & 0xff);
++	p += 4;
++}
++static void put_u64(uint8_t*& p, uint64_t v) {
++	put_u32(p, (uint32_t)(v & 0xffffffffu));
++	put_u32(p, (uint32_t)(v >> 32));
++}
++
++/* Pure candidate census: key presence only, no default_*_filter, no is_available, no Lua. */
++static uint8_t census(card* c) {
++	uint8_t m = 0;
++	if(c->single_effect.find(EFFECT_PUBLIC) != c->single_effect.end())
++		m |= 0x01;
++	for(auto& pcard : c->equiping_cards) {
++		if(pcard->equip_effect.find(EFFECT_PUBLIC) != pcard->equip_effect.end()) { m |= 0x02; break; }
++	}
++	for(auto& pcard : c->effect_target_owner) {
++		if(pcard->target_effect.find(EFFECT_PUBLIC) != pcard->target_effect.end()) { m |= 0x04; break; }
++	}
++	for(auto& pcard : c->xyz_materials) {
++		if(pcard->xmaterial_effect.find(EFFECT_PUBLIC) != pcard->xmaterial_effect.end()) { m |= 0x08; break; }
++	}
++	if(c->pduel->game_field->effects.aura_effect.find(EFFECT_PUBLIC) != c->pduel->game_field->effects.aura_effect.end())
++		m |= 0x10;
++	return m;
++}
++
++/* Copy of EDOPro card::is_related_to_chains (third_party/ygopro-core/card.cpp:211-220) over
++ * MyCard's STATUS_CHAINING / current_chain / is_has_relation(effect*). MyCard's chain may hold
++ * a null triggering_effect; EDOPro would dereference it, so a null link is counted and skipped
++ * instead of being read. */
++static int related_to_chains(card* c, int* saw_null) {
++	if(!(c->status & STATUS_CHAINING))
++		return 0;
++	for(const auto& ch : c->pduel->game_field->core.current_chain) {
++		if(!ch.triggering_effect) { *saw_null = 1; continue; }
++		if(ch.triggering_effect->get_handler() == c && c->is_has_relation(ch.triggering_effect))
++			return 1;
++	}
++	return 0;
++}
++
++static void evaluate(card* c) {
++	if(!enabled)
++		return;
++	if(row_count >= MAX_ROWS) { ++dropped; return; }
++	row r{};
++	r.cardid = c->cardid;
++	r.location = c->get_info_location();
++	r.position = c->current.position;
++	r.status = c->status;
++	r.field_id_before = c->pduel->game_field->infos.field_id;
++	r.error_before = (int32_t)errors;
++	r.sequence = (uint16_t)(sequence++ & 0xffff);
++	r.containers = census(c);
++	int faceup = c->is_position(POS_FACEUP) ? 1 : 0;
++	int saw_null = 0;
++	int chain = faceup ? 0 : related_to_chains(c, &saw_null);
++	int location_ok = c->current.is_location(LOCATION_HAND | LOCATION_ONFIELD) ? 1 : 0;
++	int evaluated = 0;
++	int effect = 0;
++	if(!faceup && !chain && location_ok) {
++		evaluated = 1;
++		effect = c->is_affected_by_effect(EFFECT_PUBLIC) ? 1 : 0;
++	}
++	r.field_id_after = c->pduel->game_field->infos.field_id;
++	r.error_after = (int32_t)errors;
++	uint8_t flags = 0x01;
++	if(faceup) flags |= 0x02;
++	if(chain) flags |= 0x04;
++	if(location_ok) flags |= 0x08;
++	if(evaluated) flags |= 0x10;
++	if(effect) flags |= 0x20;
++	if(r.containers) flags |= 0x40;
++	if(saw_null) flags |= 0x80;
++	r.flags = flags;
++	r.evaluated = (uint8_t)evaluated;
++	r.diag = (r.error_after > r.error_before) ? 1 : 0;
++	if(saw_null)
++		++chain_null;
++	rows[row_count++] = r;
++}
++}  // namespace public_witness
++
++extern "C" {
++void public_witness_reset() {
++	public_witness::row_count = 0;
++	public_witness::dropped = 0;
++	public_witness::sequence = 0;
++	public_witness::errors = 0;
++	public_witness::chain_null = 0;
++}
++void public_witness_set_enabled(int32_t value) {
++	public_witness::enabled = value ? 1 : 0;
++}
++int32_t public_witness_enabled() {
++	return (int32_t)public_witness::enabled;
++}
++int32_t public_witness_count() {
++	return (int32_t)public_witness::row_count;
++}
++int32_t public_witness_dropped() {
++	return (int32_t)public_witness::dropped;
++}
++int32_t public_witness_error_count() {
++	return (int32_t)public_witness::errors;
++}
++int32_t public_witness_chain_null_count() {
++	return (int32_t)public_witness::chain_null;
++}
++/* Native C error channel: install with set_message_handler before creating a duel. A Lua/reader
++ * failure during a condition is reported as message type 1 (interpreter.cpp:156 etc.). */
++uint32_t public_witness_message_handler(intptr_t pduel, uint32_t msg_type) {
++	(void)pduel;
++	if(msg_type == 1)
++		++public_witness::errors;
++	return 0;
++}
++/* Copy one 48-byte row, little-endian. Returns 0 on success, 1 for an absent row, -1 for bad args. */
++int32_t public_witness_read(int32_t index, uint8_t* buf, int32_t bufsize) {
++	if(!buf || bufsize < (int32_t)public_witness::ROW_SIZE)
++		return -1;
++	if(index < 0 || (uint32_t)index >= public_witness::row_count)
++		return 1;
++	const public_witness::row& r = public_witness::rows[index];
++	uint8_t* p = buf;
++	public_witness::put_u64(p, r.cardid);
++	public_witness::put_u32(p, r.location);
++	public_witness::put_u32(p, r.position);
++	public_witness::put_u32(p, r.status);
++	public_witness::put_u32(p, (uint32_t)r.field_id_before);
++	public_witness::put_u32(p, (uint32_t)r.field_id_after);
++	public_witness::put_u32(p, (uint32_t)r.error_before);
++	public_witness::put_u32(p, (uint32_t)r.error_after);
++	public_witness::put_u16(p, r.sequence);
++	*p++ = r.flags;
++	*p++ = r.containers;
++	*p++ = r.diag;
++	*p++ = r.evaluated;
++	public_witness::put_u16(p, r.rsvd);
++	public_witness::put_u32(p, r.rsvd2);
++	return 0;
++}
++}  // extern "C"
++
+ int32_t card::get_infos(uint8_t* buf, uint32_t query_flag, int32_t use_cache) {
+ 	uint8_t* p = buf;
+ 	std::pair<int32_t, int32_t> atk_def(-10, -10);
+@@ -340,6 +542,8 @@
+ 		else
+ 			query_flag &= ~QUERY_STATUS;
+ 	}
++	/* ADR 0013 witness insertion point: after QUERY_STATUS, before QUERY_LSCALE. */
++	public_witness::evaluate(this);
+ 	if(!use_cache) {
+ 		if (query_flag & QUERY_LSCALE) {
+ 			uint32_t tdata = get_lscale();

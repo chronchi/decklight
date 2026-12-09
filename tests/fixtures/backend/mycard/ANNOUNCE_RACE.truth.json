@@ -1,0 +1,11 @@
+{
+ "consumer": "engine.messages.parse_one(ANNOUNCE_RACE)",
+ "fields": {
+  "available": 1,
+  "count": 1,
+  "player": 0,
+  "type": 140
+ },
+ "negative_control": "truncating the available u64 must raise in the consumer, not read past the frame",
+ "type": "ANNOUNCE_RACE"
+}

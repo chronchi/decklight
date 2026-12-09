@@ -1,6 +1,6 @@
 """Per-deck strategy notes (game plan, key starters, what to play through, hand-trap timing) injected into the
 planner, game-turn and interruption prompts. One Markdown file per pool deck: `data/strategy/<deck>.md`, written by
-`scripts/build_strategy_notes.py`. Missing notes are fine (empty string)."""
+`scripts/data/build_strategy_notes.py`. Missing notes are fine (empty string)."""
 
 from __future__ import annotations
 

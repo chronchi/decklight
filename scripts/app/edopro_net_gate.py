@@ -462,7 +462,7 @@ def gate_4(duels: int, work: Path, rust_bin: Path) -> dict:
 
     engine = Engine()
     if not multirole_running():
-        alert("gate 4: Multirole is not running on 127.0.0.1:7911/7922 (see scripts/multirole_local.sh)")
+        alert("gate 4: Multirole is not running on 127.0.0.1:7911/7922 (see scripts/dev/multirole_local.sh)")
         return {"ok": False, "reason": "multirole not running"}
     ok, seats = True, {0: 0, 1: 0}
     stats = {"duels": 0, "add_order_found": 0, "check_ok": 0}
@@ -537,7 +537,7 @@ def gate_4(duels: int, work: Path, rust_bin: Path) -> dict:
                           "host": recs["host"].get("winner"), "join": recs["join"].get("winner")}), flush=True)
     stats["seats"] = seats
     stats["ok"] = ok and seats[0] > 0 and seats[1] > 0
-    # The brief's gate 4 ends with Multirole stopped (its PID file is written by scripts/multirole_local.sh).
+    # The brief's gate 4 ends with Multirole stopped (its PID file is written by scripts/dev/multirole_local.sh).
     pid_file = ROOT / "data/cache/multirole/run/multirole.pid"
     if pid_file.is_file():
         try:

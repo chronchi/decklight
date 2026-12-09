@@ -1,7 +1,7 @@
 """Turn-1 line generation + scoring (self-imitation step 1: headroom measurement, later the data generator).
 
 For each deck and opening hand: 1 greedy + K sampled turn-1 lines (player 0 acting, opponent
-passive), each scored by end field (cards controlled, same measure as scripts/playtest.py) and by the
+passive), each scored by end field (cards controlled, same measure as scripts/eval/playtest.py) and by the
 privileged critic's value of the resulting turn-2 position. Verified going-first records get the same
 treatment on their own configs plus an expert replay scored the same way.
 
@@ -361,7 +361,7 @@ def fail_loud(problems: list[str], out_dir: Path) -> "SystemExit":
     return SystemExit(3)
 
 
-# --- whole-turn lines (scripts/turn_lines.py): any start state, active opponent ---
+# --- whole-turn lines (scripts/train/turn_lines.py): any start state, active opponent ---
 
 def turn_player_of(obs, player: int) -> int:
     """The turn player at `obs` (absolute seat): the acting player when global[5] says so."""

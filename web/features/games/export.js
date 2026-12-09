@@ -1,7 +1,7 @@
 // Games > Export (mocks docs/ui/mocks/ask/mocks.html export-*; user 2026-11-15: "it can export anything, either whole
 // game or parts of it ... yrp, MP4 or gif or anything easily shareable"). One sheet for every entry point: the game's
 // header (the whole game), a turn's play sequence, Watch (that turn, or the play on screen) and Select mode (several
-// games). The server makes the EDOPro replay and the text (rust/decklight-server/src/ask/export.rs); the video, GIF and
+// games). The server makes the EDOPro replay and the text (rust/crates/decklight-server/src/ask/export.rs); the video, GIF and
 // image are the play screen itself (user 2026-11-15: "the replays/everything should be like what we have when we
 // play"): ../../lib/player.js replays the server's `games:watch` frames off screen with the duel's cue animations, and
 // each picture is a snapshot of it, encoded with WebCodecs (H.264, ../../lib/mp4.js) or ../../lib/gif.js.
@@ -64,13 +64,14 @@ export function exportSheet(ctx) {
     send({t: "ask_data", key: KEY + n, what: what || "export", args});
   }
 
-  // opts: {ids, game (its page, one game) or info (Watch: {lastTurn, playsByTurn}), turn (an open turn), play
-  // ({k, n, choice, text} on screen), what}
+  // opts: {ids, game (its page, one game) or info (Watch: {lastTurn, playsByTurn}) or analysis (+ its text), turn
+  // (an open turn), play ({k, n, choice, text} on screen), what}
   function open(opts) {
-    const one = opts.ids.length === 1 && !!(opts.game || opts.info);
+    const one = opts.ids.length === 1 && !!(opts.game || opts.info || opts.analysis);
     x = {
       ids: opts.ids, game: one ? opts.game || null : null, info: one ? opts.info || null : null, turn: opts.turn || null, play: opts.play || null,
-      what: one ? opts.what || "game" : "games", as: one ? (opts.what === "moment" ? "png" : "mp4") : "yrp",
+      analysis: !!opts.analysis, text: opts.text != null ? opts.text : null, read: null, readError: null,
+      what: one ? opts.what || "game" : "games", as: one ? (opts.analysis ? "txt" : opts.what === "moment" ? "png" : "mp4") : "yrp",
       from: opts.turn || 1, to: opts.turn || 1, reveal: true, speed: "normal", job: null,
     };
     const last = lastTurn();
@@ -102,12 +103,14 @@ export function exportSheet(ctx) {
   const speed = () => SPEEDS.find((s) => s[0] === x.speed);
   const stepMs = () => speed()[2];
   function formatOk(f) {
+    if (x.what === "analysis") return f === "txt";
     if (x.what === "games") return f === "yrp" || f === "txt";
     if (x.what === "moment") return f !== "mp4" && f !== "gif";
     if (f === "gif") return playsIn() <= GIF_MAX_PLAYS;
     return true;
   }
   function formatDesc(f) {
+    if (x.what === "analysis") return "The analysis page's sections as plain text, to paste anywhere";
     const [a, b] = range();
     const plays = playsIn();
     if (f === "mp4") return "The play screen with its animations · at least " + secs(plays * stepMs() + END_HOLD_MS) + " · up to " + plays + " plays";
@@ -168,10 +171,11 @@ export function exportSheet(ctx) {
     const one = x.what !== "games";
     let h = "<h2>" + (one ? "Export" : "Export " + x.ids.length + " games") + "</h2>";
     if (one) {
-      const chips = [["game", "Whole game · " + lastTurn() + " turns"]];
-      if (x.turn) chips.push(["turn", "Turn " + x.turn]);
-      chips.push(["range", "Turns…"]);
-      if (x.play) chips.push(["moment", "One play"]);
+      const chips = x.what === "analysis" ? [["analysis", "Analysis"]]
+        : [["game", "Whole game · " + lastTurn() + " turns"]];
+      if (x.what !== "analysis" && x.turn) chips.push(["turn", "Turn " + x.turn]);
+      if (x.what !== "analysis") chips.push(["range", "Turns…"]);
+      if (x.what !== "analysis" && x.play) chips.push(["moment", "One play"]);
       h += '<div class="gx-sec">What</div><div class="gx-chips" role="radiogroup" aria-label="What to export">' + chips.map(([k, l]) =>
         '<button role="radio" aria-checked="' + (x.what === k) + '"' + (x.what === k ? ' class="sel"' : "") + ' data-act="games:xpwhat" data-v="' + k + '">' + l + "</button>").join("") + "</div>";
       if (x.what === "range") h += '<div class="gx-rng">From turn ' + step("from", x.from) + " to turn " + step("to", x.to) + "</div>";
@@ -184,8 +188,19 @@ export function exportSheet(ctx) {
     }
     if (one && (x.as === "mp4" || x.as === "gif")) h += '<div class="gx-opt"><span>Speed</span>' + seg("Speed", "xpspeed", x.speed, SPEEDS.map(([k, l]) => [k, l])) + "</div>";
     if (x.as === "yrp") h += '<p class="gm-note">EDOPro replays hold both decks and every card drawn, like any EDOPro replay.</p>';
+    if (x.read) {
+      const total = Math.max(1, x.read.total || 0);
+      const p = x.read.total ? Math.round((100 * x.read.done) / x.read.total) : 0;
+      h += '<div class="gx-prog" role="progressbar" aria-valuenow="' + (x.read.done || 0) + '" aria-valuemin="0" aria-valuemax="' + total + '" aria-label="Turns read"><i style="width:' + p + '%"></i></div>' +
+        '<p class="gm-note" role="status" aria-live="polite">' + esc(x.read.step || "") + "</p>";
+    }
+    if (x.readError) {
+      h += '<div class="ab-fail" role="alert">Could not read the analysis: ' + esc(x.readError) +
+        ' <button class="ak-btn" data-act="games:xpanalysis">Try again</button></div>';
+    }
     const note = x.as === "mp4" ? "Made on this phone. Keep the app open while it draws (it pauses if you leave)." : x.as === "gif" ? "Made on this phone." : "";
-    h += '<div class="gx-foot"><span class="gm-note">' + note + '</span><button class="ak-btn pri" data-act="games:xpmake"' + (formatOk(x.as) ? "" : " disabled") + ">" + FORMATS[x.as].verb + "</button></div>";
+    const canMake = formatOk(x.as) && !x.read && !x.readError;
+    h += '<div class="gx-foot"><span class="gm-note">' + note + '</span><button class="ak-btn pri" data-act="games:xpmake"' + (canMake ? "" : " disabled") + ">" + FORMATS[x.as].verb + "</button></div>";
     return sheet(h, "Export");
   }
 
@@ -197,6 +212,16 @@ export function exportSheet(ctx) {
     const [a, b] = range();
     const job = {done: 0, total: 0, step: "Replaying the game…"};
     x.job = job;
+    if (x.what === "analysis") {
+      // The page's words, not a second reading: the screen and the file carry the same strings. The text exists only
+      // after every turn was read; a failed or unfinished read never becomes a file.
+      if (x.read || x.readError || x.text == null) { x.job = null; return; }
+      const bytes = new TextEncoder().encode(x.text);
+      const clean = ("analysis " + x.ids[0]).replace(/[^\p{L}\p{N} .,_()-]/gu, "").replace(/\s+/g, " ").trim() || "analysis";
+      x.job = {files: [{name: clean + ".txt", mime: "text/plain", bytes, size: bytes.length}], detail: "plain text"};
+      ctx.render();
+      return;
+    }
     if (x.as === "mp4" || x.as === "gif" || x.as === "png") {
       // The play screen's frames (replay.rs `watch`), one game.
       const w = {record: x.ids[0], reveal: x.reveal};
@@ -210,6 +235,29 @@ export function exportSheet(ctx) {
     if (x.what === "moment" && x.as === "txt") { args.from_turn = args.to_turn = x.turn; }
     ask(args);
   }
+  // Export > Analysis as text reads every turn before it builds the text: the sheet shows where it is (a live
+  // region), and a read that fails stops it with the message and a Try again (games:xpanalysis asks again).
+  function reading(step, done, total) {
+    if (!x || !x.analysis) return;
+    x.read = {step, done, total};
+    x.readError = null;
+    ctx.render();
+  }
+  function setText(text) {
+    if (!x || !x.analysis) return;
+    x.read = null;
+    x.readError = null;
+    x.text = text;
+    ctx.render();
+  }
+  function readFailed(message) {
+    if (!x || !x.analysis) return;
+    x.read = null;
+    x.readError = message;
+    x.text = null;
+    ctx.render();
+  }
+
   function onReply(mkey, m) {
     if (!x || !x.job || +mkey !== x.req) return;
     if (m.error) { fail("The export stopped", m.error + "."); return; }
@@ -442,7 +490,7 @@ export function exportSheet(ctx) {
   }
 
   return {
-    open, html, act, onReply,
+    open, html, act, onReply, reading, setText, readFailed,
     get isOpen() { return !!x; },
     close() { if (!x) return false; act("xpclose"); return true; },
     // The socket came back: a reply asked on the old one is lost.

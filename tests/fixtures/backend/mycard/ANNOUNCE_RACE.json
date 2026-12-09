@@ -1,0 +1,19 @@
+{
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "edopro_fields": {
+  "available": 1,
+  "count": 1,
+  "player": 0
+ },
+ "expected_hex": "8c00010100000000000000",
+ "mycard_fields": {
+  "available": 1,
+  "count": 1,
+  "player": 0
+ },
+ "mycard_length": 7,
+ "name": "ANNOUNCE_RACE",
+ "type": 140,
+ "writer": "playerop.cpp:803-806",
+ "writer_note": "Duel.AnnounceRace(0, 1, RACE_WARRIOR): MyCard writes player u8, count u8, available u32 (playerop.cpp:803-806); third_party/ygopro-core/playerop.cpp:926-931 writes player u8, count u8, available u64."
+}

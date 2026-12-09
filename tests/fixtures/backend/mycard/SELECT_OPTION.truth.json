@@ -1,0 +1,14 @@
+{
+ "consumer": "engine.messages.parse_one(SELECT_OPTION)",
+ "fields": {
+  "options": [
+   100,
+   200,
+   300
+  ],
+  "player": 0,
+  "type": 14
+ },
+ "negative_control": "changing the canonical count to 2 leaves a trailing option that the consumer cannot reach",
+ "type": "SELECT_OPTION"
+}

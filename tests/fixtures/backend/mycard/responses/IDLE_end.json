@@ -1,0 +1,31 @@
+{
+ "canonical": {
+  "args": [
+   7,
+   0
+  ],
+  "fn": "command"
+ },
+ "canonical_hex": "07000000",
+ "form": "command",
+ "message": {
+  "activatable": [],
+  "can_battle_phase": false,
+  "can_end_phase": true,
+  "can_shuffle": false,
+  "class": "SelectIdleCmd",
+  "msetable": [],
+  "player": 0,
+  "repositionable": [],
+  "spsummonable": [],
+  "ssetable": [],
+  "summonable": []
+ },
+ "name": "IDLE_end",
+ "native_hex": "07000000",
+ "native_len": 4,
+ "sources": [
+  "data/cache/mycard/src/core/playerop.cpp:156-173"
+ ],
+ "why": "IDLE action 7 = end phase."
+}

@@ -1,0 +1,23 @@
+{
+ "canonical": {
+  "args": [
+   3
+  ],
+  "fn": "announce_race"
+ },
+ "canonical_hex": "0300000000000000",
+ "form": "announce_race",
+ "message": {
+  "available": 7,
+  "class": "AnnounceRace",
+  "count": 2,
+  "player": 0
+ },
+ "name": "ANNOUNCE_RACE_2bits",
+ "native_hex": "03000000",
+ "native_len": 4,
+ "sources": [
+  "data/cache/mycard/src/core/playerop.cpp:808-827"
+ ],
+ "why": "RACE reads ivalue[0] as u32; two offered bits set."
+}

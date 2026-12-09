@@ -14,11 +14,20 @@ import pytest
 import torch
 
 ROOT = Path(__file__).resolve().parents[2]
+def _script(name: str):
+    """Locate a script after the layout split (scripts/<group>/<name>.py)."""
+    for _group in ("", "train", "eval", "data", "app", "dev", "release"):
+        _p = ROOT / "scripts" / _group / f"{name}.py"
+        if _p.is_file():
+            return _p
+    raise FileNotFoundError(f"scripts/*/{name}.py: no such script")
+
+
 FIXTURES = ROOT / "tests" / "fixtures"
 
 
 def _load(name: str):
-    spec = importlib.util.spec_from_file_location(f"x4b_{name}", ROOT / "scripts" / f"{name}.py")
+    spec = importlib.util.spec_from_file_location(f"x4b_{name}", _script(name))
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     sys.modules[f"x4b_{name}"] = mod
@@ -172,6 +181,7 @@ def _synthetic_shards(path: Path, decks, n: int = 32, seed: int = 0):
                    else rng.integers(0, 4, size=s).astype(np.int64))
         if k.endswith("_mask"):
             data[k][:, :n_legal] = True
+    data["global"][:, 23] = 1  # genuine v1 observations carry OBS_VERSION here (ADR 0013 §4.3.1)
     data["actions"] = rng.integers(0, 4, size=(n, 64, 10)).astype(np.int64)
     act = rng.integers(0, n_legal, size=n)
     eq = np.zeros((n, 64), dtype=bool)
@@ -229,9 +239,11 @@ def test_map_deck_without_rows_exits_2(tmp_path, capsys):
     teacher.write_bytes(b"placeholder")  # exists, so the startup check passes; never loaded
     mp = tmp_path / "map.json"
     mp.write_text(json.dumps({"default": str(teacher), "decks": {"nosuchdeck": str(teacher)}}))
+    # --select-on last: these synthetic shards have no val split, and train_bc now exits 3 for
+    # "--select-on val but the val split is empty" before it reaches the map. The map is the subject.
     with pytest.raises(SystemExit) as e:
         _run_bc(["train_bc", "--shards", str(shards), "--emb", str(tmp_path / "emb.npz"),
-                 "--out", str(tmp_path / "o"), "--kl-ref-map", str(mp)])
+                 "--out", str(tmp_path / "o"), "--select-on", "last", "--kl-ref-map", str(mp)])
     assert e.value.code == 2
     assert "ALERT train_bc" in capsys.readouterr().out
 

@@ -1,6 +1,6 @@
 [package]
 name = "decklight-app"
-version = "0.1.0"
+version = "0.4.0"
 description = "decklight Android app (A6): the web client served by decklight-server inside the app"
 authors = ["decklight"]
 license = "AGPL-3.0-or-later"
@@ -10,12 +10,19 @@ edition = "2021"
 name = "decklight_app_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+# The app's product bot (`mode: product`): ppoB40 ONNX + S1 trigger + public opponent-deck prior + belief-adopt
+# worlds on the dlopened Rust core, the same product as product_host. rust/app/build_android.sh enables it and
+# fails loud when scripts/app/build_android_belief.sh's two libraries are not in jniLibs; rust/app/install_linux.sh
+# enables it for the desktop install (the release ships the Linux core). A plain `cargo build` leaves it off.
+belief = ["decklight-server/belief"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 serde_json = "1"
 
 [dependencies]
-decklight-server = { path = "../../decklight-server" }
+decklight-server = { path = "../../crates/decklight-server" }
 tauri = { version = "2", features = [] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
 axum = { version = "0.8", features = ["ws"] }

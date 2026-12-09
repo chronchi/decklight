@@ -98,7 +98,7 @@ are tested (plan `docs/plans/2026-10-24-edopro-client.md`):
   stream. Verified on a local Multirole: 5/5 duels, and 8/8 with custom cards (NOTEBOOK 2026-10-26).
 
 Ported to Rust, those give the app every human-vs-human path through one protocol:
-- **Join** a room on public EDOPro lobbies, a friend's or community Multirole (`scripts/multirole_local.sh` already
+- **Join** a room on public EDOPro lobbies, a friend's or community Multirole (`scripts/dev/multirole_local.sh` already
   builds one), or an EDOPro desktop host on the LAN. The server runs the engine and the scripts, so the app needs
   only the cdb/strings for display. A card newer than our pack shows as its code until the pack updates, and must
   never crash the app.
@@ -115,7 +115,7 @@ Rules:
 - **Protocol version**: servers reject a client whose version differs. `CLIENT_VERSION` must follow EDOPro
   releases; it goes in the card-pack manifest (A5), so a version bump is a pack update, not an app release.
 - **Seats inside the app**: the in-app UI ↔ local server link stays our WebSocket protocol. Bots and outside AI
-  agents are seats too: locally over WebSocket, or as EDOPro clients like WindBot (`scripts/edopro_join.py`). Every
+  agents are seats too: locally over WebSocket, or as EDOPro clients like WindBot (`scripts/app/edopro_join.py`). Every
   game, whoever plays it, produces the same record.
 - **Open, before advertising public-lobby play**: whether ProjectIgnis is fine with third-party clients and bots on
   its public servers. Bots must say they are bots in their names (WindBot convention). Private rooms on friends'

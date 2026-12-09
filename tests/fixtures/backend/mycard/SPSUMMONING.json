@@ -1,0 +1,27 @@
+{
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "edopro_fields": {
+  "code": 423706,
+  "loc": {
+   "controller": 0,
+   "location": 4,
+   "position": 1,
+   "sequence": 0
+  }
+ },
+ "expected_hex": "3e1a77060000040000000001000000",
+ "mycard_fields": {
+  "code": 423706,
+  "loc": {
+   "controller": 0,
+   "location": 4,
+   "position": 1,
+   "sequence": 0
+  }
+ },
+ "mycard_length": 9,
+ "name": "SPSUMMONING",
+ "type": 62,
+ "writer": "operations.cpp:2871-2873,3104,3306",
+ "writer_note": "Face-up special summon from the scripted effect: MyCard writes the real code and get_public_info_location; canonical is code + loc_info. EDOPro writes the same bytes."
+}

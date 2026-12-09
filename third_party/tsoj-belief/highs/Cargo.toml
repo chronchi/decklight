@@ -1,0 +1,10 @@
+[package]
+name = "highs"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "HiGHS 1.12.0 (vendored, the version scipy 1.18 bundles), built from source, with the C API calls the belief reconstruction's flow model needs"
+links = "highs"
+
+[build-dependencies]
+cmake = "0.1"

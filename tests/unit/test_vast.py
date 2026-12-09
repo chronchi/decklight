@@ -4,6 +4,8 @@ import pytest
 
 from decklight.infra import vast
 
+PRIVATE = "lab"  # the checkout's private tree: a root artifact dir, excluded only at the root
+
 
 class FakeVast:
     def __init__(self, ready_ok=(False, True)):
@@ -89,28 +91,27 @@ class FakeSSH:
             pass
 
         out = Out()
-        last = cmd[-1]  # "cat <rdir>/<filename> 2>/dev/null"
+        last = cmd[-1]  # "awk '...' <rdir>/<filename> <rdir>/*/<filename> 2>/dev/null"
         name = "ALERT" if "/ALERT " in last or last.rstrip().endswith("/ALERT") else (
             "PROGRESS" if "/PROGRESS" in last else last.split("/")[-1].split()[0]
         )
-        out.stdout = self.files.get(name, "")
+        out.stdout = "".join(f"runs/t/{name}\t{x}\n" for x in self.files.get(name, "").splitlines())
         out.returncode = 0
         return out
 
 
 def test_relay_alerts_prefix_and_incremental(tmp_path, monkeypatch):
-    import subprocess
 
     log = tmp_path / "launcher.log"
     log.write_text("")
     fake = FakeSSH({"ALERT": "boom 1\nALERT boom 2\n"})
     monkeypatch.setattr(vast.subprocess, "run", fake)
-    seen = vast.relay_alerts("h", 22, "runs/t", log, 0)
-    assert seen == 2
+    seen = vast.relay_alerts("h", 22, "runs/t", log, {})
+    assert seen == {"runs/t/ALERT": 2}
     assert log.read_text().splitlines() == ["ALERT boom 1", "ALERT boom 2"]
     fake.files["ALERT"] += "boom 3\n"
     seen = vast.relay_alerts("h", 22, "runs/t", log, seen)
-    assert seen == 3
+    assert seen == {"runs/t/ALERT": 3}
     assert log.read_text().splitlines()[-1] == "ALERT boom 3"
 
 
@@ -119,8 +120,8 @@ def test_relay_progress_prefixed_and_missing_is_normal(tmp_path, monkeypatch):
     log.write_text("")
     fake = FakeSSH({"PROGRESS": "[eval it 10] wr 0.6\n[eval it 20] wr 0.7\n"})
     monkeypatch.setattr(vast.subprocess, "run", fake)
-    seen = vast.relay_alerts("h", 22, "runs/t", log, 0, "PROGRESS", "PROGRESS ")
-    assert seen == 2
+    seen = vast.relay_alerts("h", 22, "runs/t", log, {}, "PROGRESS", "PROGRESS ")
+    assert seen == {"runs/t/PROGRESS": 2}
     assert log.read_text().splitlines() == [
         "PROGRESS [eval it 10] wr 0.6",
         "PROGRESS [eval it 20] wr 0.7",
@@ -175,3 +176,70 @@ def test_find_offer_filters_above_max_inet_cost(fake, monkeypatch):
     monkeypatch.setattr(vast, "cli", lambda *a, **k: [offers[0]])
     with pytest.raises(vast.VastError, match="no offer matches"):
         vast.find_offer(spec)
+
+
+def test_relay_counts_each_file(tmp_path, monkeypatch):
+    """A subdir's PROGRESS growing alongside the top one: each new line relayed once (concession-20261119-2359 re-sent
+    the subdir's last line 19 times and dropped the top file's GATE lines)."""
+    import subprocess
+
+    files = {"runs/t/PROGRESS": ["a1"], "runs/t/sh/PROGRESS": ["u1", "u2"]}
+    monkeypatch.setattr(vast.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(
+        a, 0, stdout="".join(f"{p}\t{x}\n" for p, xs in files.items() for x in xs), stderr=""))  # fmt: skip
+    log = tmp_path / "launcher.log"
+    seen = vast.relay_alerts("h", 22, "runs/t", log, {}, "PROGRESS", "PROGRESS ")
+    files["runs/t/PROGRESS"].append("a2 shards done")
+    seen = vast.relay_alerts("h", 22, "runs/t", log, seen, "PROGRESS", "PROGRESS ")
+    del files["runs/t/sh/PROGRESS"]  # the job deletes its shard dir
+    files["runs/t/PROGRESS"].append("a3 GATE")
+    vast.relay_alerts("h", 22, "runs/t", log, seen, "PROGRESS", "PROGRESS ")
+    assert log.read_text().splitlines() == [f"PROGRESS {x}" for x in ("a1", "u1", "u2", "a2 shards done", "a3 GATE")]
+
+
+def test_nproc_cap_wrapper_caps_at_rented_cores(tmp_path):
+    import subprocess
+
+    from decklight.infra.vast import nproc_cap
+
+    assert nproc_cap({}) == "" and nproc_cap(None) == ""
+    out = subprocess.run(["bash", "-c", f"export PATH=$HOME/.local/bin:$PATH && {nproc_cap({'cpu_cores_effective': 1.0})}nproc"],
+                         env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"}, capture_output=True, text=True, check=True)  # fmt: skip
+    assert out.stdout.strip() == "1"
+
+
+def test_a_named_lab_path_drops_its_exclude_and_the_default_ships_no_root_lab(tmp_path):
+    """The code tarball never ships the root private tree, but a job that names a path in it asked for it (§7.2)."""
+    assert "lab" in vast.ROOT_EXCLUDES
+    assert "lab" not in [e for e in vast.EXCLUDES if e not in vast.ROOT_EXCLUDES]  # root-only since 1d
+    named, private = vast.code_tar_args((f"{PRIVATE}/scripts/mycard/x.py",), root=tmp_path)
+    assert "--exclude=lab" not in named, named
+    assert f"{PRIVATE}/scripts/mycard/x.py" in named
+    assert private == [f"{PRIVATE}/scripts/mycard/x.py"]  # push_code logs this as `PROGRESS private-code <path>`
+    assert f"--exclude={vast.EXCLUDES[0]}" in named  # every other exclude still applies
+
+    default, private = vast.code_tar_args((".",), root=tmp_path)
+    assert "--exclude=lab" in default and "--exclude=./lab" in default and private == []
+
+    covering, private = vast.code_tar_args((PRIVATE, "src"), root=tmp_path)
+    assert "--exclude=lab" not in covering and private == ["lab"]
+
+
+def test_the_root_only_excludes_are_anchored_and_a_named_scripts_data_path_ships(tmp_path):
+    """`data`/`runs` and the private tree are the checkout's own artifact dirs; a nested `scripts/data` or private dir is code (§7.2)."""
+    import subprocess
+
+    for rel in ("data/x.bin", "runs/y.json", "scripts/data/mycard/adapter.py", f"{PRIVATE}/private.py",
+                f"nested/{PRIVATE}/keep.py", "src/target/t.o"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_bytes(b"x")
+    command, private = vast.code_tar_command(("scripts/data/mycard/adapter.py", "src"), root=tmp_path)
+    assert private == []
+    members = subprocess.run(f"{command} | tar tzf -", shell=True, capture_output=True, text=True, check=True)
+    found = set(members.stdout.split())
+    assert "scripts/data/mycard/adapter.py" in found  # nested `data` is not the repo's data dir
+    assert "src/target/t.o" not in found  # a nested build dir is still excluded
+    default, _ = vast.code_tar_command((".",), root=tmp_path)
+    default_members = subprocess.run(f"{default} | tar tzf -", shell=True, capture_output=True, text=True, check=True)
+    default_found = set(default_members.stdout.split())
+    assert not any(m.startswith(("./data/", "./runs/", f"./{PRIVATE}/", "./src/target/")) for m in default_found)
+    assert f"./nested/{PRIVATE}/keep.py" in default_found  # root-only: a nested private directory ships

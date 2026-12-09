@@ -43,7 +43,7 @@ def softmax_options(logits: np.ndarray, action_mask: np.ndarray) -> np.ndarray:
 
 
 def base_features(obs: dict) -> np.ndarray:
-    """Public counts read from the obs (no model), as in `scripts/audit/opp_probe.py`."""
+    """Public counts read from the obs (no model), as in the internal opponent probe."""
     c = np.asarray(obs["cards"])
     m = np.asarray(obs["card_mask"]).astype(bool)
     c = c[m]

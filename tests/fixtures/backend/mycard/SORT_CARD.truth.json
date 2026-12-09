@@ -1,0 +1,23 @@
+{
+ "consumer": "engine.messages.parse_one(SORT_CARD)",
+ "fields": {
+  "cards": [
+   {
+    "code": 5318639,
+    "controller": 0,
+    "location": 1,
+    "sequence": 1
+   },
+   {
+    "code": 5318639,
+    "controller": 0,
+    "location": 1,
+    "sequence": 0
+   }
+  ],
+  "player": 0,
+  "type": 25
+ },
+ "negative_control": "truncating one card row must raise in the consumer, not silently shorten the sortable list",
+ "type": "SORT_CARD"
+}

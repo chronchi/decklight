@@ -1,0 +1,932 @@
+{
+ "summary": {
+  "record": "sample-1",
+  "seat": 0,
+  "turn": 1,
+  "rows": [
+   {
+    "k": 0,
+    "step": {
+     "turn": 1,
+     "seat": 0,
+     "k": 0
+    },
+    "turn": 1,
+    "window": "own_main",
+    "chain": 0,
+    "lp": [
+     8000,
+     8000
+    ],
+    "options": [
+     {
+      "kind": "summon",
+      "seen": "own",
+      "name": "Sage with Eyes of Blue",
+      "code": 8240199,
+      "loc": "hand"
+     },
+     {
+      "kind": "summon",
+      "seen": "own",
+      "name": "Effect Veiler",
+      "code": 97268402,
+      "loc": "hand"
+     },
+     {
+      "kind": "summon",
+      "seen": "own",
+      "name": "Maiden of White",
+      "code": 17947697,
+      "loc": "hand"
+     },
+     {
+      "kind": "mset",
+      "seen": "own",
+      "name": "Sage with Eyes of Blue",
+      "code": 8240199,
+      "loc": "hand"
+     },
+     {
+      "kind": "mset",
+      "seen": "own",
+      "name": "Effect Veiler",
+      "code": 97268402,
+      "loc": "hand"
+     },
+     {
+      "kind": "mset",
+      "seen": "own",
+      "name": "Maiden of White",
+      "code": 17947697,
+      "loc": "hand"
+     },
+     {
+      "kind": "sset",
+      "seen": "own",
+      "name": "Infinite Impermanence",
+      "code": 10045474,
+      "loc": "hand"
+     },
+     {
+      "kind": "activate",
+      "seen": "own",
+      "name": "Maiden of White",
+      "code": 17947697,
+      "loc": "hand"
+     },
+     {
+      "kind": "to_end",
+      "seen": "hidden",
+      "hidden": true
+     }
+    ],
+    "pick": 0,
+    "forced": false,
+    "judgeable": true
+   },
+   {
+    "k": 1,
+    "step": {
+     "turn": 1,
+     "seat": 0,
+     "k": 1
+    },
+    "turn": 1,
+    "window": "other",
+    "chain": 0,
+    "lp": [
+     8000,
+     8000
+    ],
+    "options": [
+     {
+      "kind": "place",
+      "seen": "hidden",
+      "hidden": true
+     },
+     {
+      "kind": "place",
+      "seen": "hidden",
+      "hidden": true
+     },
+     {
+      "kind": "place",
+      "seen": "hidden",
+      "hidden": true
+     },
+     {
+      "kind": "place",
+      "seen": "hidden",
+      "hidden": true
+     },
+     {
+      "kind": "place",
+      "seen": "hidden",
+      "hidden": true
+     }
+    ],
+    "pick": 1,
+    "forced": false,
+    "judgeable": true
+   },
+   {
+    "k": 2,
+    "step": {
+     "turn": 1,
+     "seat": 0,
+     "k": 2
+    },
+    "turn": 1,
+    "window": "own_chain",
+    "chain": 0,
+    "lp": [
+     8000,
+     8000
+    ],
+    "options": [
+     {
+      "kind": "pass",
+      "seen": "hidden",
+      "hidden": true
+     }
+    ],
+    "pick": 0,
+    "forced": true,
+    "judgeable": true
+   },
+   {
+    "k": 4,
+    "step": {
+     "turn": 1,
+     "seat": 0,
+     "k": 4
+    },
+    "turn": 1,
+    "window": "yesno",
+    "chain": 0,
+    "lp": [
+     8000,
+     8000
+    ],
+    "options": [
+     {
+      "kind": "yes",
+      "seen": "public",
+      "name": "Sage with Eyes of Blue",
+      "code": 8240199,
+      "loc": "mzone"
+     },
+     {
+      "kind": "no",
+      "seen": "public",
+      "name": "Sage with Eyes of Blue",
+      "code": 8240199,
+      "loc": "mzone"
+     }
+    ],
+    "pick": 0,
+    "forced": false,
+    "judgeable": true
+   },
+   {
+    "k": 6,
+    "step": {
+     "turn": 1,
+     "seat": 0,
+     "k": 6
+    },
+    "turn": 1,
+    "window": "own_chain",
+    "chain": 1,
+    "lp": [
+     8000,
+     8000
+    ],
+    "options": [
+     {
+      "kind": "pass",
+      "seen": "hidden",
+      "hidden": true
+     }
+    ],
+    "pick": 0,
+    "forced": true,
+    "judgeable": true
+   },
+   {
+    "k": 7,
+    "step": {
+     "turn": 1,
+     "seat": 0,
+     "k": 7
+    },
+    "turn": 1,
+    "window": "select",
+    "chain": 1,
+    "lp": [
+     8000,
+     8000
+    ],
+    "options": [
+     {
+      "kind": "select",
+      "seen": "own",
+      "name": "Effect Veiler",
+      "code": 97268402,
+      "loc": "deck"
+     },
+     {
+      "kind": "select",
+      "seen": "own",
+      "name": "Maiden of White",
+      "code": 17947697,
+      "loc": "deck"
+     },
+     {
+      "kind": "select",
+      "seen": "own",
+      "name": "Maiden of White",
+      "code": 17947697,
+      "loc": "deck"
+     },
+     {
+      "kind": "select",
+      "seen": "own",
+      "name": "Effect Veiler",
+      "code": 97268402,
+      "loc": "deck"
+     }
+    ],
+    "pick": 1,
+    "forced": false,
+    "judgeable": true
+   },
+   {
+    "k": 8,
+    "step": {
+     "turn": 1,
+     "seat": 0,
+     "k": 8
+    },
+    "turn": 1,
+    "window": "own_chain",
+    "chain": 0,
+    "lp": [
+     8000,
+     8000
+    ],
+    "options": [
+     {
+      "kind": "pass",
+      "seen": "hidden",
+      "hidden": true
+     }
+    ],
+    "pick": 0,
+    "forced": true,
+    "judgeable": true
+   },
+   {
+    "k": 10,
+    "step": {
+     "turn": 1,
+     "seat": 0,
+     "k": 10
+    },
+    "turn": 1,
+    "window": "own_main",
+    "chain": 0,
+    "lp": [
+     8000,
+     8000
+    ],
+    "options": [
+     {
+      "kind": "spsummon",
+      "seen": "own",
+      "name": "Spirit with Eyes of Blue",
+      "code": 42097666,
+      "loc": "extra"
+     },
+     {
+      "kind": "spsummon",
+      "seen": "own",
+      "name": "Spirit with Eyes of Blue",
+      "code": 42097666,
+      "loc": "extra"
+     },
+     {
+      "kind": "spsummon",
+      "seen": "own",
+      "name": "Spirit with Eyes of Blue",
+      "code": 42097666,
+      "loc": "extra"
+     },
+     {
+      "kind": "sset",
+      "seen": "own",
+      "name": "Infinite Impermanence",
+      "code": 10045474,
+      "loc": "hand"
+     },
+     {
+      "kind": "activate",
+      "seen": "own",
+      "name": "Maiden of White",
+      "code": 17947697,
+      "loc": "hand"
+     },
+     {
+      "kind": "activate",
+      "seen": "own",
+      "name": "Maiden of White",
+      "code": 17947697,
+      "loc": "hand"
+     },
+     {
+      "kind": "to_end",
+      "seen": "hidden",
+      "hidden": true
+     }
+    ],
+    "pick": 4,
+    "forced": false,
+    "judgeable": true
+   },
+   {
+    "k": 12,
+    "step": {
+     "turn": 1,
+     "seat": 0,
+     "k": 12
+    },
+    "turn": 1,
+    "window": "own_chain",
+    "chain": 1,
+    "lp": [
+     8000,
+     8000
+    ],
+    "options": [
+     {
+      "kind": "pass",
+      "seen": "hidden",
+      "hidden": true
+     }
+    ],
+    "pick": 0,
+    "forced": true,
+    "judgeable": true
+   },
+   {
+    "k": 13,
+    "step": {
+     "turn": 1,
+     "seat": 0,
+     "k": 13
+    },
+    "turn": 1,
+    "window": "select",
+    "chain": 1,
+    "lp": [
+     8000,
+     8000
+    ],
+    "options": [
+     {
+      "kind": "select",
+      "seen": "own",
+      "name": "True Light",
+      "code": 62089826,
+      "loc": "deck"
+     },
+     {
+      "kind": "select",
+      "seen": "own",
+      "name": "True Light",
+      "code": 62089826,
+      "loc": "deck"
+     }
+    ],
+    "pick": 0,
+    "forced": false,
+    "judgeable": true
+   },
+   {
+    "k": 14,
+    "step": {
+     "turn": 1,
+     "seat": 0,
+     "k": 14
+    },
+    "turn": 1,
+    "window": "other",
+    "chain": 1,
+    "lp": [
+     8000,
+     8000
+    ],
+    "options": [
+     {
+      "kind": "place",
+      "seen": "hidden",
+      "hidden": true
+     },
+     {
+      "kind": "place",
+      "seen": "hidden",
+      "hidden": true
+     },
+     {
+      "kind": "place",
+      "seen": "hidden",
+      "hidden": true
+     },
+     {
+      "kind": "place",
+      "seen": "hidden",
+      "hidden": true
+     },
+     {
+      "kind": "place",
+      "seen": "hidden",
+      "hidden": true
+     }
+    ],
+    "pick": 3,
+    "forced": false,
+    "judgeable": true
+   },
+   {
+    "k": 15,
+    "step": {
+     "turn": 1,
+     "seat": 0,
+     "k": 15
+    },
+    "turn": 1,
+    "window": "own_chain",
+    "chain": 0,
+    "lp": [
+     8000,
+     8000
+    ],
+    "options": [
+     {
+      "kind": "activate",
+      "seen": "public",
+      "name": "True Light",
+      "code": 62089826,
+      "loc": "szone"
+     },
+     {
+      "kind": "pass",
+      "seen": "hidden",
+      "hidden": true
+     }
+    ],
+    "pick": 0,
+    "forced": false,
+    "judgeable": true
+   },
+   {
+    "k": 17,
+    "step": {
+     "turn": 1,
+     "seat": 0,
+     "k": 17
+    },
+    "turn": 1,
+    "window": "own_chain",
+    "chain": 1,
+    "lp": [
+     8000,
+     8000
+    ],
+    "options": [
+     {
+      "kind": "pass",
+      "seen": "hidden",
+      "hidden": true
+     }
+    ],
+    "pick": 0,
+    "forced": true,
+    "judgeable": true
+   },
+   {
+    "k": 18,
+    "step": {
+     "turn": 1,
+     "seat": 0,
+     "k": 18
+    },
+    "turn": 1,
+    "window": "select",
+    "chain": 1,
+    "lp": [
+     8000,
+     8000
+    ],
+    "options": [
+     {
+      "kind": "select",
+      "seen": "own",
+      "name": "Majesty of the White Dragons",
+      "code": 43219114,
+      "loc": "deck"
+     },
+     {
+      "kind": "select",
+      "seen": "own",
+      "name": "Wishes for Eyes of Blue",
+      "code": 80326401,
+      "loc": "deck"
+     },
+     {
+      "kind": "select",
+      "seen": "own",
+      "name": "Roar of the Blue-Eyed Dragons",
+      "code": 17725109,
+      "loc": "deck"
+     },
+     {
+      "kind": "select",
+      "seen": "own",
+      "name": "Roar of the Blue-Eyed Dragons",
+      "code": 17725109,
+      "loc": "deck"
+     },
+     {
+      "kind": "select",
+      "seen": "own",
+      "name": "Ultimate Fusion",
+      "code": 71143015,
+      "loc": "deck"
+     },
+     {
+      "kind": "select",
+      "seen": "own",
+      "name": "Wishes for Eyes of Blue",
+      "code": 80326401,
+      "loc": "deck"
+     },
+     {
+      "kind": "select",
+      "seen": "own",
+      "name": "Wishes for Eyes of Blue",
+      "code": 80326401,
+      "loc": "deck"
+     }
+    ],
+    "pick": 2,
+    "forced": false,
+    "judgeable": true
+   },
+   {
+    "k": 19,
+    "step": {
+     "turn": 1,
+     "seat": 0,
+     "k": 19
+    },
+    "turn": 1,
+    "window": "other",
+    "chain": 1,
+    "lp": [
+     8000,
+     8000
+    ],
+    "options": [
+     {
+      "kind": "place",
+      "seen": "hidden",
+      "hidden": true
+     },
+     {
+      "kind": "place",
+      "seen": "hidden",
+      "hidden": true
+     },
+     {
+      "kind": "place",
+      "seen": "hidden",
+      "hidden": true
+     },
+     {
+      "kind": "place",
+      "seen": "hidden",
+      "hidden": true
+     }
+    ],
+    "pick": 2,
+    "forced": false,
+    "judgeable": true
+   },
+   {
+    "k": 20,
+    "step": {
+     "turn": 1,
+     "seat": 0,
+     "k": 20
+    },
+    "turn": 1,
+    "window": "own_chain",
+    "chain": 0,
+    "lp": [
+     8000,
+     8000
+    ],
+    "options": [
+     {
+      "kind": "pass",
+      "seen": "hidden",
+      "hidden": true
+     }
+    ],
+    "pick": 0,
+    "forced": true,
+    "judgeable": true
+   },
+   {
+    "k": 22,
+    "step": {
+     "turn": 1,
+     "seat": 0,
+     "k": 22
+    },
+    "turn": 1,
+    "window": "own_main",
+    "chain": 0,
+    "lp": [
+     8000,
+     8000
+    ],
+    "options": [
+     {
+      "kind": "spsummon",
+      "seen": "own",
+      "name": "Spirit with Eyes of Blue",
+      "code": 42097666,
+      "loc": "extra"
+     },
+     {
+      "kind": "spsummon",
+      "seen": "own",
+      "name": "Spirit with Eyes of Blue",
+      "code": 42097666,
+      "loc": "extra"
+     },
+     {
+      "kind": "spsummon",
+      "seen": "own",
+      "name": "Spirit with Eyes of Blue",
+      "code": 42097666,
+      "loc": "extra"
+     },
+     {
+      "kind": "sset",
+      "seen": "own",
+      "name": "Infinite Impermanence",
+      "code": 10045474,
+      "loc": "hand"
+     },
+     {
+      "kind": "activate",
+      "seen": "own",
+      "name": "Roar of the Blue-Eyed Dragons",
+      "code": 17725109,
+      "loc": "szone"
+     },
+     {
+      "kind": "to_end",
+      "seen": "hidden",
+      "hidden": true
+     }
+    ],
+    "pick": 4,
+    "forced": false,
+    "judgeable": true
+   },
+   {
+    "k": 24,
+    "step": {
+     "turn": 1,
+     "seat": 0,
+     "k": 24
+    },
+    "turn": 1,
+    "window": "own_chain",
+    "chain": 2,
+    "lp": [
+     8000,
+     8000
+    ],
+    "options": [
+     {
+      "kind": "pass",
+      "seen": "hidden",
+      "hidden": true
+     }
+    ],
+    "pick": 0,
+    "forced": true,
+    "judgeable": true
+   },
+   {
+    "k": 26,
+    "step": {
+     "turn": 1,
+     "seat": 0,
+     "k": 26
+    },
+    "turn": 1,
+    "window": "own_chain",
+    "chain": 0,
+    "lp": [
+     8000,
+     8000
+    ],
+    "options": [
+     {
+      "kind": "pass",
+      "seen": "hidden",
+      "hidden": true
+     }
+    ],
+    "pick": 0,
+    "forced": true,
+    "judgeable": true
+   },
+   {
+    "k": 28,
+    "step": {
+     "turn": 1,
+     "seat": 0,
+     "k": 28
+    },
+    "turn": 1,
+    "window": "own_main",
+    "chain": 0,
+    "lp": [
+     8000,
+     8000
+    ],
+    "options": [
+     {
+      "kind": "spsummon",
+      "seen": "own",
+      "name": "Spirit with Eyes of Blue",
+      "code": 42097666,
+      "loc": "extra"
+     },
+     {
+      "kind": "spsummon",
+      "seen": "own",
+      "name": "Spirit with Eyes of Blue",
+      "code": 42097666,
+      "loc": "extra"
+     },
+     {
+      "kind": "spsummon",
+      "seen": "own",
+      "name": "Spirit with Eyes of Blue",
+      "code": 42097666,
+      "loc": "extra"
+     },
+     {
+      "kind": "sset",
+      "seen": "own",
+      "name": "Infinite Impermanence",
+      "code": 10045474,
+      "loc": "hand"
+     },
+     {
+      "kind": "to_end",
+      "seen": "hidden",
+      "hidden": true
+     }
+    ],
+    "pick": 2,
+    "forced": false,
+    "judgeable": true
+   },
+   "... 35 more"
+  ]
+ },
+ "ref": {
+  "record": "sample-1",
+  "seat": 0,
+  "steps": [
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 0
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 1
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 2
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 4
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 6
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 7
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 8
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 10
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 12
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 13
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 14
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 15
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 17
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 18
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 19
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 20
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 22
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 24
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 26
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 28
+   },
+   "... 35 more"
+  ]
+ },
+ "block": {
+  "kind": "analysis_decisions",
+  "record": "sample-1",
+  "seat": 0,
+  "screen": "step 3e-3",
+  "turn": 1
+ }
+}

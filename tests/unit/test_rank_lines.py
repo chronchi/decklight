@@ -5,8 +5,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts" / "audit"))
-import rank_lines as RL  # noqa: E402
+from scripts.eval.audit import rank_lines as RL  # noqa: E402
 
 CDB = ROOT / "third_party/BabelCDB/cards.cdb"
 # (name, field interruption, hand interruption): review findings 2026-11-03 (combo-pool-review)

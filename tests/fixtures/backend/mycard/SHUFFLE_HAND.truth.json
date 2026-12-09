@@ -1,0 +1,23 @@
+{
+ "consumer": "knowledge.HandMemory.note(SHUFFLE_HAND) keeps both hands and rebuilds nothing",
+ "direct_query": "capture.json SHUFFLE_HAND checkpoint: 0:4 empty, 1:2 one opponent hand card",
+ "hand": {
+  "0": [
+   423706
+  ],
+  "1": [
+   423706
+  ]
+ },
+ "negative_control": "claiming one more card than the frame carries must return False from note (rebuild) and empty the list",
+ "note_returns": true,
+ "seeded_hands": {
+  "0": [
+   423706
+  ],
+  "1": [
+   423706
+  ]
+ },
+ "type": 33
+}

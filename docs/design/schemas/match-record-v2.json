@@ -1,0 +1,257 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/chronchi/decklight/docs/design/schemas/match-record-v2.json",
+  "title": "decklight match record v2",
+  "description": "One duel. ADR 0010, docs/design/analysis-v1.md §1. v2 adds source mycard, the engine pin (core + scripts), the importer version, the game key, the honest end, the code remap report, the stored decision table and (corpus only) truth. Readers ignore unknown fields. u64 values are decimal strings (JS loses integers above 2^53).",
+  "type": "object",
+  "required": ["format", "id", "created", "app", "source", "engine", "importer", "cards", "kind", "game", "decks", "seats", "mode", "result", "end", "codes", "table"],
+  "properties": {
+    "format": {"const": "decklight.match/2"},
+    "id": {"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", "description": "UUIDv7"},
+    "created": {"type": "string", "format": "date-time", "description": "UTC, ISO 8601, at the start of the duel"},
+    "app": {"type": "string", "description": "product name/version that made or imported the record, e.g. decklight-app/0.3.0 or decklight-import/2"},
+    "origin": {"type": "string", "description": "optional name of an imported fixture's source, e.g. engine/BlueEyes-Branded-9002 (not part of the game data)"},
+    "provenance": {"type": "object", "required": ["origin", "generator"], "description": "who made a tracked fixture (docs/reference/data-provenance.tsv lists the file): origin engine|bot|sample, the generator command and its seed", "properties": {"origin": {"enum": ["engine", "bot", "sample"]}, "generator": {"type": "string"}, "seed": {"type": "integer"}}},
+    "source": {"enum": ["engine", "yrpx", "mycard", "stream", "converted"], "description": "how the record was made: our engine, a server .yrpX, a MyCard .yrp, a captured client stream (kind seat), or a conversion from an older decklight record"},
+    "engine": {
+      "type": "object",
+      "required": ["core"],
+      "properties": {
+        "core": {"type": "string", "description": "ygopro-core commit; MyCard: \"mycard/<rev>\" (the core of that date)"},
+        "scripts": {"type": "string", "description": "date or commit of the card scripts the replay needs (MyCard: the scripts date of the recording)"},
+        "patches": {"type": "string", "description": "sha256 of our core patches, if any"},
+        "protocol": {"type": "string", "description": "EDOPro client version when played over the EDOPro protocol, e.g. 41.0.11.0"}
+      }
+    },
+    "importer": {
+      "type": "object",
+      "required": ["name", "version"],
+      "description": "the filter and translation the derived views depend on (analysis-v1.md §1)",
+      "properties": {
+        "name": {"type": "string"},
+        "version": {"type": "string"}
+      }
+    },
+    "cards": {
+      "type": "object",
+      "required": ["pack", "sha256"],
+      "properties": {
+        "pack": {"type": "string", "description": "card pack id (A5), e.g. 2026-11-01; MyCard: mycard/<scripts date>"},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "of the pack manifest; the replayer loads exactly this pack. 64 zeros = unknown (a server's cards)"},
+        "server": {"type": "boolean", "description": "true when the cards ran on a remote server (Multirole); then the pack is the server's if known, else ours at play time"}
+      }
+    },
+    "rules": {
+      "type": "object",
+      "required": ["duel_flags", "start_lp", "start_hand", "draw_count"],
+      "properties": {
+        "duel_flags": {"$ref": "#/$defs/u64"},
+        "start_lp": {"type": "integer"},
+        "start_hand": {"type": "integer"},
+        "draw_count": {"type": "integer"},
+        "extra_cards": {"type": "array", "items": {"type": "integer"}, "description": "EDOPro extra-rule cards added to the duel, if any"}
+      }
+    },
+    "kind": {"enum": ["full", "seat"], "description": "full: replays exactly in the engine named by engine.core; seat: one seat's filtered stream, stats only"},
+    "game": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "one key per duel: sha256 of the source file (MyCard .yrp, .yrpX) or of the record's replay key (engine_seed, decks, rules, add order, responses)"},
+    "engine_seed": {"type": "array", "items": {"$ref": "#/$defs/u64"}, "minItems": 1, "maxItems": 8, "description": "the core's seed words, as .yrp stores them: 4 for EDOPro, 8 (xoshiro256** as u32) for MyCard"},
+    "seed": {"$ref": "#/$defs/u64", "description": "our u64 seed when we created the duel (seed_words expands it into engine_seed)"},
+    "first": {"type": "integer", "enum": [0, 1], "description": "the seat that went first"},
+    "add_order": {"type": "array", "items": {"type": "integer", "enum": [0, 1]}, "minItems": 2, "maxItems": 2, "uniqueItems": true, "description": "the order the teams' cards were added to the core (default [0, 1]); it changes the duel. Multirole adds room team 0 first"},
+    "deck_add": {"enum": ["edopro"], "description": "how main-deck cards were added to the core. Absent: ours (the list index as the sequence, so the second card goes to the bottom). \"edopro\": every card at sequence 0 like EDOPro/Multirole/MyCard, so the list is the deck bottom to top and card ids follow it"},
+    "decks": {
+      "type": "array", "minItems": 1, "maxItems": 2,
+      "description": "kind full: both seats, seat 0 first. kind seat: the viewer's deck only (the stream never carries the opponent's list)",
+      "items": {
+        "type": "object",
+        "required": ["main", "extra"],
+        "properties": {
+          "main": {"$ref": "#/$defs/codes", "description": "in the order added to the core (after any shuffle); codes are canonical (alt arts remapped when unknown, see codes.unknown)"},
+          "extra": {"$ref": "#/$defs/codes"},
+          "side": {"$ref": "#/$defs/codes"},
+          "name": {"type": "string"},
+          "hash": {"type": "string", "description": "sha256 of the sorted main+extra codes, for stats across shuffles"}
+        }
+      }
+    },
+    "seats": {
+      "type": "array", "minItems": 2, "maxItems": 2,
+      "items": {
+        "type": "object",
+        "required": ["type"],
+        "properties": {
+          "type": {"enum": ["human", "bot", "remote"]},
+          "player": {"type": "string", "description": "anonymous random id per install; never a name or account"},
+          "model": {"type": "string", "description": "bot: bundle id + sha256 of the weights"},
+          "bot_mode": {"enum": ["random", "raw", "search", "honest"]},
+          "client": {"enum": ["decklight", "edopro", "unknown"], "description": "remote: the opponent's client, if known"},
+          "assists": {
+            "type": "object",
+            "description": "learning features that were on for this seat",
+            "properties": {
+              "hints": {"type": "boolean"}, "winchance": {"type": "boolean"}, "search": {"type": "boolean"}, "undo": {"type": "boolean"}
+            }
+          }
+        }
+      }
+    },
+    "mode": {"enum": ["practice", "match", "puzzle", "primer", "study", "lan", "online", "selfplay", "product", "fast", "random", "stream"], "description": "The server's own bot modes (product, fast, random, stream) are records too, beside the corpus modes"},
+    "practice": {"type": "boolean", "description": "web practice game (hints/undo allowed)"},
+    "hints_used": {"type": "integer", "minimum": 0, "description": "practice hints asked this game"},
+    "undos": {"type": "integer", "minimum": 0, "description": "practice undos this game (carries across undos)"},
+    "what_if": {
+      "type": "object",
+      "required": ["source", "k", "option"],
+      "properties": {
+        "source": {"type": "string", "description": "record id the what-if started from"},
+        "k": {"type": "integer"},
+        "option": {"type": "integer"},
+        "turn": {"type": "integer"}
+      }
+    },
+    "puzzle": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {"id": {"type": "string"}}
+    },
+    "puzzle_result": {"enum": ["solved", "failed"], "description": "how the puzzle ended"},
+    "responses": {
+      "type": "array",
+      "description": "kind=full: every response in order. kind=seat: this seat's responses.",
+      "items": {
+        "type": "object",
+        "required": ["seat", "r"],
+        "properties": {
+          "seat": {"type": "integer", "enum": [-1, 0, 1], "description": "the deciding seat; -1 = the replay does not record it (MyCard)"},
+          "r": {"type": "string", "pattern": "^([0-9a-f]{2})*$", "description": "raw OCG response bytes, hex"},
+          "opt": {"type": ["array", "null"], "items": {"type": "integer"}, "description": "our env option indices that produced r (cross-check), null if unknown"},
+          "ms": {"type": "integer", "description": "thinking time in milliseconds"}
+        }
+      }
+    },
+    "messages": {
+      "type": "array",
+      "description": "kind=seat only: the filtered core messages this seat received, hex, in order",
+      "items": {"type": "string", "pattern": "^([0-9a-f]{2})*$"}
+    },
+    "views": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "description": "MyCard: both seats' filtered message streams (hex, in order), the packets each seat's StreamView was fed (filtered core messages, the host's before/after refresh packets, its own select in EDOPro layout). A seat view is always this stream fed to decklight-view's StreamState (analysis-v1.md §2).",
+      "items": {"type": "array", "items": {"type": "string", "pattern": "^([0-9a-f]{2})*$"}}
+    },
+    "view_responses": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "description": "MyCard: the raw response of each of that seat's selects in `views[s]`, in order (hex); lets a reader rebuild the seat's table rows from the view alone.",
+      "items": {"type": "array", "items": {"type": "string", "pattern": "^([0-9a-f]{2})*$"}}
+    },
+    "view_picks": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "description": "MyCard: the option indices the replay took at each of that seat's selects, in the same order as `view_responses`; an empty list marks a select outside our action space (no row).",
+      "items": {"type": "array", "items": {"type": "array", "items": {"type": "integer", "minimum": 0}}}
+    },
+    "viewer": {"type": "integer", "enum": [0, 1], "description": "kind=seat: the seat whose view this is"},
+    "result": {
+      "type": "object",
+      "required": ["winner", "turns"],
+      "properties": {
+        "winner": {"type": ["integer", "null"], "enum": [0, 1, null], "description": "null for a draw or an unfinished duel"},
+        "reason": {"type": "integer", "description": "MSG_WIN reason"},
+        "turns": {"type": "integer"},
+        "surrendered": {"type": "boolean"},
+        "disconnected": {"type": "boolean"}
+      }
+    },
+    "end": {
+      "type": "object",
+      "required": ["kind", "winner", "lp", "turn"],
+      "description": "the honest end of the recording: no_response is never a surrender (analysis-v1.md §1)",
+      "properties": {
+        "kind": {"enum": ["lp0", "win_msg", "surrender", "disconnect", "no_response", "deck_out", "turn_limit"]},
+        "winner": {"type": ["integer", "null"], "enum": [0, 1, null]},
+        "lp": {"$ref": "#/$defs/lp"},
+        "turn": {"type": "integer", "minimum": 0},
+        "reason": {"type": "string", "description": "free text: why the recording ended this way"}
+      }
+    },
+    "codes": {
+      "type": "object",
+      "required": ["remapped", "unknown"],
+      "description": "alt-art / pre-release remap report (analysis-v1.md §1): deck lists and option codes were remapped at import; unknown codes stay raw and are listed, never a crash",
+      "properties": {
+        "remapped": {"type": "integer", "minimum": 0, "description": "known remaps: code_map.tsv, the DB alias"},
+        "guessed": {
+          "type": "array",
+          "description": "guessed remaps: a code missing from the DB mapped to the lowest code within 20, as [raw, mapped]",
+          "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "integer", "minimum": 0}}
+        },
+        "unknown": {"type": "array", "items": {"type": "integer", "minimum": 0}}
+      }
+    },
+    "table": {
+      "type": "array",
+      "description": "the decision table (analysis-v1.md §2): one row per decision of either seat, in engine order; k is the index into responses",
+      "items": {"$ref": "#/$defs/row"}
+    },
+    "truth": {
+      "type": "object",
+      "description": "derived, corpus only, dropped on sharing: true hidden information the engine knew",
+      "properties": {
+        "turn_ends": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["turn", "hands", "deck"],
+            "properties": {
+              "turn": {"type": "integer", "minimum": 1},
+              "hands": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"$ref": "#/$defs/codes"}},
+              "deck": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "integer", "minimum": 0}}
+            }
+          }
+        }
+      }
+    },
+    "events": {"type": "array", "description": "derived, regenerable: canonical messages (A1b canon form); dropped on sharing"},
+    "annotations": {"type": "object", "description": "derived: hints shown, win chance per turn; dropped on sharing"},
+    "transcript": {"type": "string", "description": "derived: plain-text game for people and LLMs; dropped on sharing"}
+  },
+  "allOf": [
+    {"if": {"properties": {"kind": {"const": "full"}}}, "then": {"required": ["responses", "rules", "engine_seed"]}},
+    {"if": {"properties": {"kind": {"const": "seat"}}}, "then": {"required": ["messages", "responses", "viewer"]}}
+  ],
+  "$defs": {
+    "u64": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,19})$"},
+    "codes": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+    "lp": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "integer"}},
+    "row": {
+      "type": "object",
+      "required": ["k", "turn", "seat", "tp", "phase", "msg", "window", "chain", "lp", "count", "opts", "pick", "valid", "forced"],
+      "properties": {
+        "k": {"type": "integer", "minimum": 0, "description": "index into the record's responses; step id = (turn, seat, k)"},
+        "turn": {"type": "integer", "minimum": 1},
+        "seat": {"enum": [0, 1], "description": "the deciding seat"},
+        "tp": {"enum": [0, 1], "description": "the turn player"},
+        "phase": {"type": "integer", "description": "core phase"},
+        "msg": {"type": "integer", "description": "select message type"},
+        "window": {"enum": ["own_main", "battle", "own_chain", "opp_chain", "handtrap", "select", "yesno", "other"]},
+        "chain": {"type": "integer", "minimum": 0, "description": "chain length at the decision"},
+        "lp": {"$ref": "#/$defs/lp"},
+        "count": {"type": "array", "minItems": 2, "maxItems": 2, "description": "public counts per seat, seat 0 first", "items": {"type": "array", "minItems": 7, "maxItems": 7, "items": {"type": "integer", "minimum": 0}, "description": "[hand, deck, extra, gy, banished, mzone, szone]"}},
+        "opts": {"type": "array", "items": {"type": "array", "prefixItems": [{"type": "string"}, {"type": "integer", "minimum": 0}, {"type": "integer", "minimum": 0}, {"type": "integer", "minimum": 0}], "minItems": 4, "maxItems": 4, "description": "[kind, code, loc, seq] as behaviour_log: kind activate/summon/spsummon/set/attack/pass/to_battle/to_end/select ..."}},
+        "pick": {"oneOf": [{"type": "integer", "minimum": 0}, {"type": "array", "items": {"type": "integer", "minimum": 0}}], "description": "index (or indices, one per step of a multi-step response) into opts"},
+        "valid": {
+          "type": "object",
+          "required": ["opts", "board", "codes"],
+          "description": "false when the importer's own check failed at this decision; such a row is shown, never judged",
+          "properties": {"opts": {"type": "boolean"}, "board": {"type": "boolean"}, "codes": {"type": "boolean"}}
+        },
+        "forced": {"type": "boolean", "description": "a single legal option"}
+      }
+    }
+  }
+}

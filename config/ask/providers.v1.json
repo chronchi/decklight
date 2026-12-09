@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "doc": "Ask provider presets (docs/plans/ask-tab.md §Provider presets). One OpenAI-compatible client; each preset has its own key in the OS credential store under its id. `keys_url` is where the user gets or replaces a key (shown with key errors); `session_header` sends x-opencode-session per chat (OpenCode Go refuses requests without it, NOTEBOOK 2026-11-14 11:28). `custom` takes any base URL, including a local Ollama / LM Studio / llama-server, and may need no key. `device` runs the model on the phone's GPU through LiteRT-LM (rust/decklight-server/src/ask/ondevice.rs); its models are downloaded under On this device, not fetched from a URL.",
+  "doc": "Ask provider presets (docs/plans/ask-tab.md §Provider presets). One OpenAI-compatible client; each preset has its own key in the OS credential store under its id. `keys_url` is where the user gets or replaces a key (shown with key errors); `session_header` sends x-opencode-session per chat (OpenCode Go refuses requests without it, NOTEBOOK 2026-11-14 11:28). `custom` takes any base URL, including a local Ollama / LM Studio / llama-server, and may need no key. `device` runs the model on the phone's GPU through LiteRT-LM (rust/crates/decklight-server/src/ask/ondevice.rs); its models are downloaded under On this device, not fetched from a URL.",
   "presets": [
     {
       "id": "opencode-go",

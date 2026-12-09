@@ -196,6 +196,7 @@ def to_record(
     viewer: int | None,
     app: str,
     seats: list[dict] | None = None,
+    mode: str = "online",
     record_id: str | None = None,
 ) -> tuple[dict | None, list[str]]:
     """A `full` record (source "yrpx") and the problems found. None + problems when the replay cannot be reproduced
@@ -232,7 +233,7 @@ def to_record(
             ],
             "seats": seats
             or [{"type": "human" if s == viewer else "remote", "client": "unknown"} for s in (0, 1)],
-            "mode": "online",
+            "mode": mode,
             "responses": [{"seat": -1, "r": r.hex(), "opt": None} for r in y.responses],
             "result": {"winner": None, "turns": 0},
             "source": "yrpx",

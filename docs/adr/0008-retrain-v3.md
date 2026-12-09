@@ -1,7 +1,7 @@
 # ADR 0008 — Retrain from scratch on clean data, a v3 encoder and honest search labels
 
 Date: 2026-10-11. Status: accepted. The user gave the go: "yeah, go ahead, keep working on it and ping me when you
-have results and keep working in general". The full plan is in `docs/lab/retrain/plan-v3.md`, which builds on plan-v2,
+have results and keep working in general". The full retrain plan is kept privately and builds on plan-v2,
 plan-v1 and the critic's review in `critique-v1.md`. The reasoning is in NOTEBOOK 2026-10-11 07:30, 08:00 and 21:20.
 
 ## Context
@@ -26,7 +26,7 @@ Retrain everything from scratch, in stages with pre-registered gates (plan v3):
   - Inferred labels get weight 0.
   - gold_pass and inferred PASS get weight 0.
   - A line is dropped if it fires a hand trap on its own turn with nothing to answer. The hand-trap class comes from
-    reference play, not a hand list (`scripts/audit/handtrap_class.py`).
+    reference play, not a hand list (`scripts/eval/audit/handtrap_class.py`).
   - Holdout and new-card decks are asserted out of training.
 - **New data.**
   - Stage M: muse plans whole turns from real states, going second, mid-game and end-game. Each line is verified

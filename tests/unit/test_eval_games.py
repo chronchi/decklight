@@ -1,4 +1,4 @@
-"""Eval games saved by rl.evaluate.save_games pair and replay in scripts/audit/rl_ga_compare.py (engine only)."""
+"""Eval games saved by rl.evaluate.save_games pair and replay in scripts/eval/audit/rl_ga_compare.py (engine only)."""
 
 import importlib.util
 import json
@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def _compare_mod():
-    p = ROOT / "scripts" / "audit" / "rl_ga_compare.py"
+    p = ROOT / "scripts/eval/audit/rl_ga_compare.py"
     spec = importlib.util.spec_from_file_location("rl_ga_compare_t", p)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

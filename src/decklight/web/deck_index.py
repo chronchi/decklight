@@ -1,6 +1,6 @@
 """Per-deck summary for the lobby deck browser (web/render/decks.js).
 
-`scripts/build_deck_index.py` writes deck_index.json for the lobby's folder decks; the server adds entries for the
+`scripts/data/build_deck_index.py` writes deck_index.json for the lobby's folder decks; the server adds entries for the
 decks it learns at run time (fine-tunes' own decks, decks pasted this session) with `deck_summary`, so every deck in
 the browser has its card list (user 2026-11-01: "the fine tuned decks in the search do not have the deck list or the
 cards").

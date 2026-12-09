@@ -1,0 +1,17 @@
+[package]
+name = "decklight-deck"
+description = "Engine-free deck type, YDK parsing/serialisation and structural legality shared by the editor, server and offline CLI (no engine, no card DB, no network)"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[lib]
+name = "decklight_deck"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+sha2 = "0.10"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }

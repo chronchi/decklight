@@ -19,6 +19,25 @@ HISTORY_MAX = 512  # long salient window (obs v2, docs/design/obs_spec.md); v1 H
 HLOG_COLS = 14  # history_log: stored option row (10) + actor, turn, phase, public
 GLOBAL_COLS = 24
 
+#: Every obs tensor column that holds a card code and is passed to
+#: ``CardText`` (decklight.model) (directly, or through ``ActionEmbed`` which both the option
+#: head and the history encoder share). ``cards`` col 0 (``encode_cards``),
+#: ``chain`` col 1 (chain link handler), ``actions`` cols 2-3,
+#: ``history`` cols 2-3 (``code`` and ``effect_code`` via ``ActionEmbed``) and
+#: the observable window ``obs_history`` cols 2-3 (fed into ``history`` for an
+#: observable net). Columns holding card *rows* (``actions``/``history`` col 1,
+#: ``chain`` col 0) are indices into the card tokens, not codes, and are untouched.
+CODE_COLUMNS = [
+    {"key": "cards", "col": 0},
+    {"key": "chain", "col": 1},
+    {"key": "actions", "col": 2},
+    {"key": "actions", "col": 3},
+    {"key": "history", "col": 2},
+    {"key": "history", "col": 3},
+    {"key": "obs_history", "col": 2},
+    {"key": "obs_history", "col": 3},
+]
+
 # Option kinds that carry no information for future decisions: PASS answers and zone picks
 # (MSG_SELECT_PLACE / DISFIELD). Auto-taken single options are already never recorded.
 SALIENT_SKIP = frozenset({Kind.PASS, Kind.PLACE})  # == {11, 19}; row col 0 is the int kind
@@ -69,6 +88,12 @@ def ref_key(ref: CardRef) -> tuple[int, int, int, int]:
 class Row:
     card: Q.CardState
     visible: bool  # identity known to the viewer
+    #: rendered public column; None keeps the v1 static rule (`Board._public`). A v2 source
+    #: supplies it from the visibility ledger (`LedgerBoardSource.public`).
+    public: bool | None = None
+
+    def public_flag(self) -> bool:
+        return Board._public(self.card) if self.public is None else self.public
 
 
 class DuelSource:
@@ -124,6 +149,9 @@ class Board:
         q = {(p, loc): src.query_location(p, loc) for p in (0, 1) for loc in Q.QUERY_LOCATIONS}
         self.counts = {k: sum(c is not None for c in v) for k, v in q.items()}
         self.lp, self.chain = src.field_state()
+        # v2 board sources supply the two predicates; a plain source keeps v1's static rule
+        see = getattr(src, "visible", None)
+        pub = getattr(src, "public", None)
         rows: list[Row] = []
         for p in (me, 1 - me):
             mine = p == me
@@ -133,7 +161,9 @@ class Board:
                         continue
                     if loc == C.LOCATION_EXTRA and not mine and not c.position & C.POS_FACEUP:
                         continue
-                    rows.append(Row(c, mine or self._public(c)))
+                    visible = mine or (see(p, loc, c.sequence) if see is not None else self._public(c))
+                    public = pub(p, loc, c.sequence) if pub is not None else None
+                    rows.append(Row(c, visible, public))
             for c in q[(p, C.LOCATION_MZONE)]:
                 for i, code in enumerate(c.overlay if c else ()):
                     rows.append(
@@ -142,10 +172,12 @@ class Board:
                                 p, C.LOCATION_OVERLAY, c.sequence, code, public=True, overlay_index=i
                             ),
                             True,
+                            True if pub is not None else None,
                         )
                     )
         deck = sorted((c for c in q[(me, C.LOCATION_DECK)] if c), key=lambda c: (c.code, c.sequence))
-        rows += [Row(c, True) for c in deck]
+        rows += [Row(c, True, pub(me, C.LOCATION_DECK, c.sequence) if pub is not None else None)
+                 for c in deck]  # fmt: skip
         self.truncated = max(0, len(rows) - MAX_CARDS)
         self.rows = rows[:MAX_CARDS]
         self.index: dict[tuple[int, int, int, int], int] = {}
@@ -199,8 +231,8 @@ class Board:
 
     def knowledge(self, memory) -> tuple[np.ndarray, np.ndarray]:
         """Card-knowledge memory (obs v2, docs/design/obs_spec.md): per card row, `card_known` uint8 [160]
-        (1 = opponent's hidden card whose identity I remember, 2 = my own hidden card the
-        opponent knows, else 0) and `known_code` int32 [160] (the remembered passcode for
+        (1 = opponent's hidden card whose identity I remember and can point at, i.e. no shuffle since it was
+        revealed; 2 = my own hidden card the opponent knows I hold a copy of, else 0) and `known_code` int32 [160] (the remembered passcode for
         `card_known == 1` rows, else 0)."""
         known = np.zeros(MAX_CARDS, np.uint8)
         code = np.zeros(MAX_CARDS, np.int32)
@@ -213,7 +245,7 @@ class Board:
                 continue
             if c.controller == self.me:
                 known[i] = 2  # my own hand is visible to me; the flag is about the opponent
-            elif not r.visible:
+            elif not r.visible and memory.slot[c.controller][c.sequence]:  # a floating code names no row
                 known[i] = 1
                 code[i] = c.code
         return known, code
@@ -228,7 +260,7 @@ class Board:
         else:
             pos = 5 if c.position & C.POS_FACEUP else 6
         seq = 0 if loc == C.LOCATION_DECK else c.sequence + 1
-        public = int(self._public(c))
+        public = int(r.public_flag())
         base = [0, LOC_ID[loc], seq, c.controller ^ me, 0, pos, public]
         if not r.visible:
             return base + [0] * 14
@@ -250,13 +282,13 @@ class Board:
             mask[i] = True
         return out, mask
 
-    def global_array(self, source, msg_type: int) -> np.ndarray:
+    def global_array(self, source, msg_type: int, obs_version: int = OBS_VERSION) -> np.ndarray:
         me, opp = self.me, 1 - self.me
         g = [i32(self.lp[me]), i32(self.lp[opp]), source.turn, source.phase, int(source.first_player == me),
              int(source.turn_player == me)]  # fmt: skip
         for p in (me, opp):
             g += [self.counts[(p, loc)] for loc in Q.QUERY_LOCATIONS]
-        g += [len(self.chain), msg_type, self.truncated, OBS_VERSION]
+        g += [len(self.chain), msg_type, self.truncated, int(obs_version)]
         return np.array(g, np.int32)
 
     def option_row(self, opt: Option, msg_type: int, step: int) -> list[int]:
@@ -298,7 +330,7 @@ def history_entry(board: Board, opt: Option, msg_type: int, step: int, turn: int
         public = not (opt.kind == Kind.POSITION and opt.arg & C.POS_FACEDOWN)
     else:
         r = board.row_of(opt.card)
-        public = opt.card.controller != board.me or (r >= 0 and Board._public(board.rows[r].card))
+        public = opt.card.controller != board.me or (r >= 0 and board.rows[r].public_flag())
     return HistoryEntry(row, board.me, turn, phase, public)
 
 
@@ -327,32 +359,61 @@ def history_array(
     return out, mask
 
 
-def build_obs(board: Board, dec: Decision, opts: Sequence[Option], history: Sequence[HistoryEntry], source,
-              obs_history: Sequence[HistoryEntry] | None = None) -> dict[str, np.ndarray]:
+def build_obs(
+    board: Board,
+    dec: Decision,
+    opts: Sequence[Option],
+    history: Sequence[HistoryEntry],
+    source,
+    obs_history: Sequence[HistoryEntry] | None = None,
+    obs_version: int = OBS_VERSION,
+) -> dict[str, np.ndarray]:
     """The policy input for one pending decision: every view builds it through this
     function, so a network client sees the same arrays as the engine seat (up to what
     the filtered stream cannot reconstruct). `source` is a board source (turn, phase,
     first_player, turn_player, memory). `obs_history`: what a client sees (own decisions + the opponent's public
-    events, `engine.events`); a client's own history already is that, so it defaults to `history`."""
+    events, `engine.events`); a client's own history already is that, so it defaults to `history`.
+    `obs_version`: 1 (v1, the default and byte-identical) or 2 (same tensor layout, `global[23] = 2`;
+    v2 content comes from a `LedgerBoardSource`, whose `history_entries` also filters `obs_history`)."""
+    if obs_version not in (1, 2):
+        raise ValueError(f"obs_version must be 1 or 2, got {obs_version}")
+    hold = getattr(source, "history_entries", None)
+    if hold is not None:  # v2: the seat's ledger filters every history window (own public flag)
+        history = hold(history)
+        if obs_history is not None:
+            obs_history = hold(obs_history)
     cards, card_mask = board.cards(dec.selected)
     card_known, known_code = board.knowledge(source.memory)
     chain, chain_mask = board.chain_array()
     actions, action_mask = actions_array(board, dec, opts)
     history_arr, history_mask = history_array(history, board.me, source.turn)
-    hist_long, hist_long_mask = history_array(
-        history, board.me, source.turn, n=HISTORY_MAX, salient=True
+    hist_long, hist_long_mask = history_array(history, board.me, source.turn, n=HISTORY_MAX, salient=True)
+    obs_hist, obs_hist_mask = history_array(
+        history if obs_history is None else obs_history, board.me, source.turn
     )
-    obs_hist, obs_hist_mask = history_array(history if obs_history is None else obs_history, board.me, source.turn)
     return {
         "cards": cards, "card_mask": card_mask,
         "card_known": card_known, "known_code": known_code,
-        "global": board.global_array(source, dec.msg.type),
+        "global": board.global_array(source, dec.msg.type, obs_version),
         "chain": chain, "chain_mask": chain_mask,
         "actions": actions, "action_mask": action_mask,
         "history": history_arr, "history_mask": history_mask,
         "hist_long": hist_long, "hist_long_mask": hist_long_mask,
         "obs_history": obs_hist, "obs_history_mask": obs_hist_mask,
     }  # fmt: skip
+
+
+WAITING_MSG = 0  # global[21] of a waiting view: no message id is 0 (concession model v2, docs/plans/2026-11-19-concession-v2.md)
+
+
+def build_waiting_obs(board: Board, history: Sequence[HistoryEntry], source) -> dict[str, np.ndarray]:
+    """The encoder inputs of a seat with no pending decision (the other player is deciding): build_obs's cards, global,
+    chain and history from this seat's board, nothing selected, message type WAITING_MSG, no options."""
+    cards, card_mask = board.cards(())
+    chain, chain_mask = board.chain_array()
+    history_arr, history_mask = history_array(history, board.me, source.turn)
+    return {"cards": cards, "card_mask": card_mask, "global": board.global_array(source, WAITING_MSG),
+            "chain": chain, "chain_mask": chain_mask, "history": history_arr, "history_mask": history_mask}  # fmt: skip
 
 
 def history_log(entries: Sequence[HistoryEntry]) -> np.ndarray:

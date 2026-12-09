@@ -11,7 +11,7 @@ import numpy as np
 from decklight.forge.seqtest import boundaries, deal_order, decide, obf_constant
 
 ROOT = Path(__file__).resolve().parents[2]
-SEQTEST = ROOT / "scripts" / "audit" / "forge_seqtest.py"
+SEQTEST = ROOT / "scripts/eval/audit/forge_seqtest.py"
 
 
 def _write_arm(d: Path, decks: str, opp: str, seeds, wins, choices):
@@ -105,9 +105,7 @@ def test_modest_gain_survives_futility():
 
 def _hand_diffs(pairs, look, order_seed):
     """Hand-built concatenation: block k's first `look` S - R diffs in deal order."""
-    import sys as _sys
-    _sys.path.insert(0, str(ROOT / "scripts" / "audit"))
-    import x4b_spec_card
+    from scripts.eval.audit import x4b_spec_card
     diffs = []
     for k, (r_dir, s_dir) in enumerate(pairs, start=1):
         rel, spe = x4b_spec_card.games(Path(r_dir)), x4b_spec_card.games(Path(s_dir))

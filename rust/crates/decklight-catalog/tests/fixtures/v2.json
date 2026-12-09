@@ -1,0 +1,196 @@
+{
+  "catalog_version": "fixture-v2",
+  "content_sha256": "24350d871407556639e8e9d3987bedf4a9309726c3416d71e181b861b7cb2f43",
+  "counts": {
+    "by_format": {
+      "tcg": 2,
+      "unknown": 1
+    },
+    "by_import": {
+      "provider_json": 2,
+      "ydk_header": 1
+    },
+    "records": 3
+  },
+  "notes": [
+    "fixture"
+  ],
+  "records": [
+    {
+      "archetype": "elfnote",
+      "archetype_label": "Elfnote",
+      "archetype_source": "label",
+      "category_marker": "none",
+      "counts": {
+        "extra": 1,
+        "main": 40,
+        "side": null
+      },
+      "date_source": "provider_description",
+      "event": "A Regional",
+      "event_date": "2022-01-02",
+      "fetched": "2026-12-08",
+      "format": "tcg",
+      "format_source": "provider_category",
+      "id": "ygoprodeck:1000",
+      "import": "provider_json",
+      "list_sha256": "db8d9ca482f65fe10449ff0c9a362ce11f5c6e887ce150237441a6cad51fbb46",
+      "placement": "Top 8",
+      "placement_rank": 8,
+      "player": null,
+      "player_count": 150,
+      "player_source": "unknown",
+      "provider": "ygoprodeck",
+      "record_sha256": "ae2811825f1abd78884433f883a00b78145b6c85f664558e469ab0b8a0a3161a",
+      "sections": {
+        "extra": {
+          "cards": [
+            [
+              2,
+              1
+            ]
+          ],
+          "state": "present"
+        },
+        "main": {
+          "cards": [
+            [
+              1,
+              40
+            ]
+          ],
+          "state": "present"
+        },
+        "side": {
+          "cards": [],
+          "state": "absent"
+        }
+      },
+      "source_id": "ygoprodeck-tcg",
+      "source_path": "",
+      "url": "https://ygoprodeck.com/deck/test-1000"
+    },
+    {
+      "archetype": "ishizu-tearlaments",
+      "archetype_label": "Ishizu Tearlaments",
+      "archetype_source": "label",
+      "category_marker": "none",
+      "counts": {
+        "extra": 0,
+        "main": 40,
+        "side": 0
+      },
+      "date_source": "provider_description",
+      "event": "YCS Sydney",
+      "event_date": "2023-01-08",
+      "fetched": "2026-12-08",
+      "format": "tcg",
+      "format_source": "provider_category",
+      "id": "ygoprodeck:1001",
+      "import": "provider_json",
+      "list_sha256": "22ea0281f29448a277e3b7c8c900c1410ed446f55a10884d22d9fb5387ea7c58",
+      "placement": "Top 32",
+      "placement_rank": 32,
+      "player": null,
+      "player_source": "unknown",
+      "provider": "ygoprodeck",
+      "record_sha256": "8aef94aff817980267db3990fa7dd6c7bee8c3b4895a410a4c66557118d45ecd",
+      "sections": {
+        "extra": {
+          "cards": [],
+          "state": "empty"
+        },
+        "main": {
+          "cards": [
+            [
+              3,
+              40
+            ]
+          ],
+          "state": "present"
+        },
+        "side": {
+          "cards": [],
+          "state": "empty"
+        }
+      },
+      "source_id": "ygoprodeck-tcg",
+      "source_path": "",
+      "url": "https://ygoprodeck.com/deck/test-1001"
+    },
+    {
+      "archetype": "sky-striker",
+      "archetype_label": "Sky Striker",
+      "archetype_source": "label",
+      "category_marker": "none",
+      "counts": {
+        "extra": 0,
+        "main": 40,
+        "side": 0
+      },
+      "date_source": "unknown",
+      "event": "Pool deck",
+      "event_date": null,
+      "fetched": "2026-10-03",
+      "format": null,
+      "format_source": "unknown",
+      "id": "ygo-zero:pool-1",
+      "import": "ydk_header",
+      "list_sha256": "e2e6bea61c87da617c43df403ed25ac2a8114faa34161408f26e2d9d63976723",
+      "placement": null,
+      "placement_rank": null,
+      "player": null,
+      "player_source": "unknown",
+      "provider": "ygo-zero",
+      "record_sha256": "39445543a54f7e4972d60c9fc7a0adfd0fedd356538d1c326e41dd0a5b6546d5",
+      "sections": {
+        "extra": {
+          "cards": [],
+          "state": "empty"
+        },
+        "main": {
+          "cards": [
+            [
+              10,
+              40
+            ]
+          ],
+          "state": "present"
+        },
+        "side": {
+          "cards": [],
+          "state": "empty"
+        }
+      },
+      "source_id": "pool-ydk-headers",
+      "source_path": "decks/pool/sky-striker.ydk"
+    }
+  ],
+  "schema": "decklight.tournament-catalog/v2",
+  "sources": [
+    {
+      "endpoint": "https://ygoprodeck.com/api/decks/getDecks.php",
+      "feed": "tcg",
+      "fetched": "2026-12-08",
+      "id": "ygoprodeck-tcg",
+      "kind": "provider_json",
+      "provider": "ygoprodeck",
+      "records": 2,
+      "terms": {
+        "allow": "yes_undocumented",
+        "rate": "1 request / 2 s",
+        "read": "2026-12-07",
+        "store": "data/cache/catalog/ygoprodeck",
+        "url": "https://ygoprodeck.com/api-guide/",
+        "why": "undocumented deck endpoint; robots permits all paths"
+      }
+    },
+    {
+      "fetched": "2026-10-03",
+      "id": "pool-ydk-headers",
+      "kind": "ydk_header",
+      "path": "decks/pool/*.ydk",
+      "records": 1
+    }
+  ]
+}

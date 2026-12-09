@@ -27,6 +27,7 @@ import torch
 from torch import nn
 
 from decklight.engine.actions import Kind
+from decklight.engine.obs_semantics import V1
 from decklight.model.policy import PolicyNet, observable_history, trim_obs
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -308,11 +309,14 @@ ARCH_KEYS = ("d", "layers", "heads", "hist", "known", "v3", "desc_strings", "des
 def make_policy(emb: dict[str, np.ndarray] | str | Path, a: dict, **kw) -> PolicyNet:
     """Build the PolicyNet a run's args describe (`a` = metrics.jsonl args; `kw` overrides, e.g. value=True).
 
-    Every constructor site goes through here so a v3 checkpoint loads wherever a v1 one does."""
+    Every constructor site goes through here so a v3 checkpoint loads wherever a v1 one does. A missing
+    `obs_semantics` is v1 (legacy metrics); `kw` (e.g. the BCPolicy-checked name) wins over `a`."""
     emb = dict(np.load(emb)) if isinstance(emb, (str, Path)) else dict(emb)
+    declared = a.get("obs_semantics")
     base = {"d": a.get("d", 256), "layers": a.get("layers", 4), "heads": a.get("heads", 4),
             "hist": int(a.get("hist", 0) or 0), "known": bool(a.get("known", False)),
-            "observable": bool(a.get("observable_history", False))}  # fmt: skip
+            "observable": bool(a.get("observable_history", False)),
+            "obs_semantics": V1 if declared is None else declared}  # fmt: skip
     base.update(kw)
     if a.get("v3"):
         emb.update(load_desc_tables(a.get("desc_strings") or None, a.get("desc_lua") or None))

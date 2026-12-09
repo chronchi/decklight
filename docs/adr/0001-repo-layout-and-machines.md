@@ -23,7 +23,7 @@ Using the old ygo-agent JAX checkpoint as a benchmark opponent, if ever needed, 
 optional extra in `eval/`.
 
 ### Build
-- The engine (`third_party/ygopro-core`) builds with its native **meson** (`scripts/build_core.sh`).
+- The engine (`third_party/ygopro-core`) builds with its native **meson** (`scripts/dev/build_core.sh`).
 - The C++ env + pybind11 extension also uses **meson / meson-python**, so there's one build system and
   `uv sync` builds it the same way on the laptop and on vast. meson/ninja come in as uv dev deps, so no sudo is needed.
 - **No custom docker image** (the laptop user isn't in the docker group). vast jobs use a stock PyTorch
@@ -32,7 +32,7 @@ optional extra in `eval/`.
 ### Layout
 ```
 ygo-zero/
-├── AGENTS.md CLAUDE.md STATUS.md PLAN.md NOTEBOOK.md
+├── AGENTS.md          # this file; the private records (CLAUDE, STATUS, PLAN, NOTEBOOK) are kept privately
 ├── pyproject.toml uv.lock .gitignore .gitmodules
 ├── third_party/        # pinned submodules (never edited): ygopro-core, CardScripts, BabelCDB
 ├── cpp/ygoenv/         # C++ env: core wrapper, message parsing, featurizer, batched env,
@@ -71,7 +71,7 @@ Create subpackages when they get their first real code; don't scaffold them empt
 - **Pinned data:** record submodule SHAs in `data/MANIFEST` alongside every derived artifact.
 - **LLM calls:** prompts are versioned files; the cache is keyed by (model, prompt hash) and lives under `data/`.
 
-### Storage (hard cap: 50 GB for the `ygo-zero/` folder)
+### Storage (hard cap: 55 GB for the `ygo-zero/` folder; 50 GB until 2026-11-20)
 The global uv cache (`~/.cache/uv`) is outside the cap; prune it with `uv cache prune`.
 
 | Item | Budget | Rule |
@@ -86,6 +86,6 @@ The global uv cache (`~/.cache/uv`) is outside the cap; prune it with `uv cache 
 | Logs, metrics, eval results | < 1 GB | — |
 | **Expected total** | **~20–28 GB** | ~20 GB headroom |
 
-Enforcement: a storage check runs before every data-generation or training job. It warns at 40 GB and refuses to
-start at 45 GB. Retention and shard cleanup are done by code (the run manager), not by hand.
+Enforcement: a storage check runs before every data-generation or training job. It warns at 45 GB and refuses to
+start at 50 GB (40/45 until 2026-11-20). Retention and shard cleanup are done by code (the run manager), not by hand.
 

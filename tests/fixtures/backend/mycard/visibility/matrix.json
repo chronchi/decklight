@@ -1,0 +1,294 @@
+{
+  "schema": "adr13-visibility-matrix-v1",
+  "source": "docs/briefs/adr13-visibility-contract-a.findings.md fixtures 1-14; docs/briefs/adr13-sky-policy-review-b.findings.md 1.3",
+  "scope": "test-only hand-derived expectations; no release flag, no policy column change",
+  "cards_are_hidden": "this file names pinned fixture producers only. Census output never carries unrevealed card codes.",
+  "fixtures": [
+    {
+      "id": "hand_faceup_aura",
+      "matrix_row": 1,
+      "producer": {
+        "kind": "real",
+        "card": 20228463,
+        "script": "c20228463.lua",
+        "pin": "bundle 2026-08-15 blob d46b92ba46b3f2d643b4260f3ecfd5c1800b37f9",
+        "harness": "Ceremonial Bell face-up on field, two face-down hand cards at the first idle"
+      },
+      "expect": {
+        "stored": true,
+        "live": true,
+        "direction": "equal",
+        "class": "faceup",
+        "note": "the idle refresh_hand_public_status step materialises the true aura side face-up in both engines"
+      },
+      "status": "runnable"
+    },
+    {
+      "id": "hand_no_candidate",
+      "matrix_row": 2,
+      "producer": {
+        "kind": "synthetic",
+        "card": 91000999,
+        "script": "none",
+        "pin": "witness.py card_data FILLER",
+        "harness": "plain face-down hand, no public card in either deck"
+      },
+      "expect": {
+        "stored": false,
+        "live": false,
+        "direction": "equal",
+        "class": "none"
+      },
+      "status": "runnable"
+    },
+    {
+      "id": "hand_single_true",
+      "matrix_row": 3,
+      "producer": {
+        "kind": "synthetic",
+        "card": 92010002,
+        "script": "c92010002.lua",
+        "pin": "witness_lua sha256 in witness.pins().fixtures",
+        "harness": "unconditional single EFFECT_PUBLIC on a hand card, no arming"
+      },
+      "expect": {
+        "stored": true,
+        "live": true,
+        "direction": "equal",
+        "class": "faceup",
+        "note": "the unconditional true side is materialised face-up by the idle hand refresh"
+      },
+      "status": "runnable"
+    },
+    {
+      "id": "hand_single_cond_false",
+      "matrix_row": 4,
+      "producer": {
+        "kind": "synthetic",
+        "card": 92010001,
+        "script": "c92010001.lua",
+        "pin": "witness_lua sha256 in witness.pins().fixtures",
+        "harness": "false Lua condition (fixture disarmed) on a face-down hand card"
+      },
+      "expect": {
+        "stored": false,
+        "live": false,
+        "direction": "equal",
+        "class": "effect-refuted"
+      },
+      "status": "runnable"
+    },
+    {
+      "id": "hand_single_cond_true",
+      "matrix_row": 5,
+      "producer": {
+        "kind": "synthetic",
+        "card": 92010001,
+        "script": "c92010001.lua",
+        "pin": "witness_lua sha256 in witness.pins().fixtures",
+        "harness": "true Lua condition (fixture armed after the idle refresh) on a still face-down hand card"
+      },
+      "expect": {
+        "stored": false,
+        "live": true,
+        "direction": "stored-hidden-live-public",
+        "class": "effect-proven",
+        "note": "known divergent case: the predicate is true only inside the query, after the last hand refresh"
+      },
+      "status": "runnable"
+    },
+    {
+      "id": "conditional_resolution",
+      "matrix_row": 6,
+      "producer": {
+        "kind": "real",
+        "card": 34298391,
+        "script": "c34298391.lua",
+        "pin": "bundle 2026-08-15 blob 508eaeb8e70724a2c5822020cfba69fcf4d0782b",
+        "harness": "none in the pinned harness: real script is present in the bundle but no fixture builds the activation/resolution window"
+      },
+      "expect": {
+        "stored": "pending",
+        "live": "pending",
+        "direction": "pending",
+        "class": "pending"
+      },
+      "status": "pending",
+      "pending_reason": "pinned script exists; no existing harness producer for the chain-response and post-resolution windows. Corpus decision 014981 exercises the same card at a sampled decision and is reported separately, not as matrix coverage."
+    },
+    {
+      "id": "respect_play_faceup",
+      "matrix_row": 7,
+      "producer": {
+        "kind": "real",
+        "card": 8951260,
+        "script": "c8951260.lua",
+        "pin": "bundle 2026-08-15 blob ed2bf591ab3f2218b6032842c1d899e5135e236a",
+        "harness": "existing witness run_respect_play_boundary: set trap activated and resolved, turn-player hand queried at the next idle"
+      },
+      "expect": {
+        "stored": true,
+        "live": true,
+        "direction": "equal",
+        "class": "faceup",
+        "scope": "turn_player_hand",
+        "note": "non-turn-player hand row lacks a producer in the existing harness and is not claimed"
+      },
+      "status": "runnable"
+    },
+    {
+      "id": "on_field_facedown_single",
+      "matrix_row": 8,
+      "producer": {
+        "kind": "synthetic",
+        "card": 92010002,
+        "script": "c92010002.lua",
+        "pin": "witness_lua sha256 in witness.pins().fixtures",
+        "harness": "unconditional single EFFECT_PUBLIC on a set (face-down) monster in MZONE"
+      },
+      "expect": {
+        "stored": false,
+        "live": true,
+        "direction": "stored-hidden-live-public",
+        "class": "effect-proven",
+        "note": "known divergent case and the positive control: no MZONE position refresh, so the stored byte stays 0x08"
+      },
+      "status": "runnable"
+    },
+    {
+      "id": "deck_granted",
+      "matrix_row": 9,
+      "producer": {
+        "kind": "synthetic",
+        "card": 92010030,
+        "script": "c92010030.lua",
+        "pin": "witness_lua sha256 in witness.pins().fixtures",
+        "harness": "static EFFECT_PUBLIC on a deck card"
+      },
+      "expect": {
+        "stored": false,
+        "live": false,
+        "direction": "equal",
+        "class": "none",
+        "note": "location gate"
+      },
+      "status": "runnable"
+    },
+    {
+      "id": "chain_real",
+      "matrix_row": 10,
+      "producer": {
+        "kind": "real",
+        "card": 9822220,
+        "script": "c9822220.lua",
+        "pin": "bundle 2026-08-15 blob fb6ed1458a898d2abf42231409b67bb3493f3b7c",
+        "harness": "none in the pinned harness for the real card; the chain term is covered separately by synthetic c92010020"
+      },
+      "expect": {
+        "stored": "pending",
+        "live": "pending",
+        "direction": "pending",
+        "class": "pending"
+      },
+      "status": "pending",
+      "pending_reason": "pinned script exists; the existing harness producer is the synthetic chain card c92010020, not c9822220. Chain-term support is reported as a supporting control."
+    },
+    {
+      "id": "null_chain",
+      "matrix_row": 11,
+      "producer": {
+        "kind": "synthetic",
+        "card": "none",
+        "script": "none",
+        "pin": "none",
+        "harness": "none: no producer creates a current_chain entry with a null triggering_effect"
+      },
+      "expect": {
+        "stored": "pending",
+        "live": "unknown",
+        "direction": "pending",
+        "class": "unknown"
+      },
+      "status": "pending",
+      "pending_reason": "no pinned producer; the witness exposes chain_null_count but no fixture can force a null link"
+    },
+    {
+      "id": "reveal_only",
+      "matrix_row": 12,
+      "producer": {
+        "kind": "synthetic",
+        "card": 92010012,
+        "script": "c92010012.lua",
+        "pin": "witness_lua sha256 in witness.pins().fixtures",
+        "harness": "EFFECT_REVEAL_ONFIELD only on a set MZONE card (packed position 0x88)"
+      },
+      "expect": {
+        "stored": false,
+        "live": false,
+        "direction": "equal",
+        "class": "none",
+        "note": "reveal is not public; POS_REVEAL must stay out of the public bit"
+      },
+      "status": "runnable"
+    },
+    {
+      "id": "closure_grant",
+      "matrix_row": 13,
+      "producer": {
+        "kind": "synthetic",
+        "card": "none",
+        "script": "none",
+        "pin": "none",
+        "harness": "none: no pinned producer has one card's condition create an EFFECT_PUBLIC on a later card"
+      },
+      "expect": {
+        "stored": "pending",
+        "live": "unknown",
+        "direction": "pending",
+        "class": "unknown"
+      },
+      "status": "pending",
+      "pending_reason": "no pinned producer and the pinned witness build exposes no closure counter; the decision therefore cannot certify the F class"
+    },
+    {
+      "id": "non_scanned_key",
+      "matrix_row": 14,
+      "producer": {
+        "kind": "synthetic",
+        "card": "none",
+        "script": "none",
+        "pin": "none",
+        "harness": "none: no pinned producer registers a 160 key in a container the predicate does not scan"
+      },
+      "expect": {
+        "stored": "pending",
+        "live": "pending",
+        "direction": "pending",
+        "class": "pending"
+      },
+      "status": "pending",
+      "pending_reason": "no pinned producer; this row belongs to the pure-gate mirror arm, which this checkpoint does not build"
+    }
+  ],
+  "supporting_controls": [
+    {
+      "id": "chain_synthetic",
+      "producer": {
+        "kind": "synthetic",
+        "card": 92010020,
+        "script": "c92010020.lua",
+        "pin": "witness_lua sha256 in witness.pins().fixtures",
+        "harness": "hand ignition at the activation chain window"
+      },
+      "expect": {
+        "stored": false,
+        "live": true,
+        "direction": "stored-hidden-live-public",
+        "class": "chain",
+        "off_chain": false,
+        "note": "the stored legacy bit is position-only; the chain term is live-only and is exactly the one-way divergence the stored column cannot recover"
+      },
+      "status": "runnable"
+    }
+  ]
+}

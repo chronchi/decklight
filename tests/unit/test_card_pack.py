@@ -10,10 +10,11 @@ import zipfile
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "app"))
-import build_card_pack as BP  # noqa: E402
+from scripts.app import build_card_pack as BP  # noqa: E402
 
 from decklight.engine import resources as R  # noqa: E402
 
@@ -52,11 +53,21 @@ def _source(tmp_path: Path, desc: str = "Pack test card.") -> Path:
     return d
 
 
-def _build(tmp_path: Path, src: Path, name: str, **kw) -> tuple[Path, dict]:
+def _prior(tmp_path: Path) -> Path:
+    """The required `decks/prior/`: one list, its weights and the unit's shipped catalogue."""
+    d = tmp_path / "prior"
+    d.mkdir()
+    (d / "a.ydk").write_text("#main\n89631139\n#extra\n")
+    (d / "weights.json").write_text('{"a": 1.0}\n')
+    (d / "catalog.shipped.json").write_text('{"schema": "decklight.catalog/v2"}\n')
+    return d
+
+
+def _build(tmp_path: Path, src: Path, name: str, prior: Path | None = None, **kw) -> tuple[Path, dict]:
     out = tmp_path / f"{name}.zip"
     manifest = BP.build_pack(
         out_zip=out, pack_id=name, source_dir=src, codes=[CODE], dim=8,
-        fake_emb=True, **kw,
+        fake_emb=True, prior_dir=prior or _prior(tmp_path), **kw,
     )
     return out, manifest
 
@@ -69,9 +80,14 @@ def test_pack_manifest_and_files(tmp_path):
     assert manifest["counts"]["cards"] == 1
     assert manifest["counts"]["scripts"] == 1
     assert manifest["counts"]["embeddings"] == 1
+    # Same bytes as the Rust verifier's fixture test: one definition, two implementations.
+    assert manifest["decks"]["content_sha256"] == "8780ef8f0bc4eea70db921250a26b002839a7ce9ab723b52094ae78a936e61d7"
+    assert manifest["decks"]["catalog_sha256"] == "f1d7f4455188be057d12c70e486a67d55a6caa25d34bce8e73fc14a256053c5e"
     with zipfile.ZipFile(out) as z:
         names = set(z.namelist())
         assert {"manifest.json", "cards.cdb", "script/" + f"c{CODE}.lua", "emb.npz"} <= names
+        assert {"decks/prior/a.ydk", "decks/prior/weights.json",
+                "decks/prior/catalog.shipped.json"} <= names
         m = json.loads(z.read("manifest.json"))
         for f in m["files"]:
             data = z.read(f["path"])
@@ -89,7 +105,7 @@ def test_baseline_diff_is_empty_then_one_changed_card(tmp_path):
     out2 = tmp_path / "pack-b.zip"
     m2 = BP.build_pack(
         out_zip=out2, pack_id="pack-b", source_dir=src, baseline=json.loads(base.read_text()),
-        dim=8, fake_emb=True,
+        prior_dir=tmp_path / "prior", dim=8, fake_emb=True,
     )
     assert m2.get("empty") is True and not out2.exists()
 
@@ -100,7 +116,7 @@ def test_baseline_diff_is_empty_then_one_changed_card(tmp_path):
     out3 = tmp_path / "pack-c.zip"
     m3 = BP.build_pack(
         out_zip=out3, pack_id="pack-c", source_dir=src, baseline=json.loads(base.read_text()),
-        dim=8, fake_emb=True,
+        prior_dir=tmp_path / "prior", dim=8, fake_emb=True,
     )
     assert m3["codes"] == [CODE]
 
@@ -114,7 +130,7 @@ def test_strings_only_change_builds_a_pack(tmp_path):
     out = tmp_path / "strings.zip"
     m = BP.build_pack(
         out_zip=out, pack_id="strings", source_dir=src,
-        baseline=json.loads(base.read_text()), dim=8, fake_emb=True,
+        baseline=json.loads(base.read_text()), prior_dir=tmp_path / "prior", dim=8, fake_emb=True,
     )
     assert m.get("empty") is not True
     assert m["counts"]["cards"] == 0 and m["counts"]["strings"] == 1
@@ -140,3 +156,31 @@ def test_pack_mounts_as_extra_cards(tmp_path, monkeypatch):
     assert np.isfinite(z["card"]).all() and (np.abs(z["card"]).sum(1) > 0).all()
     lua = np.load(pack_dir / "lua_desc.npz")
     assert len(lua["keys"]) >= 1 and lua["feats"].shape[1] == len(lua["cols"])
+
+
+def test_a_v2_pack_without_a_prior_dir_is_refused(tmp_path):
+    src = _source(tmp_path)
+    with pytest.raises(SystemExit) as e:
+        BP.build_pack(out_zip=tmp_path / "x.zip", pack_id="x", source_dir=src, codes=[CODE], dim=8, fake_emb=True)
+    assert "prior-dir" in str(e.value)
+
+
+def test_a_prior_only_change_builds_a_pack(tmp_path):
+    """`decks/` is content for the "changed?" test: no card, script or string change still ships a pack."""
+    src = _source(tmp_path)
+    prior = _prior(tmp_path)
+    base = tmp_path / "baseline.json"
+    _build(tmp_path, src, "pack-a", prior=prior, write_baseline=base)
+    (prior / "b.ydk").write_text("#main\n46986414\n#extra\n")
+    out = tmp_path / "prior-only.zip"
+    m = BP.build_pack(
+        out_zip=out, pack_id="prior-only", source_dir=src,
+        baseline=json.loads(base.read_text()), prior_dir=prior, dim=8, fake_emb=True,
+    )
+    assert m.get("empty") is not True
+    assert m["counts"]["cards"] == 0
+    assert m["decks"] == BP.prior_block(prior)
+    assert m["decks"]["files"] == 4
+    with zipfile.ZipFile(out) as z:
+        assert "decks/prior/b.ydk" in z.namelist()
+        assert json.loads(z.read("manifest.json"))["decks"] == m["decks"]

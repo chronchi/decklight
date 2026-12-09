@@ -1,0 +1,33 @@
+{
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "edopro_fields": {
+  "cards": [
+   {
+    "code": 84013237,
+    "controller": 0,
+    "location": 64,
+    "sequence": 0
+   }
+  ],
+  "count": 1,
+  "viewer": 0
+ },
+ "expected_hex": "2a0001000000b5f00105004000000000",
+ "mycard_fields": {
+  "cards": [
+   {
+    "code": 84013237,
+    "controller": 0,
+    "location": 64,
+    "sequence": 0
+   }
+  ],
+  "count": 1,
+  "viewer": 0
+ },
+ "mycard_length": 10,
+ "name": "CONFIRM_EXTRATOP",
+ "type": 42,
+ "writer": "libduel.cpp:1020-1040",
+ "writer_note": "MyCard count u8 with seq u8; our writer count u32 with seq u32. Per-card fields unchanged."
+}

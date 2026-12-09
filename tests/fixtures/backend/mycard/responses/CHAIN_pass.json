@@ -1,0 +1,36 @@
+{
+ "canonical": {
+  "args": [],
+  "fn": "CANCEL"
+ },
+ "canonical_hex": "ffffffff",
+ "form": "int32",
+ "message": {
+  "chains": [
+   [
+    [
+     111,
+     0,
+     4,
+     0
+    ],
+    5,
+    0
+   ]
+  ],
+  "class": "SelectChain",
+  "forced": false,
+  "hint_timing": 0,
+  "hint_timing_other": 0,
+  "player": 0,
+  "spe_count": 0
+ },
+ "name": "CHAIN_pass",
+ "native_hex": "ffffffff",
+ "native_len": 4,
+ "sources": [
+  "data/cache/mycard/src/core/playerop.cpp:333-395",
+  "data/cache/mycard/src/ygopro/gframe/event_handler.cpp:2524-2534"
+ ],
+ "why": "CHAIN pass is int32 -1 (cancelable when no chain link is forced)."
+}

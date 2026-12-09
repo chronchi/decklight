@@ -29,7 +29,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 ROOT = Path(__file__).resolve().parents[3]
 DECK_DIRS = (("pool", ROOT / "decks" / "pool"), ("newcards", ROOT / "decks" / "newcards"))
-# Which lobby decks the Forge trained on (scripts/build_deck_coverage.py); shown as a tag on the bot's deck.
+# Which lobby decks the Forge trained on (scripts/data/build_deck_coverage.py); shown as a tag on the bot's deck.
 COVERAGE_PATH = Path(__file__).resolve().parent / "deck_coverage.json"
 
 
@@ -41,7 +41,7 @@ def _load_coverage(path: Path = COVERAGE_PATH) -> dict:
         return {}
 PICS_DIR = ROOT / "data" / "cache" / "pics"
 PUZZLES_PATH = ROOT / "src" / "decklight" / "web" / "puzzles.json"
-PRIMERS_PATH = ROOT / "src" / "decklight" / "web" / "primers.json.gz"  # scripts/build_primers.py --commit-copy
+PRIMERS_PATH = ROOT / "src" / "decklight" / "web" / "primers.json.gz"  # scripts/data/build_primers.py --commit-copy
 STUDIED_DIR = ROOT / "data" / "primers" / "studied"
 STUDIED_PRIMERS_PATH = STUDIED_DIR / "primers.json"
 STUDY_PROCS = 3
@@ -1269,7 +1269,7 @@ class Server:
                 "-n",
                 "19",
                 sys.executable,
-                "scripts/study_deck.py",
+                "scripts/data/study_deck.py",
                 "--ydk",
                 tmp_name,
                 "--out-dir",
@@ -1646,6 +1646,9 @@ class Server:
         if cache is not None and cache.is_file():
             try:
                 out = json.loads(cache.read_text())
+                # A review cached before the field rename has no winchance_kept: recompute it (no migration, v0).
+                if "winchance_kept" not in out:
+                    raise ValueError("review cache predates the winchance_kept field")
                 if self.ws is not None:
                     await self.ws.send_json({"t": "review", **out})
                 return
@@ -2299,7 +2302,7 @@ def create_app(
             return JSONResponse({"error": "bad code"}, status_code=404)
         return JSONResponse(_card_json(code))
 
-    deck_index: list = []  # [DeckIndex] once loaded: the lobby deck browser's index (scripts/build_deck_index.py)
+    deck_index: list = []  # [DeckIndex] once loaded: the lobby deck browser's index (scripts/data/build_deck_index.py)
 
     async def deck_index_route(req):
         if not need_token(req):
@@ -2381,6 +2384,14 @@ def create_app(
                     continue
                 if t == "settings":
                     await srv.on_settings(msg)
+                    continue
+                if t == "pass_turn":
+                    # The Python backend is the oracle/parity server, not the app: pass-until-end-of-turn exists
+                    # only in the Rust server. Say so instead of the generic "unknown message".
+                    await srv._error(
+                        "pass_turn (Pass until end of turn) is not supported in the Python server; "
+                        "use the app's Rust server"
+                    )
                     continue
                 if t == "review":
                     await srv.on_review()

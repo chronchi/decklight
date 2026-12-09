@@ -1,0 +1,50 @@
+# Spike bridge (2026-11-21): replays a decklight game record on tsoj's engine and runs his belief
+# reconstruction (crates/bot/src/belief) against the searcher's own observation stream.
+#
+# Step 2 (wsp-belief-search): the bridge now builds against OUR pin of the Rust core
+# (third_party/ygopro-core-rust; `bot_ours` is tsoj's bot crate with only its dependency paths
+# changed, see /tmp/claude-1000/wsp-belief/bot_ours/Cargo.toml), so the duel it replays is the one
+# our CppEnv replays (`YGOENV_RUST=1`). No file of ../yugioh_ai is edited.
+#
+# `[workspace]` keeps this crate out of the decklight workspace. Cargo.lock is still a copy of his,
+# and CARGO_TARGET_DIR points at his target dir, so his compiled dependencies are reused.
+[package]
+name = "belief-bridge"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+resolver = "2"
+
+[dependencies]
+bot = { path = "/tmp/claude-1000/wsp-belief/bot_ours" }
+ygo-core = { path = "~/Documents/ygo-projects/ygo-zero/third_party/ygopro-core-rust/ygo-core" }
+ygo-arbiter = { path = "~/Documents/ygo-projects/ygo-zero/third_party/ygopro-core-rust/ygo-arbiter" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+debug = 1
+lto = "thin"
+
+[profile.release.package."*"]
+debug = 0
+
+# The Rust core's card table is huge; compiling it at opt-level 3 reached 12 GB RSS and OOM-killed
+# the laptop (2026-11-21 22:45). The card table is data, not hot code: compile it cheaply, and keep
+# every crate under the 6 GB build cap.
+[profile.release.package.ygo-core]
+opt-level = 2
+codegen-units = 16
+debug = 0
+
+[profile.release.package.ygo-cards]
+# opt-level 1 still OOM-killed under the 6 GB cap (2026-11-21 22:45): this crate is one huge
+# constant table, so compile it unoptimised.
+opt-level = 0
+codegen-units = 16
+debug = 0
+
+[profile.release.package.bot]
+codegen-units = 16

@@ -12,8 +12,8 @@ uv pip install torch --index-url https://download.pytorch.org/whl/cu128
 
 ## Fine-tune on one deck
 ```bash
-uv run --no-sync python scripts/finetune_deck.py --deck my.ydk --out runs/ft-my --hours 2
-uv run --no-sync python scripts/web_play.py --ckpt runs/ft-my/policy/best.pt --value runs/ft-my/value/best.pt
+uv run --no-sync python scripts/train/finetune_deck.py --deck my.ydk --out runs/ft-my --hours 2
+uv run --no-sync python scripts/app/web_play.py --ckpt runs/ft-my/policy/best.pt --value runs/ft-my/value/best.pt
 ```
 - It continues the bot's self-play training with your deck in half the seats, and updates both the policy and the
   value head. It starts from r1, the Forge base (`--init` to change it). The product policy Y adds steps
@@ -25,7 +25,7 @@ uv run --no-sync python scripts/web_play.py --ckpt runs/ft-my/policy/best.pt --v
 - **What to expect** (0.75 h fine-tunes, piloted against ygo-agent's other 30 benchmark decks): Branded 0.61 → 0.77
   (+16 pp, 95% CI +9 to +23), Blue-Eyes 0.37 → 0.44 (+8 pp, CI +1 to +15). The fine-tuned model is for that deck: use
   the base model for other decks. Details: [results.md](../model/results.md#fine-tuning-on-one-deck).
-- Measure your own deck with `scripts/deck_card.py` (needs the benchmark setup in
+- Measure your own deck with `scripts/eval/deck_card.py` (needs the benchmark setup in
   [results.md](../model/results.md#reproduce-the-benchmark)). It plays the base and fine-tuned models on the same deals
   against every other benchmark deck, in both seats, and prints the paired difference.
 
@@ -33,7 +33,7 @@ uv run --no-sync python scripts/web_play.py --ckpt runs/ft-my/policy/best.pt --v
 Fine-tuning helps one deck. The Forge folds many fine-tunes back into the shared model, so every deck gains without
 picking a model per deck:
 1. **Specialists:** a short fine-tune per archetype (`finetune_deck.py`), each saved as a **pack**: weights
-   (safetensors), the deck lists, the training config and metrics (`scripts/forge.py pack`).
+   (safetensors), the deck lists, the training config and metrics (`scripts/data/forge.py pack`).
 2. **Verify:** each pack must beat the current release on its own decks, on held-out deals (a sequential test).
 3. **Distill:** the release learns every accepted pack's moves on its own decks (KL to the pack teacher), while staying
    close to itself elsewhere. The result is the next release.

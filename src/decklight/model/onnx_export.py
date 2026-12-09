@@ -37,27 +37,9 @@ import numpy as np
 import torch
 from torch import nn
 
+from decklight.engine.obs import CODE_COLUMNS  # re-exported: scripts/release/export_onnx.py, tests
 from decklight.model.bc_data import OBS_KEYS
 from decklight.model.policy import N_KINDS, TRIM_TO, CardText
-
-#: Every obs tensor column that holds a card code and is passed to
-#: ``CardText`` (directly, or through ``ActionEmbed`` which both the option
-#: head and the history encoder share). ``cards`` col 0 (``encode_cards``),
-#: ``chain`` col 1 (chain link handler), ``actions`` cols 2-3,
-#: ``history`` cols 2-3 (``code`` and ``effect_code`` via ``ActionEmbed``) and
-#: the observable window ``obs_history`` cols 2-3 (fed into ``history`` for an
-#: observable net). Columns holding card *rows* (``actions``/``history`` col 1,
-#: ``chain`` col 0) are indices into the card tokens, not codes, and are untouched.
-CODE_COLUMNS = [
-    {"key": "cards", "col": 0},
-    {"key": "chain", "col": 1},
-    {"key": "actions", "col": 2},
-    {"key": "actions", "col": 3},
-    {"key": "history", "col": 2},
-    {"key": "history", "col": 3},
-    {"key": "obs_history", "col": 2},
-    {"key": "obs_history", "col": 3},
-]
 
 CODES_VERSION = 1
 

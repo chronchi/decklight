@@ -3,7 +3,7 @@
 Asks one question that makes the model call replay (summary and one turn) and bot_view on a saved game, then checks
 the game card, the play sequence (play, step, the board changes) and the bot's view (rows, your pick, Watch the
 turn), and screenshots each block. Uses this machine's saved OpenCode Go key (one answer). The games come from
-`writes_demo_games` (rust/decklight-server/src/ask/replay.rs):
+`writes_demo_games` (rust/crates/decklight-server/src/ask/replay.rs):
 
     ASK_DEMO_DIR=<dir> cargo test --release -p decklight-server writes_demo_games -- --ignored
     uv run --no-project --with playwright==1.57.0 python -u scripts/app/ask_blocks_check.py <dir>/records <out_dir>

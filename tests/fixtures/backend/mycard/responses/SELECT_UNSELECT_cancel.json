@@ -1,0 +1,33 @@
+{
+ "canonical": {
+  "args": [],
+  "fn": "CANCEL"
+ },
+ "canonical_hex": "ffffffff",
+ "form": "unselect",
+ "message": {
+  "cancelable": false,
+  "class": "SelectUnselectCard",
+  "finishable": true,
+  "max": 1,
+  "min": 1,
+  "player": 0,
+  "selectable": [
+   [
+    51,
+    0,
+    2,
+    0
+   ]
+  ],
+  "unselectable": []
+ },
+ "name": "SELECT_UNSELECT_cancel",
+ "native_hex": "ffffffff",
+ "native_len": 4,
+ "sources": [
+  "data/cache/mycard/src/core/playerop.cpp:284-331",
+  "data/cache/mycard/src/ygopro/gframe/event_handler.cpp:2524-2534"
+ ],
+ "why": "Finish/cancel on UNSELECT is int32 -1 (finishable or cancelable)."
+}

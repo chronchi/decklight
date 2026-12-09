@@ -1,0 +1,27 @@
+{
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "edopro_fields": {
+  "count": 3,
+  "options": [
+   7,
+   8,
+   9
+  ],
+  "player": 0
+ },
+ "expected_hex": "8f0003070000000000000008000000000000000900000000000000",
+ "mycard_fields": {
+  "count": 3,
+  "options": [
+   7,
+   8,
+   9
+  ],
+  "player": 0
+ },
+ "mycard_length": 15,
+ "name": "ANNOUNCE_NUMBER",
+ "type": 143,
+ "writer": "playerop.cpp:1039-1045",
+ "writer_note": "Duel.AnnounceNumber(0, 7, 8, 9): MyCard writes player u8, count u8, then each option u32 (playerop.cpp:1039-1045); third_party/ygopro-core/playerop.cpp:1102-1109 writes count u8 and each option u64."
+}

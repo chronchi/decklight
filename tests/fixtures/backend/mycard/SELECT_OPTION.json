@@ -1,0 +1,27 @@
+{
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "edopro_fields": {
+  "count": 3,
+  "options": [
+   100,
+   200,
+   300
+  ],
+  "player": 0
+ },
+ "expected_hex": "0e00036400000000000000c8000000000000002c01000000000000",
+ "mycard_fields": {
+  "count": 3,
+  "options": [
+   100,
+   200,
+   300
+  ],
+  "player": 0
+ },
+ "mycard_length": 15,
+ "name": "SELECT_OPTION",
+ "type": 14,
+ "writer": "playerop.cpp:224-228",
+ "writer_note": "Duel.SelectOption(0, 100, 200, 300): MyCard writes player u8, count u8, then each option u32 (playerop.cpp:224-228); third_party/ygopro-core/playerop.cpp:220-225 writes count u8 and each option u64. Count and order are unchanged; no card list is involved."
+}

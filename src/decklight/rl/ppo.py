@@ -137,6 +137,87 @@ def gae(values: np.ndarray, reward: float, lam: float,
     return adv, adv + values
 
 
+def window_gae(values: np.ndarray, turns: np.ndarray, lo: int, hi: int, terminal: float,
+               lam: float, step_rewards: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """GAE over one seat trajectory's decisions inside the turn window [lo, hi].
+
+    `turns` is the picker's turn number per decision (obs["global"][:, 2]); it never
+    decreases along a seat trajectory, so the in-window decisions are one contiguous
+    run. `terminal` is the return credited after that run (the human value of the
+    position at the first decision past the window). Returns (idx into the
+    trajectory, advantages, returns); idx is empty when no decision falls inside.
+    Raises ValueError when `turns` is not non-decreasing (the window would not be
+    contiguous).
+
+    `step_rewards` (optional, one per trajectory decision, e.g. `repeat_step_rewards`)
+    is sliced with `idx` and handed to `gae`; None is today's code path, bit-identical.
+    """
+    v = np.asarray(values, np.float32)
+    t = np.asarray(turns, np.int64)
+    if t.shape != v.shape:
+        raise ValueError(f"values {v.shape} and turns {t.shape} differ")
+    if step_rewards is not None and np.shape(step_rewards) != v.shape:
+        raise ValueError(f"step_rewards {np.shape(step_rewards)} and values {v.shape} differ")
+    if len(t) > 1 and np.any(t[1:] < t[:-1]):
+        raise ValueError("turns decrease along the trajectory (want non-decreasing)")
+    idx = np.flatnonzero((t >= lo) & (t <= hi))
+    if not len(idx):
+        return idx, np.zeros(0, np.float32), np.zeros(0, np.float32)
+    if idx[-1] - idx[0] + 1 != len(idx):
+        raise ValueError(f"turn window [{lo}, {hi}] is not contiguous in the trajectory")
+    sr = None if step_rewards is None else np.asarray(step_rewards)[idx]
+    adv, ret = gae(v[idx], terminal, lam, step_rewards=sr)
+    return idx, adv, ret
+
+
+def potential_step_rewards(phi: np.ndarray, coef: float) -> np.ndarray:
+    """Potential-based shaping for one seat trajectory: r_t = coef * (Phi(s_t+1) - Phi(s_t)), Phi(terminal) = 0.
+
+    `phi` is the potential at each of the trajectory's decisions, in order. The rewards telescope: their sum is
+    -coef * phi[0], which no action changes, so the shaping moves credit inside the trajectory without changing which
+    policy is best (Ng et al. 1999, gamma = 1). Inside a --turn-window segment the last decision of turn t gets
+    Phi(first decision past t) - Phi(own), the same boundary state the human value scores.
+    """
+    phi = np.asarray(phi, np.float32)
+    out = np.zeros(len(phi), np.float32)
+    if not len(phi):
+        return out
+    out[:-1] = phi[1:] - phi[:-1]
+    out[-1] = -phi[-1]
+    return out * np.float32(coef)
+
+
+def repeat_step_rewards(keys: list, turns: np.ndarray, cost: float,
+                        exempt: np.ndarray | None = None) -> np.ndarray:
+    """One seat trajectory's step rewards penalizing a decision that leads back to a position it already had.
+
+    `keys` is one `eval.loopguard.state_key` per decision, in order; `turns` their turn numbers
+    (obs["global"][:, 2]). For every decision t whose key already appeared earlier in the same turn,
+    the reward of decision t-1 (the one that took the player back) drops by `cost`. Decisions that
+    open a new position and the first decision of a turn get 0; cost 0 gives all zeros. `exempt` (bool per decision)
+    marks decisions that are never penalized: PASS at a chain prompt, which the engine re-offers in the same position in
+    normal play (the same exception as eval/loopguard.py).
+    """
+    out = np.zeros(len(keys), np.float32)
+    if cost == 0.0:
+        return out
+    tn_all = np.asarray(turns).astype(np.int64)
+    if len(tn_all) != len(keys):
+        raise ValueError(f"{len(keys)} keys but {len(tn_all)} turns")
+    seen: set = set()
+    turn0: int | None = None
+    for t, (k, tn) in enumerate(zip(keys, tn_all.tolist(), strict=True)):
+        tn = int(tn)
+        if tn != turn0:  # a repeat only counts inside one turn
+            turn0, seen = tn, set()
+        if k in seen:
+            if t >= 1 and not (exempt is not None and exempt[t - 1]):
+                out[t - 1] -= np.float32(cost)
+        else:
+            seen.add(k)
+    return out
+
+
 def opp_shape_potential(glob: np.ndarray, lam: float) -> np.ndarray:
     """Potential Phi(s) = -lam * (opp hand + opp monsters + opp spell/trap) / 10.
 

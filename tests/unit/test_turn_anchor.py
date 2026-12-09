@@ -1,4 +1,4 @@
-"""Stage M play-out anchor (scripts/turn_anchor.py): both arms play out from the same state and return S samples each."""
+"""Stage M play-out anchor (scripts/train/turn_anchor.py): both arms play out from the same state and return S samples each."""
 
 import sys
 from pathlib import Path
@@ -6,11 +6,10 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests" / "unit"))
 
-import turn_anchor as ta  # noqa: E402
-from gen_search import greedy_logits  # noqa: E402
+from scripts.train import turn_anchor as ta  # noqa: E402
+from scripts.train.gen_search import greedy_logits  # noqa: E402
 from test_window import _random_games  # noqa: E402
 
 

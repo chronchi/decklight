@@ -1,0 +1,39 @@
+{
+ "canonical": {
+  "args": [
+   0,
+   0
+  ],
+  "fn": "command"
+ },
+ "canonical_hex": "00000000",
+ "form": "command",
+ "message": {
+  "activatable": [],
+  "can_battle_phase": false,
+  "can_end_phase": true,
+  "can_shuffle": false,
+  "class": "SelectIdleCmd",
+  "msetable": [],
+  "player": 0,
+  "repositionable": [],
+  "spsummonable": [],
+  "ssetable": [],
+  "summonable": [
+   [
+    101,
+    0,
+    2,
+    0
+   ]
+  ]
+ },
+ "name": "IDLE_summon",
+ "native_hex": "00000000",
+ "native_len": 4,
+ "sources": [
+  "data/cache/mycard/src/core/playerop.cpp:156-173",
+  "data/cache/mycard/src/ygopro/gframe/event_handler.cpp:2442-2454"
+ ],
+ "why": "IDLE command = (index << 16) | action; action 0 = summon."
+}

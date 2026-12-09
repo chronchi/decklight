@@ -1,0 +1,56 @@
+{
+ "canonical": {
+  "args": [
+   [
+    2,
+    1
+   ]
+  ],
+  "fn": "cards"
+ },
+ "canonical_hex": "02000000020000000201",
+ "form": "card_list",
+ "message": {
+  "cancelable": false,
+  "cards": [
+   [
+    [
+     21,
+     0,
+     4,
+     0
+    ],
+    2
+   ],
+   [
+    [
+     22,
+     0,
+     4,
+     1
+    ],
+    1
+   ],
+   [
+    [
+     23,
+     0,
+     4,
+     2
+    ],
+    1
+   ]
+  ],
+  "class": "SelectTribute",
+  "max": 2,
+  "min": 2,
+  "player": 0
+ },
+ "name": "SELECT_TRIBUTE_two",
+ "native_hex": "020201",
+ "native_len": 3,
+ "sources": [
+  "data/cache/mycard/src/core/playerop.cpp:518-576"
+ ],
+ "why": "TRIBUTE uses the same [count, u8 indices] shape; release total 2 reaches min 2."
+}

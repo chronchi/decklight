@@ -1,0 +1,17 @@
+{
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "edopro_fields": {
+  "lp": 7000,
+  "player": 0
+ },
+ "expected_hex": "5e00581b0000",
+ "mycard_fields": {
+  "lp": 7000,
+  "player": 0
+ },
+ "mycard_length": 6,
+ "name": "LPUPDATE",
+ "type": 94,
+ "writer": "libduel.cpp:33-44",
+ "writer_note": "Same layout in both cores; pinned as a real same-layout writer."
+}

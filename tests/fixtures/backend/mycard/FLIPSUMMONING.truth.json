@@ -1,0 +1,23 @@
+{
+ "consumer": "engine.events.public_events (REPOS)",
+ "direct_query": "capture.json FLIPSUMMONING checkpoint: 0:4 MZONE seq 0 face-up attack",
+ "events": [
+  [
+   3,
+   -1,
+   423706,
+   0,
+   0,
+   0,
+   11,
+   3,
+   0,
+   0
+  ]
+ ],
+ "negative_control": "changing the canonical position byte from 0x1 to 0x8 must stop the REPOS row matching",
+ "public": [
+  true
+ ],
+ "type": 64
+}

@@ -1,4 +1,4 @@
-# X2 fresh lists (scripts/x2_variants.py)
+# X2 fresh lists (scripts/train/x2_variants.py)
 
 Fetched 2026-10-28; 8 pages from the network; opponents: azamina-mitsurugi-orcust-meta1, mannadium, mermail, mitsurugi-orcust-phantom-knights-meta1, phantom-knights, true-draco, vendread, zoodiac.
 

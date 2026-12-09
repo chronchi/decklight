@@ -1,0 +1,3178 @@
+{
+ "corpus": {},
+ "desync": {},
+ "format": 1,
+ "generated_by": "scripts/mycard/capture_fixtures.py",
+ "mycard_core": {
+  "oracle_sha256": "1b949fe5885820e2861fc6fdc31aece74187378360b71e19549f948b8845cf65",
+  "path": "data/cache/mycard/src/build/libocgcore.so",
+  "sha256": "1b949fe5885820e2861fc6fdc31aece74187378360b71e19549f948b8845cf65"
+ },
+ "phase": "live-writer",
+ "rows": {
+  "ANNOUNCE_CARD": {
+   "buffer_hex": "8e0001a3a95705",
+   "buffer_sha256": "26789cb307f311549083f9b60abb4a0be80ea71b5c10e257e8cb888ca83ed941",
+   "checkpoint": {
+    "0:16": [],
+    "0:2": [],
+    "0:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "0:64": [],
+    "0:8": [
+     {
+      "code": 5318639,
+      "position": 5,
+      "sequence": 0
+     },
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:16": [],
+    "1:2": [
+     {
+      "code": 423706,
+      "position": 10,
+      "sequence": 0
+     }
+    ],
+    "1:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:64": [],
+    "1:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "context": null,
+   "message_sha256": "26789cb307f311549083f9b60abb4a0be80ea71b5c10e257e8cb888ca83ed941",
+   "offset": 0,
+   "scenario": "SELECTS",
+   "script": "scripts/c5318639.lua",
+   "script_sha256": "9447306b0e24296d8bb3ca29381753efbde538f16ce19cdf01fcfb95ec759e55",
+   "source": "synthetic",
+   "target": {
+    "code": null,
+    "expect": "count:1",
+    "type": 142
+   },
+   "truth": true,
+   "truth_note": null,
+   "type": 142,
+   "writer": "playerop.cpp:1008-1013"
+  },
+  "ANNOUNCE_NUMBER": {
+   "buffer_hex": "8f0003070000000800000009000000",
+   "buffer_sha256": "93e2377a591b25605caa0e7661bbb4668bd1d2fd9782bfc2f2b842c6ec17da13",
+   "checkpoint": {
+    "0:16": [],
+    "0:2": [],
+    "0:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "0:64": [],
+    "0:8": [
+     {
+      "code": 5318639,
+      "position": 5,
+      "sequence": 0
+     },
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:16": [],
+    "1:2": [
+     {
+      "code": 423706,
+      "position": 10,
+      "sequence": 0
+     }
+    ],
+    "1:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:64": [],
+    "1:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "context": null,
+   "message_sha256": "93e2377a591b25605caa0e7661bbb4668bd1d2fd9782bfc2f2b842c6ec17da13",
+   "offset": 0,
+   "scenario": "SELECTS",
+   "script": "scripts/c5318639.lua",
+   "script_sha256": "9447306b0e24296d8bb3ca29381753efbde538f16ce19cdf01fcfb95ec759e55",
+   "source": "synthetic",
+   "target": {
+    "code": null,
+    "expect": "count:3",
+    "type": 143
+   },
+   "truth": true,
+   "truth_note": null,
+   "type": 143,
+   "writer": "playerop.cpp:1039-1045"
+  },
+  "ANNOUNCE_RACE": {
+   "buffer_hex": "8c000101000000",
+   "buffer_sha256": "17b8eb7771f726614c31fa2746f9e5f00f29ab6096902ec243b446218b33f478",
+   "checkpoint": {
+    "0:16": [],
+    "0:2": [],
+    "0:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "0:64": [],
+    "0:8": [
+     {
+      "code": 5318639,
+      "position": 5,
+      "sequence": 0
+     },
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:16": [],
+    "1:2": [
+     {
+      "code": 423706,
+      "position": 10,
+      "sequence": 0
+     }
+    ],
+    "1:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:64": [],
+    "1:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "context": null,
+   "message_sha256": "17b8eb7771f726614c31fa2746f9e5f00f29ab6096902ec243b446218b33f478",
+   "offset": 0,
+   "scenario": "SELECTS",
+   "script": "scripts/c5318639.lua",
+   "script_sha256": "9447306b0e24296d8bb3ca29381753efbde538f16ce19cdf01fcfb95ec759e55",
+   "source": "synthetic",
+   "target": {
+    "code": null,
+    "expect": "count:1",
+    "type": 140
+   },
+   "truth": true,
+   "truth_note": null,
+   "type": 140,
+   "writer": "playerop.cpp:803-806"
+  },
+  "ATTACK_direct": {
+   "buffer_hex": "6e0004000100000000",
+   "buffer_sha256": "1c33c30543acfddba5360b4013ede8a91e1eae19417b14eaa3b36e5f388451e8",
+   "checkpoint": {
+    "0:16": [],
+    "0:2": [],
+    "0:4": [
+     {
+      "code": 423706,
+      "position": 1,
+      "sequence": 0
+     },
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "0:64": [],
+    "0:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:16": [],
+    "1:2": [
+     {
+      "code": 423706,
+      "position": 10,
+      "sequence": 0
+     }
+    ],
+    "1:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:64": [],
+    "1:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "context": null,
+   "cpp": {
+    "equals_canonical": true,
+    "first_difference": null,
+    "message_sha256": "e367a158b5adba6133910351b325bb606f5fc02977a5e21e3b6a2ad3e466b9ca",
+    "script_sha256": null
+   },
+   "message_sha256": "1c33c30543acfddba5360b4013ede8a91e1eae19417b14eaa3b36e5f388451e8",
+   "offset": 0,
+   "scenario": "P1-direct",
+   "script": null,
+   "script_sha256": null,
+   "source": "synthetic",
+   "target": {
+    "code": null,
+    "expect": "direct",
+    "type": 110
+   },
+   "truth": true,
+   "truth_note": null,
+   "type": 110,
+   "writer": "processor.cpp:2697-2704"
+  },
+  "ATTACK_monster": {
+   "buffer_hex": "6e0004000101040001",
+   "buffer_sha256": "419db2f9b6d4f34ba2d72489af70f9e216a1560f80aed706313d6644a4b8437f",
+   "checkpoint": {
+    "0:16": [],
+    "0:2": [],
+    "0:4": [
+     {
+      "code": 423706,
+      "position": 1,
+      "sequence": 0
+     },
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "0:64": [],
+    "0:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:16": [],
+    "1:2": [
+     {
+      "code": 423706,
+      "position": 10,
+      "sequence": 0
+     }
+    ],
+    "1:4": [
+     {
+      "code": 423706,
+      "position": 1,
+      "sequence": 0
+     },
+     {
+      "code": 423706,
+      "position": 1,
+      "sequence": 1
+     },
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:64": [],
+    "1:8": [
+     {
+      "code": 10045474,
+      "position": 10,
+      "sequence": 0
+     },
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "context": null,
+   "cpp": {
+    "equals_canonical": true,
+    "first_difference": null,
+    "message_sha256": "5596b291b74ca0579351d04a7af9e4d5f1854ffaa97d47ae326e7557d38bc5ed",
+    "script_sha256": "34ad2c3480513f1bd89fd6f0b12c4ae0ffeb12632f56b4b3398b1d90e8a1503f"
+   },
+   "message_sha256": "419db2f9b6d4f34ba2d72489af70f9e216a1560f80aed706313d6644a4b8437f",
+   "offset": 0,
+   "scenario": "P1-redirect",
+   "script": "scripts/c10045474.lua",
+   "script_sha256": "34ad2c3480513f1bd89fd6f0b12c4ae0ffeb12632f56b4b3398b1d90e8a1503f",
+   "source": "synthetic",
+   "target": {
+    "code": null,
+    "expect": "target_seq:0",
+    "type": 110
+   },
+   "truth": true,
+   "truth_note": null,
+   "type": 110,
+   "writer": "processor.cpp:2697-2704"
+  },
+  "ATTACK_redirect": {
+   "buffer_hex": "6e0004000101040101",
+   "buffer_sha256": "cca444b8fc39d75063b3bbab177c3b39c090e9f9936f5eb2301d89944176eb70",
+   "checkpoint": {
+    "0:16": [],
+    "0:2": [],
+    "0:4": [
+     {
+      "code": 423706,
+      "position": 1,
+      "sequence": 0
+     },
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "0:64": [],
+    "0:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:16": [],
+    "1:2": [
+     {
+      "code": 423706,
+      "position": 10,
+      "sequence": 0
+     }
+    ],
+    "1:4": [
+     {
+      "code": 423706,
+      "position": 1,
+      "sequence": 0
+     },
+     {
+      "code": 423706,
+      "position": 1,
+      "sequence": 1
+     },
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:64": [],
+    "1:8": [
+     {
+      "code": 10045474,
+      "position": 5,
+      "sequence": 0
+     },
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "context": null,
+   "cpp": {
+    "equals_canonical": true,
+    "first_difference": null,
+    "message_sha256": "f59e602b78e362ce6a85bdd8a207bf546b8960fd040dce49407d9572d2b2f69f",
+    "script_sha256": "34ad2c3480513f1bd89fd6f0b12c4ae0ffeb12632f56b4b3398b1d90e8a1503f"
+   },
+   "message_sha256": "cca444b8fc39d75063b3bbab177c3b39c090e9f9936f5eb2301d89944176eb70",
+   "offset": 0,
+   "scenario": "P1-redirect",
+   "script": "scripts/c10045474.lua",
+   "script_sha256": "34ad2c3480513f1bd89fd6f0b12c4ae0ffeb12632f56b4b3398b1d90e8a1503f",
+   "source": "synthetic",
+   "target": {
+    "code": null,
+    "expect": "target_seq:1",
+    "type": 110
+   },
+   "truth": true,
+   "truth_note": null,
+   "type": 110,
+   "writer": "libduel.cpp:1691-1699"
+  },
+  "CARD_HINT": {
+   "buffer_hex": "a00008000506e8030000a50006e9030000020300ea030000",
+   "buffer_sha256": "0f6c753f416cbba475a3d2989c3304453a62c22cc2c2d2017c118c03f629d082",
+   "checkpoint": {
+    "0:16": [],
+    "0:2": [],
+    "0:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "0:64": [],
+    "0:8": [
+     {
+      "code": 96540,
+      "position": 5,
+      "sequence": 0
+     },
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:16": [],
+    "1:2": [
+     {
+      "code": 423706,
+      "position": 10,
+      "sequence": 0
+     }
+    ],
+    "1:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:64": [],
+    "1:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "context": null,
+   "cpp": {
+    "equals_canonical": true,
+    "first_difference": null,
+    "message_sha256": "8dcc74be00f919183f0be718ac8f63de006ccf29d7b254b6f601c9b45f359afd"
+   },
+   "message_sha256": "d134b78b861a9c1efcb8d702e8bd15b21848be82c4e5c650565b990904bd32bf",
+   "offset": 0,
+   "scenario": "P4",
+   "script": null,
+   "script_sha256": null,
+   "source": "synthetic",
+   "target": {
+    "code": null,
+    "expect": null,
+    "type": 160
+   },
+   "truth": false,
+   "truth_note": "No Python consumer folds CARD_HINT; the real writer bytes and the hand-derived loc_info/kind/desc table are the coverage.",
+   "type": 160,
+   "writer": "card.cpp:1917,1997,2227; field.cpp:984; libcard.cpp:3343"
+  },
+  "CHAINING": {
+   "buffer_hex": "46c8e60000000800050008000000000001",
+   "buffer_sha256": "379019d1741af8387d5b51f1ae1158f18618b90cced710c38b7db04b5e08e5c8",
+   "checkpoint": {
+    "0:16": [],
+    "0:2": [],
+    "0:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "0:64": [],
+    "0:8": [
+     {
+      "code": 59080,
+      "position": 5,
+      "sequence": 0
+     },
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:16": [],
+    "1:2": [
+     {
+      "code": 423706,
+      "position": 10,
+      "sequence": 0
+     }
+    ],
+    "1:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:64": [],
+    "1:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "context": null,
+   "cpp": {
+    "equals_canonical": true,
+    "first_difference": null,
+    "message_sha256": "590702ce879566fbd20a8daa6843afdaff011e1a39636298e82b729949b1a3d0"
+   },
+   "message_sha256": "379019d1741af8387d5b51f1ae1158f18618b90cced710c38b7db04b5e08e5c8",
+   "offset": 0,
+   "scenario": "P3",
+   "script": "scripts/c59080.lua",
+   "script_sha256": "e913e3c7b6128088d56e7df047256b1f818af78b8469859c0bbdd1f4744a527e",
+   "source": "synthetic",
+   "target": {
+    "code": 59080,
+    "expect": null,
+    "type": 70
+   },
+   "truth": true,
+   "truth_note": null,
+   "type": 70,
+   "writer": "processor.cpp:4068-4075"
+  },
+  "CONFIRM_CARDS": {
+   "buffer_hex": "2101011a7706001f0000011a770600010200",
+   "buffer_sha256": "d33b21253136b24b6f3fc37a16b10f1f78483363cb6f9c5405e6512e20329e13",
+   "checkpoint": {
+    "0:16": [],
+    "0:2": [],
+    "0:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "0:64": [],
+    "0:8": [
+     {
+      "code": 313513,
+      "position": 5,
+      "sequence": 0
+     },
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:16": [],
+    "1:2": [
+     {
+      "code": 423706,
+      "position": 10,
+      "sequence": 0
+     }
+    ],
+    "1:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:64": [],
+    "1:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "context": null,
+   "cpp": {
+    "equals_canonical": true,
+    "first_difference": null,
+    "message_sha256": "5b281cb8151a0acefd958bdc8f8fbe62dcc1dadb9760546d25436b5cd821d969"
+   },
+   "message_sha256": "36fb9a2edece9e589ce530cb50aa83d0390d426db6349751604f57ca01f784b3",
+   "offset": 7,
+   "scenario": "P5",
+   "script": null,
+   "script_sha256": null,
+   "source": "synthetic",
+   "target": {
+    "code": null,
+    "expect": null,
+    "type": 31
+   },
+   "truth": true,
+   "truth_note": null,
+   "type": 31,
+   "writer": "libduel.cpp:1063-1074; operations.cpp:405-412"
+  },
+  "CONFIRM_EXTRATOP": {
+   "buffer_hex": "2a0001b5f00105004000",
+   "buffer_sha256": "2a8b0ca09b1cefa7211fc172a9aaa551303b19c2d0ce611accd6ea31e38b6c8a",
+   "checkpoint": {
+    "0:16": [],
+    "0:2": [],
+    "0:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "0:64": [
+     {
+      "code": 84013237,
+      "position": 8,
+      "sequence": 0
+     }
+    ],
+    "0:8": [
+     {
+      "code": 83764718,
+      "position": 5,
+      "sequence": 0
+     },
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:16": [],
+    "1:2": [
+     {
+      "code": 83764718,
+      "position": 10,
+      "sequence": 0
+     }
+    ],
+    "1:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:64": [],
+    "1:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "context": null,
+   "message_sha256": "2a8b0ca09b1cefa7211fc172a9aaa551303b19c2d0ce611accd6ea31e38b6c8a",
+   "offset": 0,
+   "scenario": "CONFIRM_EXTRATOP",
+   "script": "scripts/c83764718.lua",
+   "script_sha256": "e7e1386915d4c50dbd1b85b41f05a18774268d97c3d4f2fe76acd65a6441feed",
+   "source": "synthetic",
+   "type": 42,
+   "writer": "libduel.cpp:1020-1040"
+  },
+  "DECK_TOP": {
+   "buffer_hex": "252600003ccac0032601003ccac003",
+   "buffer_sha256": "e4273943dd44cb93449831397dc5eb7479a9540161c8b816f8e550414c8e304f",
+   "checkpoint": {
+    "0:16": [],
+    "0:2": [],
+    "0:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "0:64": [],
+    "0:8": [
+     {
+      "code": 62966332,
+      "position": 5,
+      "sequence": 0
+     },
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:16": [],
+    "1:2": [
+     {
+      "code": 62966332,
+      "position": 10,
+      "sequence": 0
+     }
+    ],
+    "1:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:64": [],
+    "1:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "context": {
+    "position": 8
+   },
+   "message_sha256": "c3f051f2b34efaa52bd42f5ac5da4c516d45fbe3d92cc20fa4582537843d40de",
+   "offset": 1,
+   "scenario": "DECK_TOP",
+   "script": null,
+   "script_sha256": null,
+   "source": "synthetic",
+   "type": 38,
+   "writer": "card.cpp:1592-1606 / field.cpp:996-1005 / processor.cpp:5075-5091"
+  },
+  "DECK_TOP_live_clear": {
+   "arms": {
+    "A": {
+     "core_sha256": "1b949fe5885820e2861fc6fdc31aece74187378360b71e19549f948b8845cf65",
+     "drain": "legacy"
+    },
+    "B": {
+     "core_sha256": "f91f0fcabdb880239d02d1569610bb9d068d2099696d316dd69395faea146705",
+     "drain": "legacy"
+    },
+    "C": {
+     "core_sha256": "f91f0fcabdb880239d02d1569610bb9d068d2099696d316dd69395faea146705",
+     "drain": "paired"
+    }
+   },
+   "buffer_hex": "252600001a7706002601001a770600",
+   "buffer_sha256": "fac48cad4e8848279965fd39dd80e0f6cbe7b3927086f09525550c801accd745",
+   "checkpoint": {
+    "deck_0_top": [
+     {
+      "code": 423706,
+      "position": 1,
+      "sequence": 21
+     }
+    ],
+    "deck_1_top": [
+     {
+      "code": 423706,
+      "position": 8,
+      "sequence": 19
+     }
+    ],
+    "extra_0": []
+   },
+   "core": {
+    "path": "data/cache/mycard/src/build-metadata-a6bf0e8f/libocgcore.so",
+    "sha256": "f91f0fcabdb880239d02d1569610bb9d068d2099696d316dd69395faea146705"
+   },
+   "disposition": "capture reproduced the committed hand batch; the hand table was not regenerated",
+   "expected_rows": [
+    [
+     1,
+     38,
+     1
+    ],
+    [
+     8,
+     38,
+     8
+    ]
+   ],
+   "meta_hex": "010000002601000000080000002608000000",
+   "offset": 0,
+   "process_size": 15,
+   "provenance": "retained-receipt-bytes-recaptured",
+   "raw_equal": true,
+   "raw_sha256": "fac48cad4e8848279965fd39dd80e0f6cbe7b3927086f09525550c801accd745",
+   "receipt_sha256": "8720b825c01644cc37037fbeebaa749307c52f13e3ff65c6826ae5daa9c41a1e",
+   "rows": [
+    [
+     1,
+     38,
+     1
+    ],
+    [
+     8,
+     38,
+     8
+    ]
+   ],
+   "scenario": "deck_top_clear",
+   "second_drain": "0/0",
+   "source": "synthetic-paired",
+   "type": 38
+  },
+  "DECK_TOP_live_high": {
+   "arms": {
+    "A": {
+     "core_sha256": "1b949fe5885820e2861fc6fdc31aece74187378360b71e19549f948b8845cf65",
+     "drain": "legacy"
+    },
+    "B": {
+     "core_sha256": "f91f0fcabdb880239d02d1569610bb9d068d2099696d316dd69395faea146705",
+     "drain": "legacy"
+    },
+    "C": {
+     "core_sha256": "f91f0fcabdb880239d02d1569610bb9d068d2099696d316dd69395faea146705",
+     "drain": "paired"
+    }
+   },
+   "buffer_hex": "2600001a770680",
+   "buffer_sha256": "bfe41fae13fd2e27b2a67b7faeee27b38de126b1a4fe5b9010d90d7b33c8f21f",
+   "checkpoint": {
+    "deck_0_top": [
+     {
+      "code": 423706,
+      "position": 4,
+      "sequence": 19
+     }
+    ],
+    "deck_1_top": [
+     {
+      "code": 423706,
+      "position": 8,
+      "sequence": 19
+     }
+    ],
+    "extra_0": []
+   },
+   "core": {
+    "path": "data/cache/mycard/src/build-metadata-a6bf0e8f/libocgcore.so",
+    "sha256": "f91f0fcabdb880239d02d1569610bb9d068d2099696d316dd69395faea146705"
+   },
+   "disposition": "capture reproduced the committed hand batch; the hand table was not regenerated",
+   "expected_rows": [
+    [
+     0,
+     38,
+     4
+    ]
+   ],
+   "meta_hex": "000000002604000000",
+   "offset": 0,
+   "process_size": 7,
+   "provenance": "retained-receipt-bytes-recaptured",
+   "raw_equal": true,
+   "raw_sha256": "bfe41fae13fd2e27b2a67b7faeee27b38de126b1a4fe5b9010d90d7b33c8f21f",
+   "receipt_sha256": "8720b825c01644cc37037fbeebaa749307c52f13e3ff65c6826ae5daa9c41a1e",
+   "rows": [
+    [
+     0,
+     38,
+     4
+    ]
+   ],
+   "scenario": "deck_top_high",
+   "second_drain": "0/0",
+   "source": "synthetic-paired",
+   "type": 38
+  },
+  "DRAW": {
+   "buffer_hex": "5a00014a704903",
+   "buffer_sha256": "1e80d7ef30e9543079bc79258602375fa76c09dd9b328e5e25a8311e2969dc70",
+   "checkpoint": {
+    "0:16": [],
+    "0:2": [
+     {
+      "code": 55144522,
+      "position": 10,
+      "sequence": 0
+     }
+    ],
+    "0:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "0:64": [],
+    "0:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:16": [],
+    "1:2": [],
+    "1:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:64": [],
+    "1:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "context": null,
+   "cpp": {
+    "equals_canonical": true,
+    "first_difference": null,
+    "message_sha256": "989d213d70a22108e605d3c8af840912b47bbf73aab5f7a58adc047a4f48f77f"
+   },
+   "message_sha256": "1e80d7ef30e9543079bc79258602375fa76c09dd9b328e5e25a8311e2969dc70",
+   "offset": 0,
+   "scenario": "DRAW",
+   "script": "scripts/c55144522.lua",
+   "script_sha256": "ad64d7ea73929b24349da219ca2e279a52759e303f07530fa65b624000122f4c",
+   "source": "synthetic",
+   "type": 90,
+   "writer": "operations.cpp:399-404"
+  },
+  "FLIPSUMMONING": {
+   "buffer_hex": "401a77060000040001",
+   "buffer_sha256": "a4550e207c97a8af42220fd3ed8430746fe2e2f9160b5917c4889aafe11197f4",
+   "checkpoint": {
+    "0:16": [],
+    "0:2": [],
+    "0:4": [
+     {
+      "code": 423706,
+      "position": 1,
+      "sequence": 0
+     },
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "0:64": [],
+    "0:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:16": [],
+    "1:2": [
+     {
+      "code": 423706,
+      "position": 10,
+      "sequence": 0
+     }
+    ],
+    "1:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:64": [],
+    "1:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "context": null,
+   "cpp": {
+    "equals_canonical": true,
+    "first_difference": null,
+    "message_sha256": "7eebba2625d9c4cadb2f47627daae3cb516b518269de075742c509cbb2c9d0a1"
+   },
+   "message_sha256": "a4550e207c97a8af42220fd3ed8430746fe2e2f9160b5917c4889aafe11197f4",
+   "offset": 0,
+   "scenario": "P2",
+   "script": null,
+   "script_sha256": null,
+   "source": "synthetic",
+   "target": {
+    "code": 423706,
+    "expect": null,
+    "type": 64
+   },
+   "truth": true,
+   "truth_note": null,
+   "type": 64,
+   "writer": "operations.cpp:2015-2017"
+  },
+  "HINT": {
+   "buffer_hex": "a00008000506e8030000a50006e9030000020300ea030000",
+   "buffer_sha256": "0f6c753f416cbba475a3d2989c3304453a62c22cc2c2d2017c118c03f629d082",
+   "checkpoint": {
+    "0:16": [],
+    "0:2": [],
+    "0:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "0:64": [],
+    "0:8": [
+     {
+      "code": 96540,
+      "position": 5,
+      "sequence": 0
+     },
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:16": [],
+    "1:2": [
+     {
+      "code": 423706,
+      "position": 10,
+      "sequence": 0
+     }
+    ],
+    "1:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:64": [],
+    "1:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "context": null,
+   "cpp": {
+    "equals_canonical": true,
+    "first_difference": null,
+    "message_sha256": "ce5af81b1c41ecbba9876d6f8409fdf579043bc73f64902d9350c0bd6bd83802"
+   },
+   "message_sha256": "f751a906e8d218c44ca93646d25626ac5aceec87ac744d3b3dd8b4b8fbb2a682",
+   "offset": 17,
+   "scenario": "P4",
+   "script": null,
+   "script_sha256": null,
+   "source": "synthetic",
+   "target": {
+    "code": null,
+    "expect": null,
+    "type": 2
+   },
+   "truth": true,
+   "truth_note": null,
+   "type": 2,
+   "writer": "libduel.cpp:3771-3774"
+  },
+  "LPUPDATE": {
+   "buffer_hex": "5e00581b0000",
+   "buffer_sha256": "3a436ffa7450e2b73e17a2652c19d4189b199c63c67a3607c8a912e4d109c593",
+   "checkpoint": {
+    "0:16": [],
+    "0:2": [],
+    "0:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "0:64": [],
+    "0:8": [
+     {
+      "code": 19613556,
+      "position": 5,
+      "sequence": 0
+     },
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:16": [],
+    "1:2": [
+     {
+      "code": 19613556,
+      "position": 10,
+      "sequence": 0
+     }
+    ],
+    "1:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:64": [],
+    "1:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "context": null,
+   "message_sha256": "3a436ffa7450e2b73e17a2652c19d4189b199c63c67a3607c8a912e4d109c593",
+   "offset": 0,
+   "scenario": "LPUPDATE",
+   "script": "scripts/c19613556.lua",
+   "script_sha256": "192869a338f25b2e6e33d6b3c00ab55c67f1f1088f9a643925f0535e89f55e63",
+   "source": "synthetic",
+   "type": 94,
+   "writer": "libduel.cpp:33-44"
+  },
+  "MOVE": {
+   "buffer_hex": "321a7706000002000a0004000100040002",
+   "buffer_sha256": "7a643fe8189b1fcc9ca68522caf1e1d3334e8598522616904d24a3e5b6535ba4",
+   "checkpoint": {
+    "0:16": [],
+    "0:2": [],
+    "0:4": [
+     {
+      "code": 423706,
+      "position": 1,
+      "sequence": 0
+     },
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "0:64": [],
+    "0:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:16": [],
+    "1:2": [
+     {
+      "code": 423706,
+      "position": 10,
+      "sequence": 0
+     }
+    ],
+    "1:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:64": [],
+    "1:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "context": null,
+   "cpp": {
+    "equals_canonical": true,
+    "first_difference": null,
+    "message_sha256": "071586619923d69479b72d6baa52486c9dca0a2add29f402d5818985b40948ee",
+    "script_sha256": null
+   },
+   "message_sha256": "7a643fe8189b1fcc9ca68522caf1e1d3334e8598522616904d24a3e5b6535ba4",
+   "offset": 0,
+   "scenario": "P1-direct",
+   "script": null,
+   "script_sha256": null,
+   "source": "synthetic",
+   "target": {
+    "code": 423706,
+    "expect": null,
+    "type": 50
+   },
+   "truth": true,
+   "truth_note": null,
+   "type": 50,
+   "writer": "field.cpp:265-267,300-302,340-347; operations.cpp:4095-4693"
+  },
+  "PLAYER_HINT": {
+   "buffer_hex": "a00008000506e8030000a50006e9030000020300ea030000",
+   "buffer_sha256": "0f6c753f416cbba475a3d2989c3304453a62c22cc2c2d2017c118c03f629d082",
+   "checkpoint": {
+    "0:16": [],
+    "0:2": [],
+    "0:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "0:64": [],
+    "0:8": [
+     {
+      "code": 96540,
+      "position": 5,
+      "sequence": 0
+     },
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:16": [],
+    "1:2": [
+     {
+      "code": 423706,
+      "position": 10,
+      "sequence": 0
+     }
+    ],
+    "1:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:64": [],
+    "1:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "context": null,
+   "cpp": {
+    "equals_canonical": true,
+    "first_difference": null,
+    "message_sha256": "39dc0ef36a83f685c7a0e41bec85eee76e92a260e782a997cf3e2ab03265eb14"
+   },
+   "message_sha256": "d1034ceba825582a8efe53af1f7e2e948b68081e7bae098b086cffcca9b02516",
+   "offset": 10,
+   "scenario": "P4",
+   "script": null,
+   "script_sha256": null,
+   "source": "synthetic",
+   "target": {
+    "code": null,
+    "expect": null,
+    "type": 165
+   },
+   "truth": false,
+   "truth_note": "No Python consumer folds PLAYER_HINT; the real writer bytes and the hand-derived table are the coverage.",
+   "type": 165,
+   "writer": "field.cpp:1238,1244,1299,1305"
+  },
+  "RETRY": {
+   "buffer_hex": "01",
+   "buffer_sha256": "4bf5122f344554c53bde2ebb8cd2b7e3d1600ad631c385a5d7cce23c7785459a",
+   "checkpoint": {
+    "0:16": [],
+    "0:2": [
+     {
+      "code": 55144522,
+      "position": 10,
+      "sequence": 0
+     }
+    ],
+    "0:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "0:64": [],
+    "0:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:16": [],
+    "1:2": [
+     {
+      "code": 55144522,
+      "position": 10,
+      "sequence": 0
+     }
+    ],
+    "1:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:64": [],
+    "1:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "context": null,
+   "message_sha256": "4bf5122f344554c53bde2ebb8cd2b7e3d1600ad631c385a5d7cce23c7785459a",
+   "offset": 0,
+   "scenario": "RETRY",
+   "script": "scripts/c55144522.lua",
+   "script_sha256": "ad64d7ea73929b24349da219ca2e279a52759e303f07530fa65b624000122f4c",
+   "source": "synthetic",
+   "type": 1,
+   "writer": "playerop.cpp:170-172 (illegal response)"
+  },
+  "REVERSE_DECK": {
+   "buffer_hex": "252600003ccac0032601003ccac003",
+   "buffer_sha256": "e4273943dd44cb93449831397dc5eb7479a9540161c8b816f8e550414c8e304f",
+   "checkpoint": {
+    "0:16": [],
+    "0:2": [],
+    "0:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "0:64": [],
+    "0:8": [
+     {
+      "code": 62966332,
+      "position": 5,
+      "sequence": 0
+     },
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:16": [],
+    "1:2": [
+     {
+      "code": 62966332,
+      "position": 10,
+      "sequence": 0
+     }
+    ],
+    "1:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:64": [],
+    "1:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "context": null,
+   "message_sha256": "bbf3f11cb5b43e700273a78d12de55e4a7eab741ed2abf13787a4d2dc832b8ec",
+   "offset": 0,
+   "scenario": "REVERSE_DECK",
+   "script": null,
+   "script_sha256": null,
+   "source": "synthetic",
+   "type": 37,
+   "writer": "processor.cpp:5069-5071"
+  },
+  "SELECT_OPTION": {
+   "buffer_hex": "0e000364000000c80000002c010000",
+   "buffer_sha256": "99b69b4b3748541b2564bfdfd64cb3e1d2678049a545915a177c8abb3ee3c2d7",
+   "checkpoint": {
+    "0:16": [],
+    "0:2": [],
+    "0:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "0:64": [],
+    "0:8": [
+     {
+      "code": 5318639,
+      "position": 5,
+      "sequence": 0
+     },
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:16": [],
+    "1:2": [
+     {
+      "code": 423706,
+      "position": 10,
+      "sequence": 0
+     }
+    ],
+    "1:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:64": [],
+    "1:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "context": null,
+   "message_sha256": "99b69b4b3748541b2564bfdfd64cb3e1d2678049a545915a177c8abb3ee3c2d7",
+   "offset": 0,
+   "scenario": "SELECTS",
+   "script": "scripts/c5318639.lua",
+   "script_sha256": "9447306b0e24296d8bb3ca29381753efbde538f16ce19cdf01fcfb95ec759e55",
+   "source": "synthetic",
+   "target": {
+    "code": null,
+    "expect": "count:3",
+    "type": 14
+   },
+   "truth": true,
+   "truth_note": null,
+   "type": 14,
+   "writer": "playerop.cpp:224-228"
+  },
+  "SELECT_YESNO": {
+   "buffer_hex": "0d0078563412",
+   "buffer_sha256": "8796cda2cb28c3641e6718f8dc2cdfd42f50a95cab371617cb3a1d29eb8715ed",
+   "checkpoint": {
+    "0:16": [],
+    "0:2": [],
+    "0:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "0:64": [],
+    "0:8": [
+     {
+      "code": 5318639,
+      "position": 5,
+      "sequence": 0
+     },
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:16": [],
+    "1:2": [
+     {
+      "code": 423706,
+      "position": 10,
+      "sequence": 0
+     }
+    ],
+    "1:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:64": [],
+    "1:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "context": null,
+   "message_sha256": "8796cda2cb28c3641e6718f8dc2cdfd42f50a95cab371617cb3a1d29eb8715ed",
+   "offset": 0,
+   "scenario": "SELECTS",
+   "script": "scripts/c5318639.lua",
+   "script_sha256": "9447306b0e24296d8bb3ca29381753efbde538f16ce19cdf01fcfb95ec759e55",
+   "source": "synthetic",
+   "target": {
+    "code": null,
+    "expect": "desc:305419896",
+    "type": 13
+   },
+   "truth": true,
+   "truth_note": null,
+   "type": 13,
+   "writer": "playerop.cpp:202-204"
+  },
+  "SET": {
+   "buffer_hex": "361a77060000040008",
+   "buffer_sha256": "e470b59ad1b9e3378458447f121d09884b25bd1d64e0438dfe79704d717493dd",
+   "checkpoint": {
+    "0:16": [],
+    "0:2": [],
+    "0:4": [
+     {
+      "code": 423706,
+      "position": 8,
+      "sequence": 0
+     },
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "0:64": [],
+    "0:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:16": [],
+    "1:2": [
+     {
+      "code": 423706,
+      "position": 10,
+      "sequence": 0
+     }
+    ],
+    "1:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:64": [],
+    "1:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "context": null,
+   "cpp": {
+    "equals_canonical": true,
+    "first_difference": null,
+    "message_sha256": "948e3c32f9e0e562417b1a5f54863eabe5dd4a47025b43388dc075fa55699ad6"
+   },
+   "message_sha256": "e470b59ad1b9e3378458447f121d09884b25bd1d64e0438dfe79704d717493dd",
+   "offset": 0,
+   "scenario": "P2",
+   "script": null,
+   "script_sha256": null,
+   "source": "synthetic",
+   "target": {
+    "code": 423706,
+    "expect": null,
+    "type": 54
+   },
+   "truth": true,
+   "truth_note": null,
+   "type": 54,
+   "writer": "operations.cpp:2407-2409,2485,2613"
+  },
+  "SHUFFLE_EXTRA": {
+   "buffer_hex": "270002b5f00105a3a95705",
+   "buffer_sha256": "b92f29ea04c15f0cf3f0a8e4736c70bc0eb3787a6dfdc84ef7ca8e877ee8ef65",
+   "checkpoint": {
+    "0:16": [],
+    "0:2": [],
+    "0:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "0:64": [
+     {
+      "code": 84013237,
+      "position": 8,
+      "sequence": 0
+     },
+     {
+      "code": 89631139,
+      "position": 8,
+      "sequence": 1
+     }
+    ],
+    "0:8": [
+     {
+      "code": 55144522,
+      "position": 5,
+      "sequence": 0
+     },
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:16": [],
+    "1:2": [
+     {
+      "code": 55144522,
+      "position": 10,
+      "sequence": 0
+     }
+    ],
+    "1:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:64": [],
+    "1:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "context": null,
+   "message_sha256": "b92f29ea04c15f0cf3f0a8e4736c70bc0eb3787a6dfdc84ef7ca8e877ee8ef65",
+   "offset": 0,
+   "scenario": "SHUFFLE_EXTRA",
+   "script": "scripts/c55144522.lua",
+   "script_sha256": "ad64d7ea73929b24349da219ca2e279a52759e303f07530fa65b624000122f4c",
+   "source": "synthetic",
+   "type": 39,
+   "writer": "field.cpp:972-977 (MSG_SHUFFLE_EXTRA)"
+  },
+  "SHUFFLE_HAND": {
+   "buffer_hex": "2101011a7706001f0000011a770600010200",
+   "buffer_sha256": "d33b21253136b24b6f3fc37a16b10f1f78483363cb6f9c5405e6512e20329e13",
+   "checkpoint": {
+    "0:16": [],
+    "0:2": [],
+    "0:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "0:64": [],
+    "0:8": [
+     {
+      "code": 313513,
+      "position": 5,
+      "sequence": 0
+     },
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:16": [],
+    "1:2": [
+     {
+      "code": 423706,
+      "position": 10,
+      "sequence": 0
+     }
+    ],
+    "1:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:64": [],
+    "1:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "context": null,
+   "cpp": {
+    "equals_canonical": true,
+    "first_difference": null,
+    "message_sha256": "cb3e8b594ae51d2cc4ad3c97ddd4514f51b7b68d1d5615ba83130d368faf6d1a"
+   },
+   "message_sha256": "6c35567aad0201c236dd109fb3db47be04c586002ee81232bb71448a289ab68e",
+   "offset": 0,
+   "scenario": "P5",
+   "script": null,
+   "script_sha256": null,
+   "source": "synthetic",
+   "target": {
+    "code": null,
+    "expect": null,
+    "type": 33
+   },
+   "truth": true,
+   "truth_note": null,
+   "type": 33,
+   "writer": "field.cpp:972-977"
+  },
+  "SHUFFLE_SET_CARD": {
+   "buffer_hex": "2408020008010a0008020a0000000000000000",
+   "buffer_sha256": "c6195856ac8ecac4587e697d63c60010a30840077c41f0ed7f40a8fd77f13249",
+   "checkpoint": {
+    "0:16": [],
+    "0:2": [],
+    "0:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "0:64": [],
+    "0:8": [
+     {
+      "code": 81439173,
+      "position": 5,
+      "sequence": 0
+     },
+     {
+      "code": 44095762,
+      "position": 10,
+      "sequence": 1
+     },
+     {
+      "code": 44095762,
+      "position": 10,
+      "sequence": 2
+     },
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:16": [],
+    "1:2": [
+     {
+      "code": 81439173,
+      "position": 10,
+      "sequence": 0
+     }
+    ],
+    "1:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:64": [],
+    "1:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "context": null,
+   "message_sha256": "c6195856ac8ecac4587e697d63c60010a30840077c41f0ed7f40a8fd77f13249",
+   "offset": 0,
+   "scenario": "SHUFFLE_SET_CARD",
+   "script": "scripts/c81439173.lua",
+   "script_sha256": "70069d5dfd0d17ec571a3d4451e2c1d5676670aacc7c258093e08c6687fc438a",
+   "source": "synthetic",
+   "type": 36,
+   "writer": "operations.cpp:2649-2674 (all-zero overlay list)"
+  },
+  "SHUFFLE_SET_CARD_overlay": {
+   "buffer_hex": "24040200040108000400080000000000040108",
+   "buffer_sha256": "a6d17796daf262e7015eeb55a4f92db8e40020161c6fdc859cd33632217b9bf4",
+   "checkpoint": {
+    "0:16": [],
+    "0:2": [],
+    "0:4": [
+     {
+      "code": 89631139,
+      "position": 8,
+      "sequence": 0
+     },
+     {
+      "code": 84013237,
+      "position": 8,
+      "sequence": 1
+     },
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "0:64": [],
+    "0:8": [
+     {
+      "code": 12580477,
+      "position": 5,
+      "sequence": 0
+     },
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:16": [],
+    "1:2": [
+     {
+      "code": 12580477,
+      "position": 10,
+      "sequence": 0
+     }
+    ],
+    "1:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:64": [],
+    "1:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "context": null,
+   "message_sha256": "a6d17796daf262e7015eeb55a4f92db8e40020161c6fdc859cd33632217b9bf4",
+   "offset": 0,
+   "scenario": "SHUFFLE_SET_CARD_overlay",
+   "script": "scripts/c12580477.lua",
+   "script_sha256": "c05197f7a6c553bababec71981a04933e53148519aed2bc941ac87b1bb7c6acb",
+   "source": "synthetic",
+   "type": 36,
+   "writer": "libduel.cpp:1586-1633 (overlay host / zero sentinel)"
+  },
+  "SORT_CARD": {
+   "buffer_hex": "190002ef275100000101ef275100000100",
+   "buffer_sha256": "2d6aac5d4e93e2e5e55857c8b6c1a795b0f461ced26b4ba8d17b55cb312f1faf",
+   "checkpoint": {
+    "0:16": [],
+    "0:2": [],
+    "0:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "0:64": [],
+    "0:8": [
+     {
+      "code": 5318639,
+      "position": 5,
+      "sequence": 0
+     },
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:16": [],
+    "1:2": [
+     {
+      "code": 423706,
+      "position": 10,
+      "sequence": 0
+     }
+    ],
+    "1:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:64": [],
+    "1:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "context": null,
+   "message_sha256": "2d6aac5d4e93e2e5e55857c8b6c1a795b0f461ced26b4ba8d17b55cb312f1faf",
+   "offset": 0,
+   "scenario": "SELECTS",
+   "script": "scripts/c5318639.lua",
+   "script_sha256": "9447306b0e24296d8bb3ca29381753efbde538f16ce19cdf01fcfb95ec759e55",
+   "source": "synthetic",
+   "target": {
+    "code": null,
+    "expect": "count:2",
+    "type": 25
+   },
+   "truth": true,
+   "truth_note": null,
+   "type": 25,
+   "writer": "playerop.cpp:765-777"
+  },
+  "SPSUMMONING": {
+   "buffer_hex": "3e1a77060000040001",
+   "buffer_sha256": "5f8e15d284ad3ac343fd851c260dc24459483eaf46fb86e2a4e358c2b88b99c3",
+   "checkpoint": {
+    "0:16": [],
+    "0:2": [],
+    "0:4": [
+     {
+      "code": 423706,
+      "position": 1,
+      "sequence": 0
+     },
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "0:64": [],
+    "0:8": [
+     {
+      "code": 59080,
+      "position": 5,
+      "sequence": 0
+     },
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:16": [],
+    "1:2": [
+     {
+      "code": 423706,
+      "position": 10,
+      "sequence": 0
+     }
+    ],
+    "1:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:64": [],
+    "1:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "context": null,
+   "cpp": {
+    "equals_canonical": true,
+    "first_difference": null,
+    "message_sha256": "940140ecacece64dfb6df55d05d9a60a60040fb81dafb22f6d2b3baf6d644b0c"
+   },
+   "message_sha256": "5f8e15d284ad3ac343fd851c260dc24459483eaf46fb86e2a4e358c2b88b99c3",
+   "offset": 0,
+   "scenario": "P3",
+   "script": null,
+   "script_sha256": null,
+   "source": "synthetic",
+   "target": {
+    "code": 423706,
+    "expect": "faceup",
+    "type": 62
+   },
+   "truth": true,
+   "truth_note": null,
+   "type": 62,
+   "writer": "operations.cpp:2871-2873,3104,3306"
+  },
+  "SPSUMMONING_facedown": {
+   "buffer_hex": "3e1a77060000040108",
+   "buffer_sha256": "2c20d609e809adda885329691bd77473f83bee376fb4cea0a035567b2a478b91",
+   "checkpoint": {
+    "0:16": [],
+    "0:2": [],
+    "0:4": [
+     {
+      "code": 423706,
+      "position": 1,
+      "sequence": 0
+     },
+     {
+      "code": 423706,
+      "position": 8,
+      "sequence": 1
+     },
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "0:64": [],
+    "0:8": [
+     {
+      "code": 59080,
+      "position": 5,
+      "sequence": 0
+     },
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:16": [],
+    "1:2": [
+     {
+      "code": 423706,
+      "position": 10,
+      "sequence": 0
+     }
+    ],
+    "1:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:64": [],
+    "1:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "context": null,
+   "cpp": {
+    "equals_canonical": true,
+    "first_difference": null,
+    "message_sha256": "493227e0bf455e11717e8fa5141882c05bc56336477125cee1210746500344dd"
+   },
+   "message_sha256": "2c20d609e809adda885329691bd77473f83bee376fb4cea0a035567b2a478b91",
+   "offset": 0,
+   "scenario": "P3",
+   "script": null,
+   "script_sha256": null,
+   "source": "synthetic",
+   "target": {
+    "code": null,
+    "expect": "facedown",
+    "type": 62
+   },
+   "truth": true,
+   "truth_note": "MyCard writes the real code for a face-down special summon; EDOPro redacts it to 0 (operations.cpp:3144-3148). The canonical fixture expects EDOPro's redacted code and records MyCard's actual bytes.",
+   "type": 62,
+   "writer": "operations.cpp:2871-2873,3104,3306"
+  },
+  "SUMMONING": {
+   "buffer_hex": "3c1a77060000040001",
+   "buffer_sha256": "bc6a35b3f6875e4dca64592e1e2ad68d9ccbdb75049134063ae25b26596e9b30",
+   "checkpoint": {
+    "0:16": [],
+    "0:2": [],
+    "0:4": [
+     {
+      "code": 423706,
+      "position": 1,
+      "sequence": 0
+     },
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "0:64": [],
+    "0:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:16": [],
+    "1:2": [
+     {
+      "code": 423706,
+      "position": 10,
+      "sequence": 0
+     }
+    ],
+    "1:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:64": [],
+    "1:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "context": null,
+   "cpp": {
+    "equals_canonical": true,
+    "first_difference": null,
+    "message_sha256": "9a38f1d600e89b7e19ddd16321e5d8a1a538aaf02e4bffb399f9b763b144fb52",
+    "script_sha256": null
+   },
+   "message_sha256": "bc6a35b3f6875e4dca64592e1e2ad68d9ccbdb75049134063ae25b26596e9b30",
+   "offset": 0,
+   "scenario": "P1-direct",
+   "script": null,
+   "script_sha256": null,
+   "source": "synthetic",
+   "target": {
+    "code": 423706,
+    "expect": null,
+    "type": 60
+   },
+   "truth": true,
+   "truth_note": null,
+   "type": 60,
+   "writer": "operations.cpp:1874-1876"
+  },
+  "SWAP_GRAVE_DECK": {
+   "buffer_hex": "2300",
+   "buffer_sha256": "9def996cb1ea87e596b6cadccca3839a352e99d9ce07e635cdb239f38ca294f8",
+   "checkpoint": {
+    "0:16": [
+     {
+      "code": 53129443,
+      "position": 5,
+      "sequence": 0
+     },
+     {
+      "code": 53129443,
+      "position": 5,
+      "sequence": 1
+     },
+     {
+      "code": 53129443,
+      "position": 5,
+      "sequence": 2
+     },
+     {
+      "code": 53129443,
+      "position": 5,
+      "sequence": 3
+     },
+     {
+      "code": 53129443,
+      "position": 5,
+      "sequence": 4
+     },
+     {
+      "code": 53129443,
+      "position": 5,
+      "sequence": 5
+     },
+     {
+      "code": 53129443,
+      "position": 5,
+      "sequence": 6
+     },
+     {
+      "code": 53129443,
+      "position": 5,
+      "sequence": 7
+     },
+     {
+      "code": 53129443,
+      "position": 5,
+      "sequence": 8
+     },
+     {
+      "code": 53129443,
+      "position": 5,
+      "sequence": 9
+     },
+     {
+      "code": 53129443,
+      "position": 5,
+      "sequence": 10
+     }
+    ],
+    "0:2": [],
+    "0:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "0:64": [
+     {
+      "code": 84013237,
+      "position": 8,
+      "sequence": 0
+     }
+    ],
+    "0:8": [
+     {
+      "code": 53129443,
+      "position": 5,
+      "sequence": 0
+     },
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:16": [],
+    "1:2": [
+     {
+      "code": 53129443,
+      "position": 10,
+      "sequence": 0
+     }
+    ],
+    "1:4": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "1:64": [],
+    "1:8": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "context": {
+    "extra_count": 1
+   },
+   "message_sha256": "9def996cb1ea87e596b6cadccca3839a352e99d9ce07e635cdb239f38ca294f8",
+   "offset": 0,
+   "scenario": "SWAP_GRAVE_DECK",
+   "script": "scripts/c53129443.lua",
+   "script_sha256": "33106ba7296d01b3c3c24c3007b7e674e0f9d0a3a412433c82d5edba6a02f252",
+   "source": "synthetic",
+   "type": 35,
+   "writer": "field.cpp:1105-1107"
+  },
+  "SWAP_GRAVE_DECK_live": {
+   "arms": {
+    "A": {
+     "core_sha256": "1b949fe5885820e2861fc6fdc31aece74187378360b71e19549f948b8845cf65",
+     "drain": "legacy"
+    },
+    "B": {
+     "core_sha256": "f91f0fcabdb880239d02d1569610bb9d068d2099696d316dd69395faea146705",
+     "drain": "legacy"
+    },
+    "C": {
+     "core_sha256": "f91f0fcabdb880239d02d1569610bb9d068d2099696d316dd69395faea146705",
+     "drain": "paired"
+    }
+   },
+   "buffer_hex": "2300",
+   "buffer_sha256": "9def996cb1ea87e596b6cadccca3839a352e99d9ce07e635cdb239f38ca294f8",
+   "checkpoint": {
+    "deck_0_top": [],
+    "deck_1_top": [
+     {
+      "code": 423706,
+      "position": 8,
+      "sequence": 19
+     }
+    ],
+    "extra_0": [
+     {
+      "code": 84013237,
+      "position": 8,
+      "sequence": 0
+     },
+     {
+      "code": 84013237,
+      "position": 8,
+      "sequence": 1
+     },
+     {
+      "code": 16178681,
+      "position": 5,
+      "sequence": 2
+     }
+    ]
+   },
+   "core": {
+    "path": "data/cache/mycard/src/build-metadata-a6bf0e8f/libocgcore.so",
+    "sha256": "f91f0fcabdb880239d02d1569610bb9d068d2099696d316dd69395faea146705"
+   },
+   "disposition": "capture reproduced the committed hand batch; the hand table was not regenerated",
+   "expected_rows": [
+    [
+     0,
+     35,
+     1
+    ]
+   ],
+   "meta_hex": "000000002301000000",
+   "offset": 0,
+   "process_size": 2,
+   "provenance": "retained-receipt-bytes-recaptured",
+   "raw_equal": true,
+   "raw_sha256": "9def996cb1ea87e596b6cadccca3839a352e99d9ce07e635cdb239f38ca294f8",
+   "receipt_sha256": "8720b825c01644cc37037fbeebaa749307c52f13e3ff65c6826ae5daa9c41a1e",
+   "rows": [
+    [
+     0,
+     35,
+     1
+    ]
+   ],
+   "scenario": "swap",
+   "second_drain": "0/0",
+   "source": "synthetic-paired",
+   "type": 35
+  }
+ },
+ "scenario": "live-writer",
+ "scenarios": {
+  "P1-direct": {
+   "cpp_selects": [
+    {
+     "chosen": -1,
+     "offered": [],
+     "player": 0,
+     "raw_hex": "10000000000000000000000000000000",
+     "type": 16
+    },
+    {
+     "chosen": -1,
+     "offered": [],
+     "player": 1,
+     "raw_hex": "10010000000000000000000000000000",
+     "type": 16
+    },
+    {
+     "chosen": -1,
+     "offered": [],
+     "player": 0,
+     "raw_hex": "10000000400000000000000000000000",
+     "type": 16
+    },
+    {
+     "chosen": -1,
+     "offered": [],
+     "player": 1,
+     "raw_hex": "10010000000000004000000000000000",
+     "type": 16
+    },
+    {
+     "chosen": -1,
+     "offered": [],
+     "player": 1,
+     "raw_hex": "10010000000000000400000000000000",
+     "type": 16
+    },
+    {
+     "chosen": -1,
+     "offered": [],
+     "player": 0,
+     "raw_hex": "10000000000000000400000000000000",
+     "type": 16
+    },
+    {
+     "chosen": -1,
+     "offered": [],
+     "player": 1,
+     "raw_hex": "10010000000000000400000000000000",
+     "type": 16
+    },
+    {
+     "chosen": 0,
+     "offered": [
+      {
+       "card": {
+        "code": 423706,
+        "controller": 0,
+        "location": 4,
+        "sequence": 0
+       },
+       "direct": true
+      }
+     ],
+     "player": 0,
+     "raw_hex": "0a0000000000010000001a770600000400010101",
+     "type": 10
+    },
+    {
+     "chosen": -1,
+     "offered": [],
+     "player": 0,
+     "raw_hex": "10000000001000000000000000000000",
+     "type": 16
+    }
+   ],
+   "selects": [],
+   "trace": [
+    {
+     "attacker": {
+      "controller": 0,
+      "location": 4,
+      "position": 1,
+      "sequence": 0
+     },
+     "length": 9,
+     "offset": 0,
+     "step": 37,
+     "target": {
+      "controller": 0,
+      "location": 0,
+      "position": 0,
+      "sequence": 0
+     },
+     "type": 110
+    }
+   ]
+  },
+  "P1-redirect": {
+   "cpp_selects": [
+    {
+     "chosen": -1,
+     "offered": [],
+     "player": 0,
+     "raw_hex": "10000000000000000000000000000000",
+     "type": 16
+    },
+    {
+     "chosen": -1,
+     "offered": [],
+     "player": 1,
+     "raw_hex": "10010000000000000000000000000000",
+     "type": 16
+    },
+    {
+     "chosen": -1,
+     "offered": [],
+     "player": 0,
+     "raw_hex": "10000000400000000000000000000000",
+     "type": 16
+    },
+    {
+     "chosen": -1,
+     "offered": [],
+     "player": 1,
+     "raw_hex": "10010000000000004000000000000000",
+     "type": 16
+    },
+    {
+     "chosen": -1,
+     "offered": [],
+     "player": 1,
+     "raw_hex": "10010000000000000400000000000000",
+     "type": 16
+    },
+    {
+     "chosen": -1,
+     "offered": [],
+     "player": 0,
+     "raw_hex": "10000000000000000400000000000000",
+     "type": 16
+    },
+    {
+     "chosen": -1,
+     "offered": [],
+     "player": 1,
+     "raw_hex": "10010000000000000400000000000000",
+     "type": 16
+    },
+    {
+     "chosen": 0,
+     "offered": [
+      {
+       "card": {
+        "code": 423706,
+        "controller": 0,
+        "location": 4,
+        "sequence": 0
+       },
+       "direct": false
+      }
+     ],
+     "player": 0,
+     "raw_hex": "0a0000000000010000001a770600000400000101",
+     "type": 10
+    },
+    {
+     "chosen": 0,
+     "offered": [
+      {
+       "code": 423706,
+       "controller": 1,
+       "location": 4,
+       "sequence": 0
+      },
+      {
+       "code": 423706,
+       "controller": 1,
+       "location": 4,
+       "sequence": 1
+      }
+     ],
+     "player": 0,
+     "raw_hex": "0f00010100000001000000020000001a770600010400000000010000001a77060001040100000001000000",
+     "type": 15
+    },
+    {
+     "chosen": -1,
+     "offered": [],
+     "player": 0,
+     "raw_hex": "10000000001000000000000000000000",
+     "type": 16
+    },
+    {
+     "chosen": 0,
+     "offered": [
+      {
+       "card": {
+        "code": 10045474,
+        "controller": 1,
+        "location": 8,
+        "sequence": 0
+       },
+       "client_mode": 0,
+       "description": 0
+      }
+     ],
+     "player": 1,
+     "raw_hex": "10010100000000000010000001000000224899000108000000000a000000000000000000000000",
+     "type": 16
+    },
+    {
+     "chosen": -1,
+     "offered": [],
+     "player": 0,
+     "raw_hex": "10000000000000000000000000000000",
+     "type": 16
+    },
+    {
+     "chosen": -1,
+     "offered": [],
+     "player": 1,
+     "raw_hex": "10010000000000000000000000000000",
+     "type": 16
+    },
+    {
+     "chosen": -1,
+     "offered": [],
+     "player": 0,
+     "raw_hex": "10000000008000000080800000000000",
+     "type": 16
+    }
+   ],
+   "selects": [
+    {
+     "chosen": -1,
+     "offered": [],
+     "raw_hex": "100000000000000000000000",
+     "type": 16
+    },
+    {
+     "chosen": -1,
+     "offered": [],
+     "raw_hex": "100100000000000000000000",
+     "type": 16
+    },
+    {
+     "chosen": -1,
+     "offered": [],
+     "raw_hex": "100000004000000000000000",
+     "type": 16
+    },
+    {
+     "chosen": -1,
+     "offered": [],
+     "raw_hex": "100100000000000040000000",
+     "type": 16
+    },
+    {
+     "chosen": -1,
+     "offered": [],
+     "raw_hex": "100100000000000004000000",
+     "type": 16
+    },
+    {
+     "chosen": -1,
+     "offered": [],
+     "raw_hex": "100000000000000004000000",
+     "type": 16
+    },
+    {
+     "chosen": -1,
+     "offered": [],
+     "raw_hex": "100100000000000004000000",
+     "type": 16
+    },
+    {
+     "chosen": 0,
+     "offered": [
+      {
+       "direct": false
+      }
+     ],
+     "raw_hex": "0a0000011a770600000400000101",
+     "type": 10
+    },
+    {
+     "chosen": 0,
+     "offered": [
+      {
+       "controller": 1,
+       "location": 4,
+       "sequence": 0
+      },
+      {
+       "controller": 1,
+       "location": 4,
+       "sequence": 1
+      }
+     ],
+     "raw_hex": "0f00020101021a770600010400011a77060001040101",
+     "type": 15
+    },
+    {
+     "chosen": -1,
+     "offered": [],
+     "raw_hex": "100000000010000000000000",
+     "type": 16
+    },
+    {
+     "chosen": 0,
+     "offered": [
+      {
+       "code": 10045474,
+       "controller": 1,
+       "location": 8,
+       "sequence": 0
+      }
+     ],
+     "raw_hex": "1001010100000000001000000000224899000108000a00000000",
+     "type": 16
+    },
+    {
+     "chosen": -1,
+     "offered": [],
+     "raw_hex": "100000000000000000000000",
+     "type": 16
+    },
+    {
+     "chosen": -1,
+     "offered": [],
+     "raw_hex": "100100000000000000000000",
+     "type": 16
+    }
+   ],
+   "trace": [
+    {
+     "attacker": {
+      "controller": 0,
+      "location": 4,
+      "position": 1,
+      "sequence": 0
+     },
+     "length": 9,
+     "offset": 0,
+     "step": 39,
+     "target": {
+      "controller": 1,
+      "location": 4,
+      "position": 1,
+      "sequence": 0
+     },
+     "type": 110
+    },
+    {
+     "code": 10045474,
+     "length": 17,
+     "offset": 0,
+     "step": 43,
+     "type": 70
+    },
+    {
+     "attacker": {
+      "controller": 0,
+      "location": 4,
+      "position": 1,
+      "sequence": 0
+     },
+     "length": 9,
+     "offset": 0,
+     "step": 48,
+     "target": {
+      "controller": 1,
+      "location": 4,
+      "position": 1,
+      "sequence": 1
+     },
+     "type": 110
+    }
+   ],
+   "trap": {
+    "code": 10045474,
+    "edopro": {
+     "alias": 0,
+     "db": "third_party/BabelCDB/cards.cdb",
+     "db_sha256": "3aab211ae722881dad79fe25fb5d5c9636d3e5d03e8e3ca3e52078ca79666fa7",
+     "type": 4
+    },
+    "mycard": {
+     "alias": 0,
+     "db": "data/cache/mycard/src/cards.cdb",
+     "db_sha256": "fab5deeb43447f80c11e5dea16b87fedd6d0f9a220c427d3a70ebb8eb0d74cfa",
+     "type": 4
+    },
+    "script": {
+     "path": "scripts/c10045474.lua",
+     "sha256": "34ad2c3480513f1bd89fd6f0b12c4ae0ffeb12632f56b4b3398b1d90e8a1503f"
+    }
+   }
+  },
+  "SELECTS": {
+   "cpp_selects": [],
+   "selects": [
+    {
+     "chosen": 1,
+     "raw_hex": "0d0078563412",
+     "type": 13
+    },
+    {
+     "chosen": 0,
+     "raw_hex": "0e000364000000c80000002c010000",
+     "type": 14
+    },
+    {
+     "chosen": [
+      1,
+      0
+     ],
+     "raw_hex": "190002ef275100000101ef275100000100",
+     "type": 25
+    },
+    {
+     "chosen": 1,
+     "raw_hex": "8c000101000000",
+     "type": 140
+    },
+    {
+     "chosen": 89631139,
+     "raw_hex": "8e0001a3a95705",
+     "type": 142
+    }
+   ],
+   "trace": [
+    {
+     "code": 5318639,
+     "length": 17,
+     "offset": 0,
+     "step": 14,
+     "type": 70
+    }
+   ]
+  }
+ }
+}

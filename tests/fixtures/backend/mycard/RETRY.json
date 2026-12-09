@@ -1,0 +1,11 @@
+{
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "edopro_fields": {},
+ "expected_hex": "01",
+ "mycard_fields": {},
+ "mycard_length": 1,
+ "name": "RETRY",
+ "type": 1,
+ "writer": "playerop.cpp:170-172",
+ "writer_note": "One type byte; sent after an illegal response."
+}

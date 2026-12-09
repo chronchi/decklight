@@ -1,0 +1,69 @@
+{
+ "cards_cdb_sha256": "fab5deeb43447f80c11e5dea16b87fedd6d0f9a220c427d3a70ebb8eb0d74cfa",
+ "case": "live:deck_top_high",
+ "core": {
+  "edopro": {
+   "path": "build/core/libocgcore.so",
+   "sha256": "e738d31556cb66673a3e2aef59194a12f520fd03ac7d4dad959df7b8cfe0e408"
+  },
+  "metadata": {
+   "path": "data/cache/mycard/src/build-metadata-a6bf0e8f/libocgcore.so",
+   "sha256": "f91f0fcabdb880239d02d1569610bb9d068d2099696d316dd69395faea146705"
+  },
+  "oracle": {
+   "path": "data/cache/mycard/src/build/libocgcore.so",
+   "sha256": "1b949fe5885820e2861fc6fdc31aece74187378360b71e19549f948b8845cf65"
+  }
+ },
+ "cpp": {
+  "0": {
+   "comparable": true,
+   "file": "DECK_TOP_live_high",
+   "sha256": "db1df5a72eae9e66c3d1de2969a6ccb11a633e0e87eb4977b41ab035f5549d6b"
+  }
+ },
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "fixture": "DECK_TOP_live_high",
+ "frames": [
+  {
+   "edopro_fields": {
+    "code": 423706,
+    "count": 0,
+    "player": 0,
+    "position": 4
+   },
+   "expected_hex": "2600000000001a77060004000000",
+   "mycard_length": 7,
+   "offset": 0,
+   "type": 38,
+   "why": "libcard.cpp:3358 writes after Card.ReverseInDeck sets the top card to POS_FACEUP_DEFENSE (0x4); the native code has 0x80000000 set, so the row value is the high-bit sentinel 0x4 and the canonical code clears the bit",
+   "writer": "libcard.cpp:3358"
+  }
+ ],
+ "meta_hex": "000000002604000000",
+ "mycard_length": 7,
+ "provenance": {
+  "case": "deck_top_high",
+  "edopro_frames": "metadata.synthetic.json result.edopro.deck_top_high hex; the same decks/scripts/policy on the pinned EDOPro core e738d315...; the committed cpp .bin files are those exact bytes",
+  "kind": "retained-synthetic-receipt",
+  "note": "raw batch, metadata rows and hand table copied from the frozen paired-drain receipt; the bounded A/B/C capture on 2026-11-27 (disk check 49337 MB, warning only) reproduced all three batches byte-for-byte and the rows, and capture.json records the three arm hashes; the hand table was not regenerated",
+  "raw_sha256": "bfe41fae13fd2e27b2a67b7faeee27b38de126b1a4fe5b9010d90d7b33c8f21f",
+  "receipt": "data/cache/briefs/adr13-metadata-v1/metadata.synthetic.json",
+  "receipt_sha256": "8720b825c01644cc37037fbeebaa749307c52f13e3ff65c6826ae5daa9c41a1e"
+ },
+ "raw_sha256": "bfe41fae13fd2e27b2a67b7faeee27b38de126b1a4fe5b9010d90d7b33c8f21f",
+ "rows": [
+  [
+   0,
+   38,
+   4
+  ]
+ ],
+ "scenario": "deck_top_high",
+ "scripts": {
+  "metadata_lua/c53129443.lua": "9bd681a9675828198a3b660c3d1b48d8889164ac644ad4049d1e0051524e7c38"
+ },
+ "type": 38,
+ "why": "the only DECK_TOP frame in the batch; its native high bit is the face-up-defence sentinel, so the row must be exactly 0x4 and the canonical position is the writer-time 0x4",
+ "writer": "libcard.cpp:3358 (Card.ReverseInDeck)"
+}

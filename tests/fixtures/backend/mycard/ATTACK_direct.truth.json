@@ -1,0 +1,23 @@
+{
+ "consumer": "engine.events.public_events (ATTACK, direct arg = 1)",
+ "direct_query": "capture.json ATTACK_direct checkpoint: the attacker is MZONE seq 0 face-up attack; the opponent MZONE is empty, so the all-zero target is the direct-attack sentinel",
+ "events": [
+  [
+   7,
+   -1,
+   0,
+   0,
+   0,
+   1,
+   10,
+   3,
+   0,
+   0
+  ]
+ ],
+ "negative_control": "changing the canonical target's sequence byte from 0 to 1 must stop the direct row (arg 1) matching",
+ "public": [
+  true
+ ],
+ "type": 110
+}

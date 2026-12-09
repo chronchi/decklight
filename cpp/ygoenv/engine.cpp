@@ -3,14 +3,28 @@
 #include <cstring>
 #include <fstream>
 #include <mutex>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 
 #include "lauxlib.h"
 #include "lua.h"
 #include "ygoenv.h"
+
+#ifdef YGOENV_RUST
+// ocgshim (rust/ocgshim): apply a pile order by code after a card-creation-order setup.
+extern "C" int OCG_ExtSetLocationOrder(void* duel, uint8_t p, uint32_t loc, const uint32_t* codes, size_t n);
+extern "C" int OCG_ExtSetLocationOrderById(void* duel, uint8_t p, uint32_t loc, const uint32_t* ids, size_t n);
+extern "C" int OCG_ExtPushForcedShuffle(void* duel, uint8_t p, uint32_t loc, const uint32_t* codes, size_t n);
+extern "C" int OCG_ExtPushForcedSetCardShuffle(void* duel, const uint32_t* codes, size_t n);
+extern "C" int OCG_ExtPushForcedInts(void* duel, uint32_t kind, const int32_t* values, size_t n);
+extern "C" int OCG_ExtPushForcedRandomSelect(void* duel, const uint32_t* locs, size_t n);
+#endif
 #ifdef YGOENV_RUST
 #include "ocg_clone.h"
+#else
+#include "duel.h"
+#include "field.h"
 #endif
 
 #ifndef QUERY_CARDID
@@ -94,6 +108,45 @@ static std::array<uint64_t, 4> seed_words(uint64_t x) {
   return out;
 }
 
+// splitmix64 stream for our own deck permutation (mirrors vecenv.cpp's shuffled_main, so Python can reproduce it).
+static uint64_t splitmix(uint64_t& x) {
+  uint64_t z = (x += 0x9E3779B97F4A7C15ull);
+  z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
+  z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
+  return z ^ (z >> 31);
+}
+
+void Duel::shuffle_main(uint8_t p, uint64_t seed, bool keep_top) {
+#ifdef YGOENV_RUST
+  if (OCG_DuelShuffleDeck(handle_, p, seed, keep_top ? 1 : 0) == 0)
+    throw std::runtime_error("OCG_DuelShuffleDeck failed");
+#else
+  auto* pduel = static_cast<::duel*>(handle_);
+  if (!pduel || !pduel->game_field) throw std::runtime_error("shuffle_decks: no core duel");
+  auto& deck = pduel->game_field->player[p].list_main;  // back() is the top of the deck
+  size_t n = deck.size() - (keep_top && !deck.empty() ? 1 : 0);
+  uint64_t st = seed;
+  for (size_t k = n; k > 1; --k) {
+    size_t j = static_cast<size_t>(splitmix(st) % k);
+    std::swap(deck[k - 1], deck[j]);
+  }
+  // current.sequence must be the new list_main index (remove_card / get_field_card index by it), and a pending
+  // lazy core shuffle would re-shuffle with the shared seed.
+  pduel->game_field->reset_sequence(p, LOCATION_DECK);
+  pduel->game_field->core.shuffle_deck_check[p] = false;
+#endif
+}
+
+void Duel::reseed_rng(uint64_t seed) {
+#ifdef YGOENV_RUST
+  if (OCG_DuelReseed(handle_, seed) == 0) throw std::runtime_error("OCG_DuelReseed failed");
+#else
+  auto* pduel = static_cast<::duel*>(handle_);
+  if (!pduel) throw std::runtime_error("reseed: no core duel");
+  pduel->reseed_random(seed_words(seed));
+#endif
+}
+
 void Duel::read_card(void* payload, uint32_t code, OCG_CardData* d) {
   auto& cards = static_cast<Engine*>(payload)->cards;
   auto it = cards.find(code);
@@ -155,10 +208,40 @@ Duel::Duel(Engine& engine, const DuelConfig& config) : engine(engine), config(co
   if (status != OCG_DUEL_CREATION_SUCCESS) throw std::runtime_error("OCG_CreateDuel failed: " + std::to_string(status));
   for (const char* name : {"constant.lua", "utility.lua"})
     if (!load_script(name)) throw std::runtime_error(std::string("cannot load ") + name);
-  for (int i = 0; i < 2; ++i) {
-    uint8_t team = config.team_order[i] & 1;
-    add_cards(team, LOCATION_DECK, team == 0 ? config.main0 : config.main1);
-    add_cards(team, LOCATION_EXTRA, team == 0 ? config.extra0 : config.extra1);
+  if (!config.creation.empty()) {
+#ifdef YGOENV_RUST
+    // The creation order fixes card ids, hence the order of simultaneous triggers (tsoj's setup_duel).
+    for (const auto& c : config.creation) {
+      OCG_NewCardInfo info{};
+      info.team = info.con = static_cast<uint8_t>(c[0]);
+      info.duelist = 0;
+      info.code = c[2];
+      info.loc = c[1];
+      info.seq = 0;
+      info.pos = POS_FACEDOWN_DEFENSE;
+      OCG_DuelNewCard(handle_, &info);
+    }
+    for (uint8_t team = 0; team < 2; ++team) {
+      const auto& m = team == 0 ? config.main0 : config.main1;
+      const auto& x = team == 0 ? config.extra0 : config.extra1;
+      const auto& mi = config.order_ids[team * 2];
+      const auto& xi = config.order_ids[team * 2 + 1];
+      bool okm = !mi.empty() ? OCG_ExtSetLocationOrderById(handle_, team, LOCATION_DECK, mi.data(), mi.size()) != 0
+                             : (m.empty() || OCG_ExtSetLocationOrder(handle_, team, LOCATION_DECK, m.data(), m.size()) != 0);
+      bool okx = !xi.empty() ? OCG_ExtSetLocationOrderById(handle_, team, LOCATION_EXTRA, xi.data(), xi.size()) != 0
+                             : (x.empty() || OCG_ExtSetLocationOrder(handle_, team, LOCATION_EXTRA, x.data(), x.size()) != 0);
+      if (!okm) throw std::runtime_error("creation: cannot set the main deck order");
+      if (!okx) throw std::runtime_error("creation: cannot set the Extra Deck order");
+    }
+#else
+    throw std::runtime_error("creation order needs the Rust core (YGO_CORE=rust)");
+#endif
+  } else {
+    for (int i = 0; i < 2; ++i) {
+      uint8_t team = config.team_order[i] & 1;
+      add_cards(team, LOCATION_DECK, team == 0 ? config.main0 : config.main1);
+      add_cards(team, LOCATION_EXTRA, team == 0 ? config.extra0 : config.extra1);
+    }
   }
   for (const auto& pl : config.setup) {
     uint32_t pos;
@@ -175,9 +258,25 @@ Duel::Duel(Engine& engine, const DuelConfig& config) : engine(engine), config(co
     // Puzzle-setup hands announce no messages: seed the knowledge lists (unknown to the opponent).
     if (pl.location == LOCATION_HAND) {
       hand_known_[pl.team].push_back(0);
+      hand_slot_[pl.team].push_back(0);
       hand_codes_[pl.team].push_back(pl.code);
     }
   }
+#ifdef YGOENV_RUST
+  for (const auto& sh : config.forced_shuffles) {
+    if (!sh.codes.empty()) OCG_ExtPushForcedShuffle(handle_, static_cast<uint8_t>(sh.player), sh.location, sh.codes.data(), sh.codes.size());
+  }
+  for (const auto& codes : config.forced_set_shuffles) {
+    if (!codes.empty()) OCG_ExtPushForcedSetCardShuffle(handle_, codes.data(), codes.size());
+  }
+  if (!config.forced_coins.empty()) OCG_ExtPushForcedInts(handle_, 0, config.forced_coins.data(), config.forced_coins.size());
+  if (!config.forced_dice.empty()) OCG_ExtPushForcedInts(handle_, 1, config.forced_dice.data(), config.forced_dice.size());
+  if (!config.forced_random_selects.empty()) {
+    std::vector<uint32_t> flat;
+    for (const auto& r : config.forced_random_selects) flat.insert(flat.end(), r.begin(), r.end());
+    OCG_ExtPushForcedRandomSelect(handle_, flat.data(), flat.size());
+  }
+#endif
   OCG_StartDuel(handle_);
 }
 
@@ -186,6 +285,32 @@ Duel::~Duel() {
 }
 
 Duel::Duel(Engine& engine, const DuelConfig& config, NoInit) : engine(engine), config(config) {}
+
+Duel::Duel(Engine& engine, const DuelConfig& config, OCG_Duel adopted, const ViewerBook& book)
+    : engine(engine), config(config), handle_(adopted) {
+  // The core is the reconstruction's own (already at the viewer's decision). Everything our
+  // observation encoder and knowledge memory derive from the message stream is what the viewer's
+  // real env saw, identical in every consistent world: take it from its book.
+  turn = book.turn;
+  turn_player = book.turn_player;
+  first_player = book.first_player;
+  phase = book.phase;
+  events = book.events;
+  chain_len = book.chain_len;
+  for (int p = 0; p < 2; ++p) {
+    hand_known_[p] = book.hand_known[p];
+    hand_slot_[p] = book.hand_slot[p];
+    hand_codes_[p] = book.hand_codes[p];
+    hand_maybe_[p] = book.hand_maybe[p];
+  }
+  knowledge_resyncs_ = book.knowledge_resyncs;
+  // responses/errors/select_hint: the world's own stream (unknown) / not read by the obs.
+}
+
+void Duel::set_pending(const Bytes& msg) {
+  pending_ = msg;
+  has_pending_ = !msg.empty();
+}
 
 std::unique_ptr<Duel> Duel::clone_duel() const {
 #ifdef YGOENV_RUST
@@ -208,7 +333,9 @@ std::unique_ptr<Duel> Duel::clone_duel() const {
   out->chain_len = chain_len;
   for (int p = 0; p < 2; ++p) {
     out->hand_known_[p] = hand_known_[p];
+    out->hand_slot_[p] = hand_slot_[p];
     out->hand_codes_[p] = hand_codes_[p];
+    out->hand_maybe_[p] = hand_maybe_[p];
   }
   out->knowledge_resyncs_ = knowledge_resyncs_;
   out->hint_ = hint_;
@@ -337,6 +464,36 @@ bool source_public(uint32_t from_loc, uint32_t from_pos) {
 
 }  // namespace
 
+void Duel::unmaybe(uint8_t p, uint32_t code) {
+  auto it = hand_maybe_[p].find(code);
+  if (it != hand_maybe_[p].end() && --it->second <= 0) hand_maybe_[p].erase(it);
+}
+
+// Index of a floating copy of `code` in p's hand (known, slot unknown), skipping `skip`; -1 if none.
+static int floating_index(const std::vector<uint8_t>& known, const std::vector<uint8_t>& slot,
+                          const std::vector<uint32_t>& codes, uint32_t code, size_t skip) {
+  for (size_t i = 0; i < codes.size(); ++i)
+    if (i != skip && codes[i] == code && known[i] && !slot[i]) return static_cast<int>(i);
+  return -1;
+}
+
+std::vector<uint32_t> Duel::hand_floating(int p) const {
+  std::vector<uint32_t> out;
+  for (size_t i = 0; i < hand_codes_[p].size(); ++i)
+    if (hand_known_[p][i] && !hand_slot_[p][i]) out.push_back(hand_codes_[p][i]);
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
+std::vector<uint32_t> Duel::hand_maybe(int p) const {
+  std::vector<uint32_t> out;
+  for (auto& [c, n] : hand_maybe_[p])
+    for (int k = 0; k < n; ++k) out.push_back(c);
+  return out;  // std::map: ascending codes
+}
+
+// Client-faithful (knowledge.py docstring): slot = the other player can point at the card (cleared by a
+// shuffle); known = it knows p holds a copy of this code; maybe = floating codes after an unseen exit.
 void Duel::track_message(const uint8_t* m, uint32_t size) {
   uint8_t t = m[0];
   if (t == MSG_MOVE) {
@@ -350,23 +507,51 @@ void Duel::track_message(const uint8_t* m, uint32_t size) {
     uint32_t ts = rd32(m + 17), tp = rd32(m + 21);
     bool from_hand = fl == LOCATION_HAND && fc < 2;
     bool to_hand = tl == LOCATION_HAND && tc < 2;
+    bool dest_public = (to_hand && from_hand && tc != fc) || (!to_hand && source_public(tl, tp));
+    if (!from_hand && fc < 2 && (fl == LOCATION_MZONE || fl == LOCATION_SZONE) && !(fp & POS_FACEUP) && dest_public)
+      unmaybe(fc, code);  // a face-down card revealed
     if (!from_hand && !to_hand) return;
-    uint8_t old = 0;
+    uint8_t old = 0, old_slot = 0;
     if (from_hand && fs < hand_known_[fc].size()) {
-      old = hand_known_[fc][fs];
-      hand_known_[fc].erase(hand_known_[fc].begin() + fs);
-      hand_codes_[fc].erase(hand_codes_[fc].begin() + fs);
+      auto& kn = hand_known_[fc];
+      auto& sl = hand_slot_[fc];
+      auto& hc = hand_codes_[fc];
+      old = kn[fs];
+      old_slot = sl[fs];
+      kn.erase(kn.begin() + fs);
+      sl.erase(sl.begin() + fs);
+      hc.erase(hc.begin() + fs);
+      if (!old_slot) {
+        if (dest_public) {
+          if (!old) {
+            int j = floating_index(kn, sl, hc, code, SIZE_MAX);
+            if (j >= 0) kn[j] = 0;
+            else unmaybe(fc, code);
+          }
+        } else {  // unseen exit: each floating code may have been this card, but at most one copy left
+          std::set<uint32_t> cand;
+          for (size_t i = 0; i < hc.size(); ++i)
+            if (kn[i] && !sl[i]) cand.insert(hc[i]);
+          if (old) cand.insert(code);  // the leaving card's own code, never added twice (review F8)
+          for (uint32_t c : cand) ++hand_maybe_[fc][c];
+          for (size_t i = 0; i < hc.size(); ++i)
+            if (kn[i] && !sl[i]) kn[i] = 0;
+        }
+      }
     }
     if (to_hand) {
-      uint8_t known;
-      if (from_hand && fc == tc)
+      uint8_t known, slot;
+      if (from_hand && fc == tc) {
         known = old;  // same-player reorder (defensive; move_card refuses these)
-      else if (from_hand)
-        known = 1;  // a card changing hands: the previous holder knows what they gave
-      else
-        known = ((tp & POS_FACEUP) || source_public(fl, fp)) ? 1 : 0;
+        slot = old_slot;
+      } else if (from_hand) {
+        known = slot = 1;  // a card changing hands: the previous holder knows what they gave
+      } else {
+        known = slot = ((tp & POS_FACEUP) || source_public(fl, fp)) ? 1 : 0;
+      }
       uint32_t at = std::min<uint32_t>(ts, hand_known_[tc].size());
       hand_known_[tc].insert(hand_known_[tc].begin() + at, known);
+      hand_slot_[tc].insert(hand_slot_[tc].begin() + at, slot);
       hand_codes_[tc].insert(hand_codes_[tc].begin() + at, code);
     }
   } else if (t == MSG_DRAW) {
@@ -376,8 +561,10 @@ void Duel::track_message(const uint8_t* m, uint32_t size) {
     uint32_t drawn = rd32(m + 2);
     if (player > 1 || size != 6 + 8 * drawn) return;
     for (uint32_t i = 0; i < drawn; ++i) {
+      uint8_t up = (rd32(m + 6 + 8 * i + 4) & POS_FACEUP) ? 1 : 0;
       hand_codes_[player].push_back(rd32(m + 6 + 8 * i));
-      hand_known_[player].push_back((rd32(m + 6 + 8 * i + 4) & POS_FACEUP) ? 1 : 0);
+      hand_known_[player].push_back(up);
+      hand_slot_[player].push_back(up);
     }
   } else if (t == MSG_CONFIRM_CARDS) {
     // viewer u8 + count u32 + count x (code u32, controller u8, location u8, sequence u32).
@@ -389,14 +576,32 @@ void Duel::track_message(const uint8_t* m, uint32_t size) {
       const uint8_t* e = m + 6 + 10 * i;
       uint8_t con = e[4], loc = e[5];
       uint32_t seq = rd32(e + 6);
-      if (loc == LOCATION_HAND && con < 2 && viewer != con && seq < hand_known_[con].size())
-        hand_known_[con][seq] = 1;
+      if (loc == LOCATION_HAND && con < 2 && viewer != con && seq < hand_known_[con].size()) {
+        auto& kn = hand_known_[con];
+        auto& sl = hand_slot_[con];
+        if (!sl[seq] && !kn[seq]) {  // a floating copy elsewhere may be this card: drop one, else a maybe copy
+          int j = floating_index(kn, sl, hand_codes_[con], hand_codes_[con][seq], seq);
+          if (j >= 0) kn[j] = 0;
+          else unmaybe(con, hand_codes_[con][seq]);
+        }
+        kn[seq] = 1;
+        sl[seq] = 1;
+      }
     }
+  } else if (t == MSG_POS_CHANGE) {
+    // code u32, controller u8, location u8, sequence u8, previous position u8, new position u8 (10 bytes; the core's
+    // only reveal of a Set card). A face-down -> face-up card shows its exact code on the field, so it cannot still
+    // be a maybe code in the hand (review F3).
+    if (size < 10) return;
+    uint32_t code = rd32(m + 1);
+    uint8_t con = m[5], prev = m[8], cur = m[9];
+    if (con < 2 && (prev & POS_FACEDOWN) && (cur & POS_FACEUP)) unmaybe(con, code);
   } else if (t == MSG_SHUFFLE_HAND) {
     // player u8 + count u32 + count x code u32 in the new hand order (the patched/Rust core adds
     // the 0x80000000 face-up bit to codes and count x u8 old indices: 6 + 5 * count bytes; the
     // realignment below ignores both, as knowledge.py does). Identical copies are
     // interchangeable: per code, keep the number of known instances, assign to first positions.
+    // The other player loses every slot (the client zeroes the codes).
     if (size < 6) return;
     uint8_t player = m[1];
     uint32_t count = rd32(m + 2);
@@ -405,9 +610,11 @@ void Duel::track_message(const uint8_t* m, uint32_t size) {
     for (uint32_t i = 0; i < count; ++i) codes[i] = rd32(m + 6 + 4 * i) & 0x7FFFFFFFu;
     auto& known = hand_known_[player];
     auto& hc = hand_codes_[player];
+    hand_slot_[player].assign(codes.size(), 0);
     if (codes.size() != known.size() || hc.size() != known.size()) {
       known.assign(codes.size(), 0);
       hc = codes;
+      hand_maybe_[player].clear();
       ++knowledge_resyncs_;
       return;
     }
@@ -428,7 +635,9 @@ void Duel::guard_knowledge() {
     size_t n = query_location(p, LOCATION_HAND).size();
     if (hand_known_[p].size() != n) {
       hand_known_[p].assign(n, 0);
+      hand_slot_[p].assign(n, 0);
       hand_codes_[p].assign(n, 0);
+      hand_maybe_[p].clear();
       ++knowledge_resyncs_;
     }
   }
@@ -552,7 +761,7 @@ std::vector<DebugCard> Duel::cards_debug() {
           d.code = c.code;
           d.cardid = c.cardid;
           d.is_public = c.is_public;
-          if (loc == LOCATION_HAND && seq < hand_known_[p].size()) d.known = hand_known_[p][seq];
+          if (loc == LOCATION_HAND && seq < hand_slot_[p].size()) d.known = hand_slot_[p][seq];
           out.push_back(d);
         }
         ++seq;

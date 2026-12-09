@@ -1,0 +1,47 @@
+{
+ "canonical": {
+  "args": [
+   0
+  ],
+  "fn": "int32"
+ },
+ "canonical_hex": "00000000",
+ "form": "int32",
+ "message": {
+  "chains": [
+   [
+    [
+     111,
+     0,
+     4,
+     0
+    ],
+    5,
+    0
+   ],
+   [
+    [
+     222,
+     0,
+     8,
+     1
+    ],
+    6,
+    0
+   ]
+  ],
+  "class": "SelectChain",
+  "forced": false,
+  "hint_timing": 0,
+  "hint_timing_other": 0,
+  "player": 0,
+  "spe_count": 0
+ },
+ "name": "CHAIN_link_0",
+ "native_hex": "00000000",
+ "native_len": 4,
+ "sources": [
+  "data/cache/mycard/src/core/playerop.cpp:333-395"
+ ],
+ "why": "CHAIN reads ivalue[0] as the chain index."
+}

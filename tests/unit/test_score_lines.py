@@ -1,4 +1,4 @@
-"""Score turn-1 lines by playing them out (scripts/score_lines.py + --by rollout selection).
+"""Score turn-1 lines by playing them out (scripts/train/score_lines.py + --by rollout selection).
 
 CPU, tiny d=16 random policy (tests/unit/test_turn1_lines.py fixtures); < 1 min.
 """
@@ -13,10 +13,19 @@ import numpy as np
 from test_turn1_lines import _deck_names, _make_ckpts, _run
 
 ROOT = Path(__file__).resolve().parents[2]
+def _script(name: str):
+    """Locate a script after the layout split (scripts/<group>/<name>.py)."""
+    for _group in ("", "train", "eval", "data", "app", "dev", "release"):
+        _p = ROOT / "scripts" / _group / f"{name}.py"
+        if _p.is_file():
+            return _p
+    raise FileNotFoundError(f"scripts/*/{name}.py: no such script")
+
+
 
 
 def _load(name: str):
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / f"{name}.py")
+    spec = importlib.util.spec_from_file_location(name, _script(name))
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     sys.modules[name] = mod

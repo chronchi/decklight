@@ -224,13 +224,19 @@ def build_config(
     opp_hand: tuple[int, ...] = (),
     opp_deck_add: tuple[int, ...] = (),
     opp_extra_add: tuple[int, ...] = (),
+    opp_deck_top: tuple[int, ...] = (),
+    opp_set: dict[int, int] | None = None,
 ) -> BuiltPosition:
     """One `DuelConfig` puzzle start for `snapshot` (hidden opponent cards sampled).
 
     Recorded-turn starts: `opp_hand` fills the opponent's hidden hand first (extra codes
     become extra hand cards: they used more cards than they held at the turn start, the rest came from the draw or
     searches), `opp_deck_add` / `opp_extra_add` are put into the deck / fill hidden extra-deck slots first (cards the
-    recorded turn used from there), and all of them join the sampling pool."""
+    recorded turn used from there), and all of them join the sampling pool. `opp_deck_top` = the cards the recorded turn
+    moved out of the deck, in that order: they go on top of the opponent's deck under one sampled card (the turn's draw),
+    so mills and excavations take what the human's did (until the first shuffle); the decks are then shuffled here
+    (seeded by `rng`) instead of by the core. `opp_set`: sequence -> code of their face-down spell/trap zones that the
+    recorded turn revealed."""
     sky, opp = snapshot.sky_seat, 1 - snapshot.sky_seat
     rng = random.Random(_stable_seed(seed, snapshot.stream, snapshot.turn, sample))
     sky_lp = int(snapshot.lp[sky])
@@ -261,7 +267,7 @@ def build_config(
                 main[c.code] -= 1
 
     pool_all, pool_mon, pool_spell, pool_extra = _pools(snapshot, opp, cards_db)
-    for code in (*opp_hand, *opp_deck_add, *opp_extra_add):
+    for code in (*opp_hand, *opp_deck_add, *opp_extra_add, *opp_deck_top):
         if code in cards_db:
             pool_all[code] += 1
             (pool_mon if cards_db[code].type & C.TYPE_MONSTER else pool_spell)[code] += 1
@@ -285,6 +291,8 @@ def build_config(
             continue
         if c.code:
             code = c.code
+        elif c.location == C.LOCATION_SZONE and opp_set and c.sequence in opp_set:
+            code = opp_set[c.sequence]
         elif c.location == C.LOCATION_HAND and hand_left:
             code = hand_left.pop(0)
         elif c.location == C.LOCATION_MZONE:
@@ -302,8 +310,13 @@ def build_config(
         opp_places.append(Placement(0, code, C.LOCATION_HAND, n_hand + k, 0))
     opp_extra += extra_left
     add = [c for c in opp_deck_add if c in cards_db]
-    opp_deck = add + [_sample(pool_all, rng) for _ in range(max(0, snapshot.deck_count[opp] - len(add)))]
+    top = [c for c in opp_deck_top if c in cards_db]
+    opp_deck = add + [_sample(pool_all, rng) for _ in range(max(0, snapshot.deck_count[opp] - len(add) - len(top)))]
     sky_main = [code for code, n in main.items() for _ in range(max(0, n))]
+    if top:  # the top card is the last one (DuelConfig.main_of)
+        rng.shuffle(opp_deck)
+        rng.shuffle(sky_main)
+        opp_deck = opp_deck[1:] + top[::-1] + opp_deck[:1]
     sky_extra_final = sky_extra
     if not sky_main:
         raise SkipPosition("sky_deck_empty")
@@ -316,7 +329,7 @@ def build_config(
         hand=0,
         draw=0,
         setup=tuple(opp_places + sky_places),
-        shuffle=True,
+        shuffle=not top,
     )
     notes = {
         "opp_deck": len(opp_deck),

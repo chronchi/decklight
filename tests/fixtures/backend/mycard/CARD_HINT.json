@@ -1,0 +1,29 @@
+{
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "edopro_fields": {
+  "desc": 1000,
+  "kind": 6,
+  "loc": {
+   "controller": 0,
+   "location": 8,
+   "position": 5,
+   "sequence": 0
+  }
+ },
+ "expected_hex": "a00008000000000500000006e803000000000000",
+ "mycard_fields": {
+  "desc": 1000,
+  "kind": 6,
+  "loc": {
+   "controller": 0,
+   "location": 8,
+   "position": 5,
+   "sequence": 0
+  }
+ },
+ "mycard_length": 10,
+ "name": "CARD_HINT",
+ "type": 160,
+ "writer": "card.cpp:1917,1997,2227; field.cpp:984; libcard.cpp:3343",
+ "writer_note": "Card client-hint ADD from a Lua-registered EFFECT_FLAG_CLIENT_HINT effect: old packed location -> loc_info, kind u8, description u32 -> u64."
+}

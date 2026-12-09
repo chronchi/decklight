@@ -1,4 +1,4 @@
-"""Behaviour-audit scripts (scripts/audit/): pairing, aggregation, parsing, and one real replay.
+"""Behaviour-audit scripts (scripts/eval/audit/): pairing, aggregation, parsing, and one real replay.
 
 LLM calls are mocked (or never reach the network: judge --dry-run renders engine-only).
 """
@@ -10,10 +10,12 @@ from pathlib import Path
 
 import pytest
 
-AUDIT = Path(__file__).resolve().parents[2] / "scripts" / "audit"
+AUDIT = Path(__file__).resolve().parents[2] / "scripts" / "eval" / "audit"
 CARD_TEST = Path(__file__).resolve().parents[2] / "runs" / "ft-curve-20261022-1928" / "card-test"
 
-sys.path.insert(0, str(AUDIT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # tests/unit/needs_artifact.py
+
+from needs_artifact import require_artifact  # noqa: E402
 
 
 def _load(name: str):
@@ -139,7 +141,10 @@ def test_play_features_summarize_and_top_changes():
     assert stats["final"]["mix"]["summon"]["share"] == pytest.approx(0.667)
 
 
+@pytest.mark.artifact  # runs/ft-curve-20261022-1928 is in cold storage (see the internal archive index)
 def test_render_sm_real_record_reproduces_winner(tmp_path, sm):
+    require_artifact(CARD_TEST, "the internal archive tool: pull runs/ft-curve-20261022-1928",
+                     what="the card-test records")
     by_seat = {}
     for path in sorted((CARD_TEST / "base").glob("games-*.jsonl")):  # proc shards hold one seat; scan files
         for line in path.read_text().splitlines():

@@ -1,0 +1,27 @@
+{
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "edopro_fields": {
+  "code": 0,
+  "loc": {
+   "controller": 0,
+   "location": 4,
+   "position": 8,
+   "sequence": 1
+  }
+ },
+ "expected_hex": "3e0000000000040100000008000000",
+ "mycard_fields": {
+  "code": 423706,
+  "loc": {
+   "controller": 0,
+   "location": 4,
+   "position": 8,
+   "sequence": 1
+  }
+ },
+ "mycard_length": 9,
+ "name": "SPSUMMONING_facedown",
+ "type": 62,
+ "writer": "operations.cpp:2871-2873,3104,3306",
+ "writer_note": "MyCard writes the real code 423706 and get_public_info_location for a face-down special summon; EDOPro redacts the code to 0 (operations.cpp:3144-3148). The canonical record keeps EDOPro redaction (code 0) and the face-down position 0x8 at sequence 1."
+}

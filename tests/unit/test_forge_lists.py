@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def _load():
-    spec = importlib.util.spec_from_file_location("forge_lists", ROOT / "scripts" / "forge_lists.py")
+    spec = importlib.util.spec_from_file_location("forge_lists", ROOT / "scripts/data/forge_lists.py")
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     sys.modules["forge_lists"] = mod

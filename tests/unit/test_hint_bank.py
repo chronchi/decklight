@@ -10,11 +10,20 @@ import pytest
 import torch
 
 ROOT = Path(__file__).resolve().parents[2]
+def _script(name: str):
+    """Locate a script after the layout split (scripts/<group>/<name>.py)."""
+    for _group in ("", "train", "eval", "data", "app", "dev", "release"):
+        _p = ROOT / "scripts" / _group / f"{name}.py"
+        if _p.is_file():
+            return _p
+    raise FileNotFoundError(f"scripts/*/{name}.py: no such script")
+
+
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
 
 def _load(name: str):
-    p = ROOT / "scripts" / f"{name}.py"
+    p = _script(name)
     spec = importlib.util.spec_from_file_location(f"{name}_mod", p)
     mod = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = mod

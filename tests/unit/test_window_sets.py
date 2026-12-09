@@ -5,14 +5,25 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
+def _script(name: str):
+    """Locate a script after the layout split (scripts/<group>/<name>.py)."""
+    for _group in ("", "train", "eval", "data", "app", "dev", "release"):
+        _p = ROOT / "scripts" / _group / f"{name}.py"
+        if _p.is_file():
+            return _p
+    raise FileNotFoundError(f"scripts/*/{name}.py: no such script")
+
+
 FIXTURES = ROOT / "tests" / "fixtures"
 
 
 def _load(name: str):
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / f"{name}.py")
+    spec = importlib.util.spec_from_file_location(name, _script(name))
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     sys.modules[name] = mod
@@ -66,6 +77,7 @@ def _window_out(engine, tmp_path, args):
     return out
 
 
+@pytest.mark.slow  # 72 s under -n 4 (2026-11-25): run with -m slow
 def test_target_sets_flow_to_samples_and_shards(engine, tmp_path):
     from decklight.demos.dataset import iter_samples
     from decklight.model.bc_data import _shard_one, equivalent_mask

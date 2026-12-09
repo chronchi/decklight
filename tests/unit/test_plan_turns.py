@@ -1,4 +1,4 @@
-"""Mid-game turn planning from recorded states (scripts/plan_turns.py; no LLM)."""
+"""Mid-game turn planning from recorded states (scripts/train/plan_turns.py; no LLM)."""
 
 import importlib.util
 import json
@@ -18,7 +18,7 @@ FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "decks"
 
 
 def _load():
-    spec = importlib.util.spec_from_file_location("plan_turns", ROOT / "scripts" / "plan_turns.py")
+    spec = importlib.util.spec_from_file_location("plan_turns", ROOT / "scripts/train/plan_turns.py")
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     sys.modules["plan_turns"] = mod

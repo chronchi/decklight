@@ -1,0 +1,36 @@
+{
+ "consumer": "engine.events.public_events (SUMMON + PLACE)",
+ "direct_query": "capture.json SUMMONING checkpoint: 0:4 MZONE seq 0 face-up attack",
+ "events": [
+  [
+   1,
+   -1,
+   423706,
+   0,
+   0,
+   0,
+   11,
+   3,
+   0,
+   0
+  ],
+  [
+   19,
+   -1,
+   0,
+   0,
+   0,
+   0,
+   18,
+   3,
+   0,
+   0
+  ]
+ ],
+ "negative_control": "changing the canonical location byte 6 from MZONE to SZONE must stop the SUMMON row matching",
+ "public": [
+  true,
+  false
+ ],
+ "type": 60
+}

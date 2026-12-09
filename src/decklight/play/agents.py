@@ -127,16 +127,23 @@ class ProductAgent:
 
 @register
 class RawPolicyAgent:
-    """The trained policy, argmax over legal options (client mode: needs no engine)."""
+    """The trained policy, argmax over legal options (client mode: needs no engine).
+
+    Plays under the same `eval.loopguard.LoopGuard` as every eval and the app's search: an option already taken in this
+    exact position this turn is masked when the position recurs, so a cancel loop cannot repeat (`loop_guard=False`:
+    plain argmax).
+    """
 
     name = "raw"
     needs: frozenset[str] = frozenset()
 
-    def __init__(self, ckpt=None, emb=None, device: str = "cpu", **_) -> None:
+    def __init__(self, ckpt=None, emb=None, device: str = "cpu", loop_guard: bool = True, **_) -> None:
+        from decklight.eval.loopguard import LoopGuard
         from decklight.search.product import load_policy, resolve_product_paths
 
         ckpt_p, _value_p, emb_p = resolve_product_paths(ckpt, None, emb)
         self.policy = load_policy(ckpt_p, emb_p, device=device)
+        self.guard = LoopGuard() if loop_guard else None
 
     def rps(self) -> int:
         return random.randint(1, 3)
@@ -157,7 +164,15 @@ class RawPolicyAgent:
         if not np.isfinite(z[legal]).all():
             raise RuntimeError("raw agent: NaN logits over legal options")
         z[~legal] = -np.inf
-        return int(np.argmax(z))
+        if self.guard is None:
+            return int(np.argmax(z))
+        zg, key = self.guard.mask(0, obs, z)
+        i = int(np.argmax(zg))
+        if i != int(np.argmax(z)):
+            print(f"raw agent: loop guard: position repeated this turn, option {int(np.argmax(z))} already taken here, "
+                  f"playing option {i}", flush=True)
+        self.guard.note(0, key, i)
+        return i
 
 
 @register

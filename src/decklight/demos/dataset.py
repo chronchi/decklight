@@ -20,22 +20,23 @@ from pathlib import Path
 from decklight.decks import Deck
 from decklight.engine import constants as C
 from decklight.engine.actions import Kind
-from decklight.engine.cpp_env import CppEnv
+from decklight.analysis.events import check_record_core
+from decklight.engine.cpp_env import CppEnv, default_core
 from decklight.engine.duel import DuelConfig, Engine, Placement
 
 LABEL_WEIGHT = {"stated": 1.0, "inferred": 0.5, "interrupt": 1.0, "end": 1.0, "battle": 1.0, "step": 1.0}  # battle: LLM Battle Phase picks; step: LLM decision-by-decision turn play
-# hand-played games (data/demos/gold, scripts/hand_play.py) use their own labels: gold = a chosen move, pass = a PASS*
+# hand-played games (data/demos/gold, scripts/train/hand_play.py) use their own labels: gold = a chosen move, pass = a PASS*
 # auto-pass (rule-applied after a deliberate decline: half weight), auto = zone pick (not trained)
 GOLD_LABEL_WEIGHT = {"gold": 1.0, "pass": 0.5}
-# turn-1 search teacher records (scripts/gen_search.py, ADR 0006 M2): search = player 0's searched move, opp = the
+# turn-1 search teacher records (scripts/train/gen_search.py, ADR 0006 M2): search = player 0's searched move, opp = the
 # passive opponent (not trained)
 SEARCH_LABEL_WEIGHT = {"search": 1.0}
-# turn-1 self-imitation records (scripts/select_turn1_lines.py): self = player 0's own improved line, opp = the
+# turn-1 self-imitation records (scripts/train/select_turn1_lines.py): self = player 0's own improved line, opp = the
 # passive opponent (not trained)
 SELFIMIT_LABEL_WEIGHT = {"self": 1.0}
-# plan-v4 pilot: P's own sampled games (scripts/gen_selfplay.py, label "self" at P's decisions; "opp" never trained)
+# plan-v4 pilot: P's own sampled games (scripts/train/gen_selfplay.py, label "self" at P's decisions; "opp" never trained)
 PGAME_LABEL_WEIGHT = {"self": 1.0}
-# mid-game search teacher (scripts/gen_window.py, M3): searched response windows and own-turn plays; skip = not trained
+# mid-game search teacher (scripts/train/gen_window.py, M3): searched response windows and own-turn plays; skip = not trained
 WINDOW_LABEL_WEIGHT = {"window": 1.0, "own": 1.0}
 _PASSIVE_KINDS = (Kind.PASS, Kind.NO, Kind.FINISH, Kind.CANCEL)
 
@@ -85,7 +86,7 @@ def sample_kind(source: str | Path, label: str) -> str:
     - files under `selfimit/` -> selfimit
     - files under `pgames/` (plan-v4 pilot: P's sampled games) -> pgame
     - files under `window/` -> window_own if label == "own" else window
-    - files under `turns/<bucket>/` (scripts/plan_turns.py, stage M) -> turn_<bucket>
+    - files under `turns/<bucket>/` (scripts/train/plan_turns.py, stage M) -> turn_<bucket>
     - files under `sw-<name>/` (relabelled self-play window search, ADR 0007) -> sw-<name>_own if label == "own"
       else sw-<name>, so each labelling is its own kind in --kind-frac
     - everything else -> line
@@ -127,7 +128,7 @@ def load_judgements(source: str | Path) -> dict[str, dict]:
     """Judgements for a record file, keyed by line_id (and game_id): {} when unjudged.
 
     The judgement file is `JUDGED_DIR/<same file name>.jsonl`, one line per
-    game (see scripts/judge_games.py). Results are cached per source path.
+    game (see scripts/eval/judge_games.py). Results are cached per source path.
     """
     key = str(source)
     if key not in _judge_cache:
@@ -287,6 +288,8 @@ def iter_samples(engine: Engine, path: Path, strict: bool = False, skip=None) ->
         for rec in load_records(f):
             if starved_opening(rec) or (skip is not None and skip(rec)):
                 continue
+            # A record played on the other core is a wrong replay core, not a bad record: stop, never skip it.
+            check_record_core(rec, default_core())
             out: list = []  # buffered: a record that fails to replay is skipped whole (never half-yielded)
             try:
                 judge = judges.get(rec.get("line_id")) or judges.get(rec.get("game_id"))

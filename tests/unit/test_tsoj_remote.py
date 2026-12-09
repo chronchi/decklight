@@ -145,6 +145,6 @@ def test_remote_agent_refuses_an_illegal_server_pick(tmp_path):
 def test_remote_agent_refuses_relative_paths(tmp_path):
     from decklight.play.agents import RemoteAgent
 
-    # the arbiter starts the client in scripts/tsoj/client: a relative episode dir silently lands there
+    # the arbiter starts the client in scripts/train/tsoj/client: a relative episode dir silently lands there
     with pytest.raises(ValueError, match="absolute"):
         RemoteAgent(sock="/tmp/x.sock", episode_dir="runs/x")

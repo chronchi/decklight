@@ -34,7 +34,7 @@ def _complete_sections(
     """Complete section prompts concurrently, results in input (serial) order.
 
     The full prompt list is built before anything is submitted, so a caller
-    that budgets calls (scripts/extract_lines.py --max-calls) sees exactly
+    that budgets calls (scripts/train/extract_lines.py --max-calls) sees exactly
     the same call count as the serial version. Per-section failures are
     returned in place so one bad section never kills the file.
     """

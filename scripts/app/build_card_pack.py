@@ -1,20 +1,26 @@
-"""Build a versioned card pack (A5): cdb rows, Lua scripts, strings, embeddings and lua_desc rows.
+"""Build a versioned card pack (A5): cdb rows, Lua scripts, strings, embeddings, lua_desc rows and the prior.
 
-A pack is a zip with `manifest.json` (format `decklight.cardpack/1`, file sizes and sha256) and the
-files the Rust loader mounts as an extra card dir. The weekly job pulls CardScripts/BabelCDB, diffs
-against the previous baseline, and writes only the new/changed cards.
+A pack is a zip with `manifest.json` (format `decklight.cardpack/2`, file sizes and sha256) and the
+files the Rust loader mounts as an extra card dir. A `/2` pack must carry the opponent-deck prior
+under `decks/prior/` (`--prior-dir`; the `decks` block in the manifest counts and hashes it), so a
+later pack can never silently drop the prior and a prior-only change still builds a pack. The weekly
+job pulls CardScripts/BabelCDB, diffs against the previous baseline, and writes only the new/changed
+cards (and the prior, when it changed).
 
 Examples:
-  # first snapshot of the current official cards
-  uv run python scripts/app/build_card_pack.py --write-baseline data/cache/app/a5/baseline.json
+  # first snapshot of the current official cards (the shipped public prior)
+  uv run python scripts/app/build_card_pack.py --prior-dir data/cache/wsp_prior/public \
+      --write-baseline data/cache/app/a5/baseline.json
 
-  # weekly pack (after --fetch): only codes/scripts changed since the baseline
-  uv run python scripts/app/build_card_pack.py --fetch --baseline data/cache/app/a5/baseline.json \
-      --id cards-2026-11-08 --write-baseline data/cache/app/a5/baseline.json
+  # weekly pack (after --fetch): only codes/scripts/prior changed since the baseline
+  uv run python scripts/app/build_card_pack.py --fetch --prior-dir data/cache/wsp_prior/public \
+      --baseline data/cache/app/a5/baseline.json --id cards-2026-11-08 \
+      --write-baseline data/cache/app/a5/baseline.json
 
   # a pack from a custom card repo (the A5 end-to-end test)
   uv run python scripts/app/build_card_pack.py --source-dir data/cache/custom/zedja \
-      --codes 270000111,270000315 --id zedja-smoke --fake-emb --out /tmp/zedja.zip
+      --codes 270000111,270000315 --prior-dir data/cache/wsp_prior/public --id zedja-smoke \
+      --fake-emb --out /tmp/zedja.zip
 
 Nothing is uploaded or published; the caller copies the zip to the host that serves it.
 """
@@ -24,6 +30,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import os
 import shutil
 import sqlite3
@@ -40,7 +47,9 @@ DEFAULT_SCRIPTS = ROOT / "third_party" / "CardScripts"
 DEFAULT_CDB = ROOT / "third_party" / "BabelCDB"
 DEFAULT_EMB = ROOT / "data" / "cards" / "emb" / "qwen3-0.6b-d512.npz"
 DEFAULT_OUT = ROOT / "data" / "cache" / "app" / "a5"
-FORMAT = "decklight.cardpack/1"
+FORMAT = "decklight.cardpack/2"
+DECKS_PRIOR = "decks/prior"  # mirror of decklight_cards::pack::DECKS_PRIOR
+DECKS_CATALOG = "catalog.shipped.json"  # mirror of decklight_cards::pack::DECKS_CATALOG
 DATAS_COLS = ("id", "ot", "alias", "setcode", "type", "atk", "def", "level", "race", "attribute", "category")
 TEXTS_COLS = ("id", "name", "desc", *(f"str{i}" for i in range(1, 17)))
 
@@ -55,6 +64,26 @@ def sha256(path: Path) -> str:
 
 def row_hash(row: tuple) -> str:
     return hashlib.sha256(repr(row).encode("utf-8")).hexdigest()
+
+
+def prior_block(prior: Path) -> dict:
+    """The manifest `decks` block: every file under `decks/prior/`, counted and hashed (plan §5.1).
+
+    `content_sha256` = SHA-256 over `name\0sha256\n` of the files, name relative to the prior dir, sorted by name;
+    `catalog_sha256` = the shipped catalogue's own sha. `rust/crates/decklight-cards/src/pack.rs::verify_decks`
+    recomputes both, so a `/2` pack whose prior moved is refused."""
+    if not prior.is_dir():
+        raise SystemExit(f"ALERT build_card_pack: --prior-dir {prior} is not a directory (a /2 pack needs decks/prior/)")
+    files = sorted(p for p in prior.rglob("*") if p.is_file())
+    if not any(p.suffix == ".ydk" for p in files):
+        raise SystemExit(f"ALERT build_card_pack: {prior} holds no .ydk lists")
+    catalog = prior / DECKS_CATALOG
+    if not catalog.is_file():
+        raise SystemExit(f"ALERT build_card_pack: {prior} has no {DECKS_CATALOG} (the shipped unit's catalogue)")
+    h = hashlib.sha256()
+    for p in files:
+        h.update(p.relative_to(prior).as_posix().encode("utf-8") + b"\0" + sha256(p).encode("ascii") + b"\n")
+    return {"files": len(files), "content_sha256": h.hexdigest(), "catalog_sha256": sha256(catalog)}
 
 
 def cdbs_for(cdb_dir: Path, source_dir: Path | None) -> list[Path]:
@@ -90,17 +119,19 @@ def script_index(scripts_dir: Path, source_dir: Path | None) -> dict[str, Path]:
     for d in dirs:
         if not d.is_dir():
             continue
-        for p in sorted(d.glob("c*.lua")):
+        # the tree's root also holds the shared scripts (constant.lua, archetype_setcode_constants.lua, proc_*.lua)
+        for p in sorted(d.glob("*.lua" if d == scripts_dir else "c*.lua")):
             out.setdefault(p.name, p)
     return out
 
 
-def snapshot(cdbs: list[Path], scripts: dict[str, Path], strings: Path | None) -> dict:
+def snapshot(cdbs: list[Path], scripts: dict[str, Path], strings: Path | None, prior: Path) -> dict:
     rows = read_rows(cdbs)
     return {
         "cards": {str(c): row_hash((d, t)) for c, (d, t) in sorted(rows.items())},
         "scripts": {n: sha256(p) for n, p in sorted(scripts.items())},
         "strings": sha256(strings) if strings and strings.is_file() else None,
+        "decks": prior_block(prior),
     }
 
 
@@ -119,7 +150,11 @@ def choose_codes(rows: dict[int, tuple[tuple, tuple]], baseline: dict | None, co
 def choose_scripts(scripts: dict[str, Path], baseline: dict | None, codes: list[int], explicit: list[int] | None) -> list[str]:
     wanted = {f"c{c}.lua" for c in codes}
     if explicit is not None:
-        return sorted(n for n in scripts if n in wanted)
+        # New cards can need newer shared scripts (archetype_setcode_constants.lua for a new set code, proc_*.lua):
+        # ship every non-card script that differs from the tree the app ships.
+        shared = {n for n, p in scripts.items() if not re.fullmatch(r"c\d+\.lua", n)
+                  and not ((DEFAULT_SCRIPTS / n).is_file() and sha256(DEFAULT_SCRIPTS / n) == sha256(p))}
+        return sorted(n for n in scripts if n in wanted or n in shared)
     if baseline is not None:
         old = baseline.get("scripts", {})
         return sorted(n for n, p in scripts.items() if old.get(n) != sha256(p))
@@ -183,8 +218,16 @@ def build_pack(
     fake_emb: bool = False,
     no_emb: bool = False,
     strings: Path | None = None,
+    prior_dir: Path | None = None,
     write_baseline: Path | None = None,
 ) -> dict:
+    if prior_dir is None:
+        raise SystemExit(
+            "ALERT build_card_pack: format decklight.cardpack/2 needs --prior-dir (decks/prior/ is a required member; "
+            "no optional-silent path)"
+        )
+    prior_dir = Path(prior_dir)
+    decks = prior_block(prior_dir)
     cdbs = cdbs_for(cdb_dir, source_dir)
     if not cdbs:
         raise SystemExit(f"ALERT build_card_pack: no cdb files under {source_dir or cdb_dir}")
@@ -203,11 +246,12 @@ def build_pack(
     strings_changed = (
         baseline is not None and strings is not None and baseline.get("strings") != sha256(strings)
     )
-    if not selected and not selected_scripts and not strings_changed:
-        print("no new or changed cards; nothing to pack", flush=True)
+    prior_changed = baseline is not None and baseline.get("decks") != decks
+    if not selected and not selected_scripts and not strings_changed and not prior_changed:
+        print("no new or changed cards or prior; nothing to pack", flush=True)
         if write_baseline is not None:
             write_baseline.parent.mkdir(parents=True, exist_ok=True)
-            write_baseline.write_text(json.dumps(snapshot(cdbs, scripts, strings), indent=1, sort_keys=True))
+            write_baseline.write_text(json.dumps(snapshot(cdbs, scripts, strings, prior_dir), indent=1, sort_keys=True))
         return {"format": FORMAT, "id": pack_id, "codes": [], "files": [], "empty": True}
 
     out_zip.parent.mkdir(parents=True, exist_ok=True)
@@ -224,6 +268,9 @@ def build_pack(
 
         if strings is not None and Path(strings).is_file():
             shutil.copy2(strings, work / "strings.conf")
+
+        # The prior travels with every /2 pack (a prior-only change is a pack): copied whole, hashes in the manifest.
+        shutil.copytree(prior_dir, work / DECKS_PRIOR)
 
         if not no_emb and selected:
             from decklight.cards import embed as E
@@ -255,6 +302,15 @@ def build_pack(
                     raise SystemExit(f"ALERT build_card_pack: base embedding dim {int(base['dim'])} != {dim}")
 
         n_lua = build_lua_desc(script_dir, work / "lua_desc.npz")
+
+        # Every asset carries the licence (plan §1.1/B-M3). Copied into the work tree BEFORE the files walk, so the
+        # manifest lists them: pack.rs refuses an install with an unlisted file, and an unlisted LICENSE/NOTICE is
+        # exactly what a walk-first build would produce (T17/M5).
+        for name in ("LICENSE", "NOTICE"):
+            src = ROOT / name
+            if not src.is_file():
+                raise SystemExit(f"ALERT build_card_pack: {src} is missing (every asset carries the licence)")
+            shutil.copy2(src, work / name)
 
         files = []
         for p in sorted(work.rglob("*")):
@@ -288,6 +344,7 @@ def build_pack(
             "counts": counts,
             "codes": selected,
             "files": files,
+            "decks": decks,
         }
         (work / "manifest.json").write_text(json.dumps(manifest, indent=1, sort_keys=True))
         with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
@@ -297,7 +354,7 @@ def build_pack(
 
     if write_baseline is not None:
         write_baseline.parent.mkdir(parents=True, exist_ok=True)
-        write_baseline.write_text(json.dumps(snapshot(cdbs, scripts, strings), indent=1, sort_keys=True))
+        write_baseline.write_text(json.dumps(snapshot(cdbs, scripts, strings, prior_dir), indent=1, sort_keys=True))
     return manifest
 
 
@@ -393,6 +450,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--fake-emb", action="store_true", help="random unit vectors (tests only)")
     ap.add_argument("--no-emb", action="store_true", help="omit embeddings")
     ap.add_argument("--strings", type=Path, default=None, help="strings.conf to include")
+    ap.add_argument("--prior-dir", type=Path, required=True,
+                    help="the opponent-deck prior directory the pack carries (decks/prior/; e.g. "
+                         "data/cache/wsp_prior/public, or .../v1 on the BLOCK branch)")
     ap.add_argument("--fetch", action="store_true", help="git pull the card script and cdb checkouts first")
     ap.add_argument("--verify", action="store_true", help="load the pack in the Python engine and play random games")
     ap.add_argument("--verify-games", type=int, default=1)
@@ -423,6 +483,7 @@ def main(argv: list[str] | None = None) -> int:
         fake_emb=a.fake_emb,
         no_emb=a.no_emb,
         strings=a.strings,
+        prior_dir=a.prior_dir,
         write_baseline=a.write_baseline,
     )
     if a.verify and not manifest.get("empty"):

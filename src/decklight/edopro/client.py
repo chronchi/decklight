@@ -9,7 +9,7 @@ The duel loop feeds every STOC_GAME_MSG payload to a view built by
 Only agents with `needs == frozenset()` work here (there is no local engine, so
 nothing can call `obs()`); `check_needs` refuses the rest at startup.
 
-Exit codes mirror `scripts/edopro_join.py`: 0 duel finished, 2 bad
+Exit codes mirror `scripts/app/edopro_join.py`: 0 duel finished, 2 bad
 args/server-side error, 3 view/server disagreement (MSG_RETRY), 4 timeout or
 disconnect before the duel ended.
 """
@@ -260,11 +260,14 @@ class ClientSession:
         room_notes: str = "",
         lobby_timeout_s: float | None = None,  # silence allowed before the duel starts (None: timeout_s)
         clock_cap_s: float | None = None,  # opponent to act: wait their clock + 30 s, at most this (None: timeout_s only)
+        surrender_at: int | None = None,  # surrender (CTOS_SURRENDER) instead of the decision after this many responses
     ) -> None:
         # Rooms with a game clock: while the server reports the opponent's clock (STOC_TIME_LIMIT), silence is allowed
         # until their last reported clock runs out + 30 s, capped (rooms with ~12 h clocks). Before the first report
         # (lobby, siding) the stall limit applies.
         self.clock_cap_s = clock_cap_s
+        self.surrender_at = surrender_at
+        self.surrendered = False
         self.lobby_timeout_s = lobby_timeout_s
         self.host = host
         self.port = port
@@ -652,6 +655,11 @@ class ClientSession:
                         self.send(P.CTOS_RESPONSE, P.pack_response(auto))
                         self.record.n_responses += 1
                     while view.needs_answer:
+                        if self.surrender_at is not None and self.record.n_responses >= self.surrender_at:
+                            if not self.surrendered:  # the server ends the duel; its MSG_WIN arrives next
+                                self.send(P.CTOS_SURRENDER)
+                                self.surrendered = True
+                            break
                         index = self.agent.act(view)
                         self.live.pick(view.opts, index)
                         resp = view.take(index)

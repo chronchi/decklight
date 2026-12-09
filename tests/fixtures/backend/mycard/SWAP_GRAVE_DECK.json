@@ -1,0 +1,20 @@
+{
+ "context": {
+  "extra_count": 1
+ },
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "edopro_fields": {
+  "extra_count": 1,
+  "mask": "",
+  "player": 0
+ },
+ "expected_hex": "23000100000000000000",
+ "mycard_fields": {
+  "player": 0
+ },
+ "mycard_length": 2,
+ "name": "SWAP_GRAVE_DECK",
+ "type": 35,
+ "writer": "field.cpp:1105-1107",
+ "writer_note": "MyCard carries only the player byte. The extra-deck count before insertions is explicit pinned context; the mask is empty per the documented consumer contract (no native mask parity claimed)."
+}

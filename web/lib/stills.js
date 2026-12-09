@@ -27,8 +27,8 @@ export function still(key, frame) {
     return e;
   }
   const e = {pending: true};
-  cache.set(key, e);
   if (typeof document === "undefined" || !frame) return e;
+  cache.set(key, e);
   waiting.push([key, frame, e]);
   pump();
   return e;

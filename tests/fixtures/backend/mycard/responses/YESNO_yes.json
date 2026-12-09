@@ -1,0 +1,23 @@
+{
+ "canonical": {
+  "args": [
+   1
+  ],
+  "fn": "int32"
+ },
+ "canonical_hex": "01000000",
+ "form": "int32",
+ "message": {
+  "class": "SelectYesNo",
+  "description": 7,
+  "player": 0
+ },
+ "name": "YESNO_yes",
+ "native_hex": "01000000",
+ "native_len": 4,
+ "sources": [
+  "data/cache/mycard/src/core/playerop.cpp:175-214",
+  "data/cache/mycard/src/core/duel.cpp:146-148"
+ ],
+ "why": "YES/NO reads ivalue[0]; 1 = yes."
+}

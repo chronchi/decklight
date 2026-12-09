@@ -1,8 +1,8 @@
 // Ask feature (docs/plans/ask-tab.md step 7): the Ask tab's chat over the server's ask_* messages
-// (rust/decklight-server/src/ask/ws.rs). It owns its state and plugs into app.js like the deck builder: tab panel,
+// (rust/crates/decklight-server/src/ask/ws.rs). It owns its state and plugs into app.js like the deck builder: tab panel,
 // composer, sheet, actions (`ask:*`), messages (`ask_*`), Android back.
 import {esc} from "../../render/card.js";
-import {I, DMARK, mdHTML, trailHTML, errHTML, branchHTML, toolArg, cardsIn, plainText} from "./view.js";
+import {I, DMARK, mdHTML, trailHTML, errHTML, branchHTML, toolArg, cardsIn, plainText, externalUrl} from "./view.js";
 import {blockSpecs, blockHTML, framesNeeded, stepSeqs, seqAct} from "./blocks.js";
 import {retryStill} from "../../lib/stills.js";
 import {MAX as MAX_ATTACH, chipHTML, attachSheetHTML, readPhoto, IA} from "./attach.js";
@@ -45,9 +45,11 @@ export function askFeature(ctx) {
     up: false,           // the thread is scrolled up from its end (shows the jump-to-latest button)
     frames: new Map(),   // game block boards by key (t:<game>:<turn> | d:<game>:<decision>): {pending} | {error} | ask_frames
     blocks: new Map(),   // game block play state by key: {i, playing, watch, auto}
+    deckUi: new Map(),   // saved-deck card state by block key: {sec, all, pending, err, stale, state, rev, req}
   };
   let wordTimer = 0;
   let seqTimer = 0;
+  let deckSeq = 0;
   let findSeq = 0;
   let attTimer = 0;
   let frame = 0;
@@ -104,6 +106,46 @@ export function askFeature(ctx) {
 
   // ---- server messages ------------------------------------------------------------------------------------------
   function onMessage(m) {
+    // A tournament card's Save as Draft (deck_import_live with this card's list id and hash). Success leaves the
+    // card offering the new Draft; a list that changed upstream cannot be retried with the stale hash, so the card
+    // says so and stops offering the button. The deck_saved frame is not consumed (Decks refreshes from it).
+    if (m && typeof m.req === "string" && m.req.startsWith("ask:decksave:")) {
+      for (const ui of st.deckUi.values()) {
+        if (ui.req !== m.req) continue;
+        ui.pending = false;
+        ui.req = null;
+        if (m.t === "deck_saved") { ui.savedId = m.id; ui.err = null; }
+        else if (m.t === "error") {
+          if (m.code === "live_list_changed") ui.noRetry = true;
+          ui.err = m.error || "Saving the list was refused.";
+        }
+        render();
+        return m.t !== "deck_saved";
+      }
+      return m.t !== "deck_saved";
+    }
+    // A saved-deck card's Mark Ready (deck_state with this card's revision). A stale reply only offers the editor:
+    // nothing is written or re-sent here. A success also changes the Decks list, so the deck builder sees the frame.
+    if (m && typeof m.req === "string" && m.req.startsWith("ask:deckstate:")) {
+      for (const ui of st.deckUi.values()) {
+        if (ui.req !== m.req) continue;
+        ui.pending = false;
+        ui.req = null;
+        if (m.t === "deck_saved") { ui.state = m.state; ui.rev = m.rev; ui.err = null; ui.stale = null; }
+        else if (m.t === "error") {
+          if (m.code === "stale_deck") ui.stale = {rev: m.rev, state: m.state, error: m.error};
+          else {
+            const p = (Array.isArray(m.problems) ? m.problems : [])
+              .map((x) => (typeof x === "string" ? x : (x && x.text) || "")).filter(Boolean);
+            ui.err = p.length ? "Not marked Ready: " + p[0] + (p.length > 1 ? " · " + (p.length - 1) + " more" : "")
+              : (m.error || "Mark Ready was refused.");
+          }
+        }
+        render();
+        return m.t !== "deck_saved";
+      }
+      return m.t !== "deck_saved";
+    }
     // The "which card is this?" sheet's search results (cards_search with an ask: req).
     if (m && m.t === "cards" && String(m.req || "").startsWith("ask:")) {
       if (st.sheet && (st.sheet.find || st.sheet.attach) && st.sheet.req === m.req) st.sheet.rows = m.rows || [];
@@ -159,6 +201,7 @@ export function askFeature(ctx) {
     } else if (m.t === "ask_chat") {
       // A chat asked for before "Ask about this game" made a new one: not shown over the drafted question.
       if (st.fresh && !(st.chat && st.chat.id === m.chat.id)) { render(); return true; }
+      if (st.chat && st.chat.id !== m.chat.id) { st.trailOpen.clear(); st.outs.clear(); }
       st.chat = m.chat;
       st.rows = m.rows || [];
       if (m.running) st.running = m.chat.id;
@@ -283,7 +326,7 @@ export function askFeature(ctx) {
     st.draft = "";
     st.attach = [];
     const box = document.getElementById("akin");
-    if (box) box.value = "";
+    if (box) { box.value = ""; box.blur(); }
     startLive(base, text, attach);
     send(msg);
     render();
@@ -315,6 +358,8 @@ export function askFeature(ctx) {
     st.err = null;
     st.edit = null;
     st.attach = [];
+    st.trailOpen.clear();
+    st.outs.clear();
     if (st.live && !st.running) stopLive();
     render();
   }
@@ -337,6 +382,30 @@ export function askFeature(ctx) {
   function act(kind, el) {
     const a = kind.slice(4);
     const id = el && el.getAttribute("data-id");
+    // A saved-deck card: its section, its expansion, Open in Decks and Mark Ready (block HTML in deck-block.js).
+    if (a === "decksec") {
+      const u = deckUi(el.getAttribute("data-key"));
+      const sec = el.getAttribute("data-sec");
+      if (sec === "main" || sec === "extra" || sec === "side") { u.sec = sec; render(); }
+      return;
+    }
+    if (a === "deckmore") {
+      const u = deckUi(el.getAttribute("data-key"));
+      const sec = el.getAttribute("data-sec");
+      u.all = Object.assign({}, u.all);
+      u.all[sec] = !u.all[sec];
+      render();
+      return;
+    }
+    if (a === "opendeck") {
+      if (!id) return;
+      // Navigation only: the Decks tab fetches the record by id, so it shows the latest revision (never a snapshot).
+      if (ctx.openDeck) ctx.openDeck(id);
+      else ctx.say("Open Decks to edit this deck.");
+      return;
+    }
+    if (a === "ready") { markReady(el); return; }
+    if (a === "decksave") { saveLive(el); return; }
     // A still of the play screen: tapping it opens Watch at that play (Games' watch.js); Try again redraws it.
     if (a === "watchat") { ctx.watch(el.getAttribute("data-id"), +el.getAttribute("data-choice")); return; }
     if (a === "still") { retryStill(el.getAttribute("data-key")); render(); return; }
@@ -418,7 +487,6 @@ export function askFeature(ctx) {
       const same = (x) => x.kind === kind && (kind === "card" ? x.code === item.code : x.id === item.id);
       if (!st.attach.some(same) && st.attach.length < MAX_ATTACH) st.attach = st.attach.concat([item]);
       st.sheet = null;
-      requestAnimationFrame(() => { const box = document.getElementById("akin"); if (box) box.focus(); });
     } else if (a === "unattach") {
       const i = +el.getAttribute("data-i");
       st.attach = st.attach.filter((_, j) => j !== i);
@@ -433,6 +501,8 @@ export function askFeature(ctx) {
       const sum = tr && tr.querySelector(".sum");
       const k = sum && sum.getAttribute("data-key");
       if (k && !st.trailOpen.has(k)) { st.trailOpen.add(k); st.outs.add(id); } else if (st.outs.has(id)) st.outs.delete(id); else st.outs.add(id);
+    } else if (a === "out-data" || a === "out-rows") {
+      if (st.outs.has(id)) st.outs.delete(id); else st.outs.add(id);
     } else if (a === "copy") {
       const t = el.getAttribute("data-text") || "";
       try { navigator.clipboard.writeText(t).then(() => ctx.say("Copied"), () => ctx.say("Copy failed: select the text instead")); }
@@ -446,7 +516,7 @@ export function askFeature(ctx) {
     } else if (a === "card") {
       if (st.sheet && st.sheet.find) st.sheet = null;
       const code = +el.getAttribute("data-code");
-      if (code && ctx.openCard) ctx.openCard(code, el.textContent);
+      if (code && ctx.openCard) ctx.openCard(code, el.getAttribute("data-name") || el.textContent);
       return;
     } else if (a === "bottom") {
       jumpToEnd();
@@ -464,7 +534,7 @@ export function askFeature(ctx) {
         st.sheet = null;
         ctx.render();
         const box = document.getElementById("akin");
-        if (box) { box.value = st.draft; box.focus(); }
+        if (box) { box.value = st.draft; box.focus({preventScroll: true}); }
         return;
       }
     } else if (a === "canceledit") { st.edit = null; st.draft = ""; st.attach = []; const box = document.getElementById("akin"); if (box) box.value = ""; }
@@ -570,6 +640,27 @@ export function askFeature(ctx) {
       sendText(ev.target.value);
     }
   });
+  // Answer and Settings links leave Ask in the system browser, never in this WebView (which also holds the local
+  // token). Capture phase: the app's [data-feature] click router must not see the tap. The same externalUrl policy as
+  // the Markdown renderer decides; Android gets a checked Intent.ACTION_VIEW bridge, a browser a new tab.
+  document.addEventListener("click", (ev) => {
+    const t = ev.target;
+    if (!t || !t.closest) return;
+    const a = t.closest('[data-feature="ask"] a[href]');
+    if (!a) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const url = externalUrl(a.getAttribute("href"));
+    if (!url) { ctx.say("That link is not an http or https address."); return; }
+    if (window.DecklightLink && typeof window.DecklightLink.open === "function") {
+      let opened = false;
+      try { opened = window.DecklightLink.open(url); } catch (e) { opened = false; }
+      if (!opened) ctx.say("Could not open the link in your browser.");
+      return;
+    }
+    try { window.open(url, "_blank", "noopener,noreferrer"); }
+    catch (e) { ctx.say("Could not open the link in your browser."); }
+  }, true);
 
   // ---- markup ---------------------------------------------------------------------------------------------------
   const presetOf = (id) => ((st.settings && st.settings.presets) || []).find((p) => p.id === id) || null;
@@ -628,6 +719,46 @@ export function askFeature(ctx) {
   // ---- game blocks (blocks.js) ----------------------------------------------------------------------------------
   const reducedMotion = () => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; } };
   const ui = (key) => { if (!st.blocks.has(key)) st.blocks.set(key, {i: 0, playing: false}); return st.blocks.get(key); };
+  // A saved-deck card's own state (section, expansion, a pending Mark Ready, its refusal).
+  const deckUi = (key) => {
+    if (!st.deckUi.has(key)) st.deckUi.set(key, {sec: null, all: {}, pending: false, err: null, stale: null, req: null,
+      savedId: null, noRetry: false});
+    return st.deckUi.get(key);
+  };
+  // Mark Ready with the revision this card showed. The server compares it under the store lock; a stale refusal is
+  // shown as "Edited in Decks" with Open in Decks, and is never retried automatically (the editor's own flow).
+  function markReady(el) {
+    const key = el.getAttribute("data-key");
+    const id = el.getAttribute("data-id");
+    const rev = Number(el.getAttribute("data-rev"));
+    if (!key || !id || !Number.isInteger(rev)) return;
+    const u = deckUi(key);
+    if (u.pending || u.stale) return;
+    deckSeq += 1;
+    u.pending = true;
+    u.err = null;
+    u.req = "ask:deckstate:" + deckSeq;
+    send({t: "deck_state", id, state: "ready", expect_rev: rev, req: u.req});
+    render();
+  }
+  // Save a found tournament list as a Draft: the app's live-import message fetches the list once by id and refuses a
+  // different list_sha256, so the saved deck is exactly the list this card cited (the same create-from-live the model
+  // would do with deck_save). The client never sends a card list.
+  function saveLive(el) {
+    const key = el.getAttribute("data-key");
+    const id = el.getAttribute("data-id");
+    const sha = el.getAttribute("data-sha");
+    const name = el.getAttribute("data-name");
+    if (!key || !id || !sha) return;
+    const u = deckUi(key);
+    if (u.pending || u.savedId || u.noRetry) return;
+    deckSeq += 1;
+    u.pending = true;
+    u.err = null;
+    u.req = "ask:decksave:" + deckSeq;
+    send({t: "deck_import_live", id, list_sha256: sha, name, req: u.req});
+    render();
+  }
   // Asks the server for a block's boards once; a failure stays until Try again.
   function need(req, auto) {
     if (!req || st.frames.has(req.key)) return;
@@ -640,11 +771,13 @@ export function askFeature(ctx) {
   function blocksHTML(calls, last) {
     const bs = blockSpecs(calls);
     if (!bs.length) return "";
+    // Card names the answer's results carry (a removed card in a diff may only be named by an earlier read).
+    const names = new Map([...cardsIn(calls.map((c) => c.result))].map(([n, code]) => [code, n]));
     let h = '<div class="ab-blocks">';
     for (const b of bs) {
       need(framesNeeded(b), last && b.kind === "seq");
       if (b.kind === "bot" && ui(b.key).watch) need({key: "t:" + b.r.id + ":" + b.r.turn, record: b.r.id, turn: b.r.turn}, false);
-      h += blockHTML(b, (k) => st.frames.get(k), ui);
+      h += blockHTML(b, (k) => st.frames.get(k), ui, b.kind === "deck" ? {deck: deckUi(b.key), names} : undefined);
     }
     return h + "</div>";
   }
@@ -742,7 +875,7 @@ export function askFeature(ctx) {
           '</span><input id="akkey" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the key"></label>' +
           '<div class="ak-rowbtns"><button class="ak-btn pri" data-act="ask:keyset" data-preset="' + esc(p.id) + '">Save key</button>' +
           (p.key ? '<button class="ak-btn" data-act="ask:keydel" data-preset="' + esc(p.id) + '">Remove key</button>' : "") + "</div>";
-        if (p.keys_url) h += '<p class="ak-help">Get a key at <a href="' + esc(p.keys_url) + '" target="_blank" rel="noopener">' + esc(p.keys_url.replace(/^https?:\/\//, "")) + "</a></p>";
+        if (p.keys_url) h += '<p class="ak-help">Get a key at <a href="' + esc(p.keys_url) + '" rel="noopener noreferrer">' + esc(p.keys_url.replace(/^https?:\/\//, "")) + "</a></p>";
       }
       if (st.keyMsg) h += '<p class="ak-help ' + (st.keyMsg.err ? "bad" : "good") + '" role="status">' + esc(st.keyMsg.err || st.keyMsg.ok) + "</p>";
       h += '<div class="ak-sec">Model</div><button class="ak-field btnf" data-act="ask:model"><span>' + esc(s.model || "Pick a model") +
@@ -901,18 +1034,22 @@ export function askFeature(ctx) {
       entered = true;
     },
     entered: () => entered,
+    // One-shot prefetch on the first lobby of a connection (app.js calls this instead of enter(), whose other
+    // side effects clear requests). An already-held chat list stays as it is (never replaced under the user).
+    prefetch() { if (st.chats === null) send({t: "ask_list"}); },
     // A question from another screen (Games: "Ask about this game"): a new chat with the question in the composer,
     // for the user to edit and send (nothing is sent, so no tokens are spent until they do).
-    compose(text) {
+    compose(text, game) {
       st.fresh = true;
       st.chat = null;
       st.rows = [];
       st.view = "thread";
       st.sheet = null;
       st.edit = null;
-      st.attach = [];
+      st.attach = game ? [game] : [];
       st.draft = text;
-      requestAnimationFrame(() => { const box = document.getElementById("akin"); if (box) { box.value = text; box.focus(); } });
+      st.trailOpen.clear();
+      st.outs.clear();
     },
     // The scrolling part of the tab, the composer under it, and the sheet over it.
     panelHTML() {

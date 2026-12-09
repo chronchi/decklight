@@ -57,7 +57,7 @@ function rowHTML(opt, mock, selected, pickNo, expanded, hint) {
   // buttons are invalid and break the row); tapping one opens the rule popover.
   const [lb, effect] = splitLabel(opt.label || opt.verb, opt.effect);
   const eff = effect ? '<span class="ef">' + kwHTML(esc(effect), "span") + "</span>" : "";
-  const th = opt.card ? thumbHTML(opt.card, mock) : "";
+  const th = opt.card ? thumbHTML(opt.card, mock, "", {hold: true}) : "";
   const info = opt.card && !isHidden(opt.card) ? infoBtn(opt.index, opt.card.name) : "";
   const aria = hintAriaLabel(opt, hint);
   return '<div class="optw' + (info ? " hasinfo" : "") + '"><button class="' + cls.join(" ") + '" data-opt="' + opt.index + '"' +
@@ -194,7 +194,9 @@ function footHTML(prompt, sel, hintByIndex, extra) {
   const rest = opts.filter((o) => SECONDARY.includes(o.verb));
   const fin = opts.find((o) => o.verb === "finish");
   const cancel = opts.find((o) => o.verb === "cancel");
-  if (!rest.length && !fin && !cancel && !ex.canCancel) return "";
+  // A chain window can be passed for the rest of this turn; the board shows a chip while it is on.
+  const passTurn = prompt.kind === "chain";
+  if (!rest.length && !fin && !cancel && !ex.canCancel && !passTurn) return "";
   const obtn = (o) => {
     const hint = hb[o.index] || null;
     const aria = hintAriaLabel(o, hint);
@@ -207,6 +209,8 @@ function footHTML(prompt, sel, hintByIndex, extra) {
     h += '<button class="bigbtn" data-act="cancel" aria-label="Cancel this action"' +
       (ex.cancelDisabled ? ' disabled aria-disabled="true"' : "") + ">Cancel</button>";
   } else if (cancel) h += obtn({index: cancel.index, label: cancel.label || "Cancel", verb: "cancel"});
+  if (passTurn) h += '<button class="bigbtn passturn" data-act="passturn"' +
+    ' aria-label="Pass until the end of the turn">Pass until end of turn</button>';
   if (fin) {
     const n = opts.filter((o) => o.verb === "unselect").length;   // the env offers finish only when it is legal
     h += '<button class="bigbtn primary" data-opt="' + fin.index + '">Confirm' +

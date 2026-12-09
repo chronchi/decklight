@@ -6,8 +6,7 @@ from pathlib import Path
 from decklight.demos.dataset import sample_kind
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts"))
-from relabel_window import confidence, pick
+from scripts.train.relabel_window import confidence, pick
 
 E = {"k": 3, "kind": "window", "cands": [7, 2, 5], "played": 7,
      "scores_all": {"board@h1": [1.0, 3.0, 3.0], "done@h3": [0, 0, 1], "value@h3": [0.1, 0.9, 0.2],
@@ -38,13 +37,13 @@ def test_relabel_cli(tmp_path):
     rec = {"choices": [0] * 5, "targets": [None, None, None, 7, None], "target_sets": [None, None, None, [7], None],
            "target_conf": [None, None, None, 1.0, None], "labels": ["skip"] * 3 + ["window", "skip"], "search": [E]}
     (src / "a.jsonl").write_text(json.dumps(rec) + "\n")
-    r = subprocess.run([sys.executable, str(ROOT / "scripts/relabel_window.py"), "--src", str(tmp_path / "window/p*"),
+    r = subprocess.run([sys.executable, str(ROOT / "scripts/train/relabel_window.py"), "--src", str(tmp_path / "window/p*"),
                         "--select", "done@h3", "value@h3", "--name", "t", "--out-root", str(tmp_path)],
                        capture_output=True, text=True, check=False)
     assert r.returncode == 0, r.stderr
     out = json.loads((tmp_path / "sw-t" / "p0-a.jsonl").read_text())
     assert out["targets"][3] == 5 and out["target_sets"][3] == [5]
-    bad = subprocess.run([sys.executable, str(ROOT / "scripts/relabel_window.py"), "--src", str(tmp_path / "window/p*"),
+    bad = subprocess.run([sys.executable, str(ROOT / "scripts/train/relabel_window.py"), "--src", str(tmp_path / "window/p*"),
                           "--select", "nope@h9", "--name", "t", "--out-root", str(tmp_path)], capture_output=True, text=True, check=False)
     assert bad.returncode != 0 and "ALERT" in bad.stderr
 

@@ -26,11 +26,11 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts"))
-sys.path.insert(0, str(ROOT / "scripts" / "app"))
-from room_gate import start_server  # noqa: E402
-from web_a11y import TARGETS_JS, run_axe  # noqa: E402
-from web_screens import launch_kwargs  # noqa: E402
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT))
+from scripts.app.room_gate import start_server  # noqa: E402
+from scripts.app.web_a11y import TARGETS_JS, run_axe  # noqa: E402
+from scripts.app.web_screens import launch_kwargs  # noqa: E402
 
 PHONE = {"width": 412, "height": 915}
 

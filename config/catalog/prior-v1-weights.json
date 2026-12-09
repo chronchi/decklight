@@ -1,0 +1,21 @@
+{
+  "schema": "decklight.prior-weights/v1",
+  "half_life_days": 180,
+  "floor": 0.25,
+  "placement": {
+    "1": 1.0,
+    "2": 0.9,
+    "top4": 0.8,
+    "top8": 0.65,
+    "top16": 0.5,
+    "top32": 0.4,
+    "other": 0.3,
+    "unknown": 0.5
+  },
+  "as_of": "2026-11-08",
+  "undated_weight": 0.125,
+  "directories": {
+    "decks/pool": "2026-10-03",
+    "decks/meta-2026-11": "2026-11-10"
+  }
+}

@@ -173,11 +173,11 @@ Output a `## RESULT` block with numbered answers, each with the evidence (table 
 
 
 def run_interpretation(out: Path, meta: dict, report_md: Path, *, model: str = DEFAULT_MODEL) -> str:
-    """Write the brief and launch `scripts/delegate.sh` (background); returns the delegate tag."""
+    """Write the brief and launch `scripts/dev/delegate.sh` (background); returns the delegate tag."""
     brief = interpret_brief(out, meta, report_md)
     tag = f"diag-interpret-{out.name}"
     subprocess.run(
-        [str(ROOT / "scripts" / "delegate.sh"), str(brief), model, tag],
+        [str(ROOT / "scripts/dev/delegate.sh"), str(brief), model, tag],
         cwd=ROOT,
         check=True,
         capture_output=True,

@@ -1,6 +1,6 @@
 """Model adapters: one observation -> option probabilities, per-option features, attention and token groups.
 
-The current BCPolicy / PolicyNet(V3) is wrapped with forward hooks, exactly like `scripts/audit/opp_probe.py`'s
+The current BCPolicy / PolicyNet(V3) is wrapped with forward hooks, exactly like the internal opponent probe's
 `Tap` (no model code is changed). Architectures with no attention return `attn=None`; the attention section is then
 skipped. Other models implement `ModelAdapter.run` directly or reuse `HookedAdapter`.
 """

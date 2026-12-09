@@ -1,11 +1,11 @@
-"""Reference for rust/duel-cli: the same seeded random duels through Python's CppEnv, hashed the same way.
+"""Reference for rust/crates/duel-cli: the same seeded random duels through Python's CppEnv, hashed the same way.
 
     uv run python scripts/app/duel_hash.py --deck0 A.ydk --deck1 B.ydk --games N [--seed S] [--choice-seed C]
     uv run python scripts/app/duel_hash.py ... --compare duel-cli.jsonl   # exit 2 on any mismatch
 
 One JSON line per game (game, seed, decisions, done, winner, hash). The hash is FNV-1a 64 over each observation's
 fields in `to_dict` order (masks as uint8, ints little-endian), then the chosen index (4 LE bytes); game g uses duel
-seed S+g and a splitmix64 choice stream seeded by C^g (index = next() % num_options). See rust/duel-cli/src/main.rs.
+seed S+g and a splitmix64 choice stream seeded by C^g (index = next() % num_options). See rust/crates/duel-cli/src/main.rs.
 """
 
 from __future__ import annotations

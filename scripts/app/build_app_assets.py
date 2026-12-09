@@ -2,11 +2,11 @@
 
 The app embeds one archive per unit (each tree below, plus one for FILES) into the app library and unpacks only the
 units whose content hash changed (rust/app/src-tauri/src/lib.rs). CardScripts is shipped as one `DLSPACK1` file
-(`third_party/CardScripts.pack`) rather than ~23k files, so the first launch writes one file and the engine reads the
-few hundred scripts a duel needs from it. `assets.json` lists the units in a fixed order (`web` first, so the client
-can be served while the rest unpacks), each with its archive and content id.
-`ASSETS.txt` in every archive lists the paths the app checks after unpacking. Card images are never included
-(ADR 0010 / the plan's "Card images").
+(`third_party/CardScripts.pack`) for the engine, and as its tree too (`belief` unit): the product's belief
+reconstruction (tsoj's, inside libocgcore_rs.so) reads the `.lua` files and `lua_fixes` itself. `assets.json` lists
+the units in a fixed order (`web` first, so the client can be served while the rest unpacks), each with its archive,
+content id, startup phase (`shell`, then `library`, then `bot`) and the paths the app checks after unpacking that
+unit. Card images are never included (ADR 0010 / the plan's "Card images").
 
     uv run python scripts/app/build_app_assets.py [--out data/cache/app/apk]
 """
@@ -23,20 +23,33 @@ import tarfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+PACK_SOURCE = "config/app/pack_source.json"  # {url, manifest_sha256}; gitignored, written by the dogfood build
+PRODUCT_CKPT = "data/cache/ppoB40/best.pt"  # scripts/app/product.sh PRODUCT_CKPT; the onnx unit must be exported from it
 
 # (unit name, tree). The first unit is always the client itself: the gate serves it before the rest is ready.
 TREES = [
     ("web", "web"),
     ("babelcdb", "third_party/BabelCDB"),
     ("cardscripts", "third_party/CardScripts"),
-    ("onnx", "data/cache/onnx/y"),
+    # The belief reconstruction inside libocgcore_rs.so (mode: product) reads the card scripts as *files* and
+    # lua_fixes, unlike the engine, which reads the DLSPACK1 pack above (both come from the same tree, so a card
+    # update unpacks both; this unit is unpacked after `cardscripts`).
+    ("belief", ""),  # curated: third_party/CardScripts + third_party/tsoj-belief/lua_fixes
+    # The product's nets (scripts/app/product.sh: ppoB40 policy + value_p2 value), what server.rs Config points the bot at.
+    ("onnx", "data/cache/onnx/ppoB40"),
     ("decks-pool", ""),  # curated: manifest + starters + every deck the phone references (see curated_decks)
     ("decks-gauntlet", "decks/gauntlet"),
+    # The public deck prior the belief worlds draw the opponent's list from (never the human's list): the 500-list
+    # unit built by `decklight catalog prior` (plan §4.2/§5.1). A `/2` card pack can override it at startup.
+    ("decks-prior", "data/cache/wsp_prior/public"),
     ("primers", "data/primers/studied"),
 ]
 FILES_UNIT = "card-data"
 FILES = [
+    "LICENSE",
+    "NOTICE",
     "config/app/prebuilt_decks.txt",
+    "config/wsp/s1_lookup.json",  # the product's S1 trigger (server.rs s1_table)
     "third_party/edopro-strings.conf",
     "data/cards/emb/qwen3-0.6b-d512.npz",
     "src/decklight/web/winchance_calib.json",
@@ -49,17 +62,49 @@ FILES = [
     "config/samples/games/sample-1.match.json.gz",
     "config/samples/games/sample-2.match.json.gz",
     "config/samples/games/sample-3.match.json.gz",
+    "config/samples/games/sample-4.match.json.gz",
+    "config/samples/games/sample-5.match.json.gz",
+    "config/samples/games/sample-6.match.json.gz",
 ]
-# Checked by the app after unpacking (a missing one is a startup error, not a half-working app).
-REQUIRED = [
-    "web/index.html",
-    "third_party/BabelCDB/cards.cdb",
-    "third_party/CardScripts.pack",
-    "data/cache/onnx/y/manifest.json",
-    "data/cache/onnx/y/policy.onnx",
-    "data/cache/onnx/y/value.onnx",
-    "decks/pool",
-] + FILES
+
+# When the app unpacks a unit (rust/app/src-tauri/src/lib.rs): `shell` is the client itself (served the moment it is
+# in place), `library` everything the engine, deck catalog and lobby need before the socket opens, `bot` the product's
+# belief data and the fast opponent's prior, unpacked by the background loader after the client can connect. `onnx`
+# stays in `library` so the lobby can derive the model id before the bot is ready; only its warming is deferred.
+PHASE = {
+    "web": "shell",
+    "babelcdb": "library",
+    "cardscripts": "library",
+    "decks-pool": "library",
+    "decks-gauntlet": "library",
+    "primers": "library",
+    "onnx": "library",
+    FILES_UNIT: "library",
+    "decks-prior": "bot",
+    "belief": "bot",
+}
+
+# Checked by the app after unpacking this unit (and again when its marker says it is up to date): a missing one is a
+# startup error, not a half-working app. Each path must be inside what the unit unpacks (`remove`).
+REQUIRED = {
+    "web": [
+        "web/index.html",
+        "web/vendor/markdown-it/markdown-it.esm.min.mjs",
+    ],
+    "babelcdb": ["third_party/BabelCDB/cards.cdb"],
+    "cardscripts": ["third_party/CardScripts.pack"],
+    "belief": ["third_party/CardScripts", "third_party/tsoj-belief/lua_fixes"],
+    "onnx": [
+        "data/cache/onnx/ppoB40/manifest.json",
+        "data/cache/onnx/ppoB40/policy.onnx",
+        "data/cache/onnx/ppoB40/value.onnx",
+    ],
+    "decks-pool": ["decks/pool"],
+    "decks-gauntlet": ["decks/gauntlet"],
+    "decks-prior": ["data/cache/wsp_prior/public"],
+    "primers": ["data/primers/studied"],
+    FILES_UNIT: FILES,
+}
 SKIP_PARTS = {".git", "__pycache__", "ci", ".github"}
 
 
@@ -105,7 +150,7 @@ def build_scripts_pack(tree: str, out: Path) -> tuple[bytes, int]:
 
 
 def archive_entries(entries: list[tuple[str, bytes]]) -> tuple[bytes, int]:
-    """One deterministic .tar.gz for these (repo-relative name, bytes) pairs, plus ASSETS.txt."""
+    """One deterministic .tar.gz for these (repo-relative name, bytes) pairs."""
     buf = io.BytesIO()
     # Fixed mtime/owner and gzip mtime 0: the same inputs give the same archive and id.
     with gzip.GzipFile(fileobj=buf, mode="wb", compresslevel=6, mtime=0) as gz:
@@ -114,17 +159,30 @@ def archive_entries(entries: list[tuple[str, bytes]]) -> tuple[bytes, int]:
                 ti = tarfile.TarInfo(rel)
                 ti.size, ti.mtime, ti.mode = len(data), 0, 0o644
                 tar.addfile(ti, io.BytesIO(data))
-            need = ("\n".join(REQUIRED) + "\n").encode()
-            ti = tarfile.TarInfo("ASSETS.txt")
-            ti.size, ti.mtime, ti.mode = len(need), 0, 0o644
-            tar.addfile(ti, io.BytesIO(need))
-    return buf.getvalue(), len(entries) + 1
+    return buf.getvalue(), len(entries)
 
 
 def archive_of(paths: list[Path]) -> tuple[bytes, int]:
-    """One deterministic .tar.gz for these repo-relative files, plus ASSETS.txt. Returns (blob, entries)."""
+    """One deterministic .tar.gz for these repo-relative files. Returns (blob, entries)."""
     entries = [(p.relative_to(ROOT).as_posix(), p.read_bytes()) for p in paths]
     return archive_entries(entries)
+
+
+def check_units(units: list[tuple[str, list[Path], list[str]]]) -> None:
+    """Every unit's phase and required paths are the ones it ships: a typo must fail the build, not the phone."""
+    names = {name for name, _, _ in units}
+    if names != set(PHASE):
+        die(f"units {sorted(names)} do not match the phase table {sorted(PHASE)}")
+    if {PHASE[n] for n in names} != {"shell", "library", "bot"}:
+        die(f"the phase table must cover shell, library and bot: {PHASE}")
+    for name, _, removes in units:
+        need = REQUIRED.get(name) or die(f"unit {name} has no required paths")
+        for rel in need:
+            if not any(rel == r or rel.startswith(r + "/") for r in removes):
+                die(f"unit {name}: required {rel} is not inside what it unpacks ({removes})")
+            # The scripts pack is generated by this script, not a checkout file.
+            if rel != "third_party/CardScripts.pack" and not (ROOT / rel).exists():
+                die(f"unit {name}: required {rel} is missing")
 
 
 STARTER_DECKS = ("blue-eyes", "branded")
@@ -196,6 +254,13 @@ def main() -> None:
     a = ap.parse_args()
     out = Path(a.out)
 
+    # The shipped nets must be the product's policy (scripts/app/product.sh PRODUCT_CKPT), not a stale export.
+    onnx_dir = ROOT / dict(TREES)["onnx"]
+    inputs = json.loads((onnx_dir / "manifest.json").read_text())["inputs"]
+    if PRODUCT_CKPT not in inputs:
+        raise SystemExit(f"ALERT build_app_assets: {onnx_dir} was exported from {sorted(inputs)}, not {PRODUCT_CKPT}")
+    print(f"onnx: {onnx_dir.name} policy {PRODUCT_CKPT} sha256 {inputs[PRODUCT_CKPT][:12]}")
+
     curated, kept = curated_decks()
     why = {w: sum(1 for v in kept.values() if v == w) for w in ("manifest", "starter", "puzzle")}
     pool_n = sum(1 for p in curated if p.parent.name == "pool")
@@ -218,9 +283,13 @@ def main() -> None:
     units = []
     for name, t in TREES:
         if name == "cardscripts":
-            units.append((name, [], ["third_party/CardScripts", "third_party/CardScripts.pack"]))
+            # The pack only: the CardScripts directory is its own unit now (the belief reconstruction reads it).
+            units.append((name, [], ["third_party/CardScripts.pack"]))
         elif name == "decks-pool":
             units.append((name, [], ["decks/pool"]))
+        elif name == "belief":
+            paths: list[Path] = files_of("third_party/CardScripts") + files_of("third_party/tsoj-belief/lua_fixes")
+            units.append((name, paths, ["third_party/CardScripts", "third_party/tsoj-belief/lua_fixes"]))
         else:
             units.append((name, [t], [t]))
     files: list[Path] = []
@@ -228,22 +297,35 @@ def main() -> None:
         if not (ROOT / f).is_file():
             die(f"missing {f}")
         files.append(ROOT / f)
-    units.append((FILES_UNIT, [], FILES))
+    # The card-pack update source is local to the build (a private URL, gitignored); absent = no update button.
+    shipped = FILES + [PACK_SOURCE] if (ROOT / PACK_SOURCE).is_file() else FILES
+    if shipped is not FILES:
+        files.append(ROOT / PACK_SOURCE)
+    print(f"pack source: {'shipped' if shipped is not FILES else 'none'}")
+    units.append((FILES_UNIT, [], shipped))
+    check_units(units)
 
     manifest = []
     total_gz = 0
     for name, trees, removes in units:
         if name == "cardscripts":
             blob, entries = archive_entries([("third_party/CardScripts.pack", pack)])
-            # The unit id is the pack's own hash (the archive also holds ASSETS.txt).
+            # The unit id is the pack's own hash: re-packing identical scripts never re-unpacks it.
             sha = hashlib.sha256(pack).hexdigest()
         elif name == "decks-pool":
             blob, entries = archive_of(curated)
+            sha = hashlib.sha256(blob).hexdigest()
+        elif name == "belief":
+            # The unit carries its file list in the `trees` slot (two trees, curated above).
+            blob, entries = archive_of(trees)
             sha = hashlib.sha256(blob).hexdigest()
         else:
             paths: list[Path] = []
             for t in trees:
                 paths += files_of(t)
+            if name == "primers":
+                # The studied primers ship without their run log (design §1.1/T10): the log names the run and machine.
+                paths = [p for p in paths if p.suffix != ".log"]
             if not trees:
                 paths = list(files)
             if not paths:
@@ -257,9 +339,17 @@ def main() -> None:
         (out / f"{stem}.id").write_text(sha[:16] + "\n")
         total_gz += len(blob)
         manifest.append(
-            {"name": name, "archive": f"{stem}.tar.gz", "id": sha[:16], "entries": entries, "remove": removes}
+            {
+                "name": name,
+                "archive": f"{stem}.tar.gz",
+                "id": sha[:16],
+                "entries": entries,
+                "phase": PHASE[name],
+                "remove": removes,
+                "required": REQUIRED[name],
+            }
         )
-        print(f"{name}: {entries} entries, {len(blob) / 1e6:.1f} MB gz, id {sha[:16]}")
+        print(f"{name}: {entries} entries, {len(blob) / 1e6:.1f} MB gz, {PHASE[name]}, id {sha[:16]}")
 
     # The global id stays for the server's art-sync token (.assets_id, read by decklight-server); the app's own
     # staleness decisions use the per-unit ids above.

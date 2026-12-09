@@ -1,0 +1,12 @@
+{
+ "consumer": "engine.messages.parse_one(ANNOUNCE_CARD)",
+ "fields": {
+  "opcodes": [
+   89631139
+  ],
+  "player": 0,
+  "type": 142
+ },
+ "negative_control": "changing the canonical count to 2 without a second opcode must raise in the consumer",
+ "type": "ANNOUNCE_CARD"
+}

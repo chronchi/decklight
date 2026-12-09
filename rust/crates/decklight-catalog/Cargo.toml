@@ -1,0 +1,31 @@
+[package]
+name = "decklight-catalog"
+description = "Tournament deck catalog: deterministic offline search/read/export plus the shared bounded live YGOPRODeck provider (no engine)"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[lib]
+name = "decklight_catalog"
+path = "src/lib.rs"
+
+[[bin]]
+name = "decklight"
+path = "src/main.rs"
+
+[dependencies]
+decklight-deck = { path = "../decklight-deck" }
+decklight-analysis = { path = "../decklight-analysis" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+flate2 = "1.1"
+# The live module is the only network code; the same cached rustls agent the server already uses.
+ureq = { version = "2.12", default-features = false, features = ["tls"] }
+# The prior build reads the loader's own card table (cards.cdb + release-*/prerelease-*).
+rusqlite = { version = "0.42", features = ["bundled"] }
+
+[dev-dependencies]
+# Force the app's feature graph into the tests: `preserve_order` is what broke record_sha256 on
+# Android, so every test build must run the explicit canonical sort.
+serde_json = { version = "1", features = ["preserve_order"] }

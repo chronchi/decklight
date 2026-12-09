@@ -1,6 +1,6 @@
 [project]
 name = "decklight"
-version = "0.2.2"
+version = "0.4.0"
 description = "Learn to pilot any Yu-Gi-Oh! deck (edo9300 ocgcore)"
 requires-python = ">=3.12"
 dependencies = [
@@ -58,13 +58,16 @@ packages = ["src/decklight"]
 line-length = 110
 
 [tool.pytest.ini_options]
+pythonpath = ["."]
 testpaths = ["tests"]
 # 4 workers = the laptop's 4 cores (tests/conftest.py gives each one torch thread); the unit suite takes ~9 min.
 # A hung test fails after 5 min instead of blocking the run. `-n 0` runs one test in-process.
-addopts = "-n 4 --timeout 300"
+addopts = "-n 4 --timeout 300 -m 'not artifact and not slow'"
 markers = [
     "unit: fast, no built artifacts",
     "engine: needs build/core/libocgcore.so",
     "gpu: vast only",
-    "slow: longer than 60 s even on a fast laptop (e.g. full-duel loopback)",
+    "slow: longer than 60 s even on a fast laptop (e.g. full-duel loopback); deselected by default (suite budget 10 min), run with -m slow",
+    "artifact: checks a runs/ or data/ artifact that is not in git (deselected by default; the failure message names the restore or build command). Run it with -m artifact",
+    "lab: the private suite (not in the public export); run it from its own directory",
 ]

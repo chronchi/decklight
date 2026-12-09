@@ -124,6 +124,38 @@ def parse_location(buf: bytes, controller: int, location: int) -> list[CardState
     return out
 
 
+def record_has_owner(buf: bytes, pos: int) -> bool:
+    """Whether the one get_infos record starting at `pos` carries QUERY_OWNER (MSG_UPDATE_CARD)."""
+    while pos + 6 <= len(buf):
+        size, flag = struct.unpack_from("<HI", buf, pos)
+        pos += 2 + size
+        if flag == C.QUERY_OWNER:
+            return True
+        if flag == C.QUERY_END or size == 0:
+            return False
+    return False
+
+
+def location_has_owner(buf: bytes) -> bool:
+    """Whether a QueryLocation buffer's records carry QUERY_OWNER (our hosts send it; Project Ignis rooms do not)."""
+    pos = 4
+    while pos + 2 <= len(buf):
+        (size,) = struct.unpack_from("<H", buf, pos)
+        if size == 0:
+            pos += 2
+            continue
+        while pos + 6 <= len(buf):
+            size, flag = struct.unpack_from("<HI", buf, pos)
+            pos += 2 + size
+            if flag == C.QUERY_OWNER:
+                return True
+            if flag == C.QUERY_END or size == 0:
+                break
+        else:
+            return False
+    return False
+
+
 @dataclass(slots=True)
 class ChainLink:
     code: int

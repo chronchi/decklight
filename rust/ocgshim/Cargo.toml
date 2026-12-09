@@ -9,10 +9,38 @@ edition = "2024"
 name = "ocgcore_rs"
 crate-type = ["cdylib"]
 
+# The default build is the engine shim alone (the phone app's core and every normal desktop build):
+# engine speed and build time must not depend on anything below. `belief` adds tsoj's belief
+# reconstruction (third_party/tsoj-belief) for the honest search's adopted worlds, built with the
+# `release-belief` profile (scripts/dev/build_rust_core.sh).
+[features]
+default = []
+belief = ["dep:bot"]
+
 [profile.release]
 debug = 1
 panic = "unwind"
 
+# Only `--features belief` builds use this: the card table is one huge constant module, so building
+# it at opt-level 0 keeps the 6 GB / low-core build in reach without touching any default build.
+[profile.release-belief]
+inherits = "release"
+
+[profile.release-belief.package.ygo-cards]
+opt-level = 0
+codegen-units = 16
+
+[profile.release-belief.package.bot]
+codegen-units = 16
+
 [dependencies]
 ygo-core = { path = "../../third_party/ygopro-core-rust/ygo-core" }
 ygo-cards = { path = "../../third_party/ygopro-core-rust/ygo-cards" }
+ygo-arbiter = { path = "../../third_party/ygopro-core-rust/ygo-arbiter" }
+# tsoj's belief replay (trimmed crate, AGPL-3.0-or-later, used with permission; see
+# third_party/tsoj-belief/README.md). The reconstruction runs in this library so the duel it builds
+# is driven by the SAME ygo-core copy (a sibling cdylib aborts: its script functions unwind into
+# this copy's catch_unwind as foreign exceptions).
+bot = { path = "../../third_party/tsoj-belief/bot", optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

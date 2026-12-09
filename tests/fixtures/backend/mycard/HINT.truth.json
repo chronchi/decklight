@@ -1,0 +1,11 @@
+{
+ "consumer": "engine.messages.parse_one(HINT)",
+ "direct_query": "capture.json HINT checkpoint: the scripted spell in 0:8 SZONE; the hint's desc is the script's 1002",
+ "negative_control": "changing the canonical description byte 3 from 0xea to 0xeb must stop parse_one matching this truth",
+ "parse": {
+  "data": 1002,
+  "hint_type": 3,
+  "player": 0
+ },
+ "type": 2
+}

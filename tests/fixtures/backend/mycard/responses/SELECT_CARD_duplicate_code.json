@@ -1,0 +1,41 @@
+{
+ "canonical": {
+  "args": [
+   [
+    1
+   ]
+  ],
+  "fn": "cards"
+ },
+ "canonical_hex": "020000000100000001",
+ "form": "card_list",
+ "message": {
+  "cancelable": false,
+  "cards": [
+   [
+    555,
+    0,
+    2,
+    3
+   ],
+   [
+    555,
+    0,
+    2,
+    7
+   ]
+  ],
+  "class": "SelectCard",
+  "max": 1,
+  "min": 1,
+  "player": 0
+ },
+ "name": "SELECT_CARD_duplicate_code",
+ "native_hex": "0101",
+ "native_len": 2,
+ "sources": [
+  "data/cache/mycard/src/core/playerop.cpp:17-30,237-282",
+  "data/cache/mycard/src/ygopro/gframe/duelclient.cpp:1650"
+ ],
+ "why": "Two rows share a code; the response is the message index 1, not a code lookup."
+}

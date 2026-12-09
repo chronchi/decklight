@@ -57,7 +57,7 @@
    "decks/forge/f0/train/elfnote/elfnote-f61.ydk",
    "decks/forge/f0/train/elfnote/elfnote-v1.ydk"
   ],
-  "source": "runs/forge-f0-20261029-1408"
+  "source": "archive:forge-f0-20261029-1408"
  },
  {
   "name": "fiendsmith-yummy",
@@ -67,7 +67,7 @@
    "decks/forge/f0/train/fiendsmith-yummy/fiendsmith-yummy-f4.ydk",
    "decks/forge/f0/train/fiendsmith-yummy/fiendsmith-yummy-f5.ydk"
   ],
-  "source": "runs/forge-f0-20261029-1408"
+  "source": "archive:forge-f0-20261029-1408"
  },
  {
   "name": "mitsurugi",
@@ -77,7 +77,7 @@
    "decks/forge/f0/train/mitsurugi/mitsurugi-meta1.ydk",
    "decks/forge/f0/train/mitsurugi/mitsurugi-meta2.ydk"
   ],
-  "source": "runs/forge-f0-20261029-1408"
+  "source": "archive:forge-f0-20261029-1408"
  },
  {
   "name": "sky-striker",
@@ -87,7 +87,7 @@
    "decks/forge/f0/train/sky-striker/sky-striker-f28.ydk",
    "decks/forge/f0/train/sky-striker/sky-striker-meta1.ydk"
   ],
-  "source": "runs/forge-f0-20261029-1408"
+  "source": "archive:forge-f0-20261029-1408"
  },
  {
   "name": "blitzclique",
@@ -97,7 +97,7 @@
    "decks/forge/f2/train/blitzclique/blitzclique-meta1.ydk",
    "decks/forge/f2/train/blitzclique/blitzclique-meta2.ydk"
   ],
-  "source": "runs/forge-round-20261029-2133"
+  "source": "archive:forge-round-20261029-2133"
  },
  {
   "name": "ignister-maliss",
@@ -107,7 +107,7 @@
    "decks/forge/f2/train/ignister-maliss/ignister-maliss-f6.ydk",
    "decks/forge/f2/train/ignister-maliss/ignister-maliss-f8.ydk"
   ],
-  "source": "runs/forge-round-20261029-2133"
+  "source": "archive:forge-round-20261029-2133"
  },
  {
   "name": "kewl-tune",
@@ -117,7 +117,7 @@
    "decks/forge/f2/train/kewl-tune/kewl-tune-f44.ydk",
    "decks/forge/f2/train/kewl-tune/kewl-tune-f45.ydk"
   ],
-  "source": "runs/forge-round-20261029-2133"
+  "source": "archive:forge-round-20261029-2133"
  },
  {
   "name": "lunalight",
@@ -127,7 +127,7 @@
    "decks/forge/f2/train/lunalight/lunalight-meta1.ydk",
    "decks/forge/f2/train/lunalight/lunalight-meta2.ydk"
   ],
-  "source": "runs/forge-round-20261029-2133"
+  "source": "archive:forge-round-20261029-2133"
  },
  {
   "name": "magistus-invoked-fairy-tail",
@@ -137,7 +137,7 @@
    "decks/forge/f2/train/magistus-invoked-fairy-tail/magistus-invoked-fairy-tail-f7.ydk",
    "decks/forge/f2/train/magistus-invoked-fairy-tail/magistus-invoked-fairy-tail-f9.ydk"
   ],
-  "source": "runs/forge-round-20261029-2133"
+  "source": "archive:forge-round-20261029-2133"
  },
  {
   "name": "power-patron-artmage",
@@ -147,7 +147,7 @@
    "decks/forge/f2/train/power-patron-artmage/power-patron-artmage-f19.ydk",
    "decks/forge/f2/train/power-patron-artmage/power-patron-artmage-f20.ydk"
   ],
-  "source": "runs/forge-round-20261029-2133"
+  "source": "archive:forge-round-20261029-2133"
  },
  {
   "name": "trains",
@@ -157,6 +157,6 @@
    "decks/forge/f2/train/trains/trains-f3.ydk",
    "decks/forge/f2/train/trains/trains-f4.ydk"
   ],
-  "source": "runs/forge-round-20261029-2133"
+  "source": "archive:forge-round-20261029-2133"
  }
 ]

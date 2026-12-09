@@ -3,9 +3,10 @@ Run from ygo-zero/: uv run --no-project --with playwright==1.57.0 python -u scri
 import subprocess, sys, time, shutil
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-sys.path.insert(0, str(Path(__file__).parent)); from pal import P
-from shots import css, INJ
+sys.path.insert(0, str(Path(__file__).resolve().parents[3])); from scripts.app.light_mocks.pal import P
+from scripts.app.light_mocks.shots import css, INJ
 ROOT = Path.cwd(); out = Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)
+sys.path.insert(0, str(ROOT))
 base = css(P["C-washi"]).replace(".handcount i, .card.back, .thumb.back, .cue-card.back{--indigo-1:#22304a;--indigo-2:#161e2e}", "")
 BACK = ".handcount i, .card.back, .thumb.back, .cue-card.back"
 def wave(c):

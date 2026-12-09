@@ -1,0 +1,53 @@
+{
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "edopro_fields": {
+  "count": 2,
+  "location": 8,
+  "old": [
+   {
+    "controller": 0,
+    "location": 8,
+    "position": 10,
+    "sequence": 1
+   },
+   {
+    "controller": 0,
+    "location": 8,
+    "position": 10,
+    "sequence": 2
+   }
+  ],
+  "overlay_hosts": [
+   null,
+   null
+  ]
+ },
+ "expected_hex": "2408020008010000000a0000000008020000000a0000000000000000000000000000000000000000000000",
+ "mycard_fields": {
+  "count": 2,
+  "location": 8,
+  "old": [
+   {
+    "controller": 0,
+    "location": 8,
+    "position": 10,
+    "sequence": 1
+   },
+   {
+    "controller": 0,
+    "location": 8,
+    "position": 10,
+    "sequence": 2
+   }
+  ],
+  "overlay_hosts": [
+   null,
+   null
+  ]
+ },
+ "mycard_length": 19,
+ "name": "SHUFFLE_SET_CARD",
+ "type": 36,
+ "writer": "operations.cpp:2649-2674 (Duel.SSet, all-zero overlay sentinels); libduel.cpp:1612-1633 (overlay host)",
+ "writer_note": "Duel.SSet of two hand traps: both second-list entries are the all-zero sentinel (operations.cpp sset_g), location SZONE."
+}

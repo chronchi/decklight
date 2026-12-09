@@ -57,7 +57,7 @@ The search bar has a small mode menu next to it:
 
 Filter chips (type, attribute, level…) narrow both modes.
 
-**Measured 2026-11-12** (NOTEBOOK; `scripts/search/semantic_eval.py`, `rust/spikes/embed-bench`). The test set is 60
+**Measured 2026-11-12** (NOTEBOOK; `scripts/eval/search/semantic_eval.py`, and an internal embedding-benchmark spike). The test set is 60
 cards common in decks/pool, with 2 LLM-written player queries each (one property, two properties). The metric is
 exact-card recall@10 over 14 606 card names.
 

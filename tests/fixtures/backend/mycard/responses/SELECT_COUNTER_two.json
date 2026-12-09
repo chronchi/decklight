@@ -1,0 +1,47 @@
+{
+ "canonical": {
+  "args": [
+   [
+    1,
+    2
+   ]
+  ],
+  "fn": "counters"
+ },
+ "canonical_hex": "01000200",
+ "form": "counter",
+ "message": {
+  "cards": [
+   [
+    [
+     61,
+     0,
+     4,
+     0
+    ],
+    3
+   ],
+   [
+    [
+     62,
+     0,
+     4,
+     1
+    ],
+    2
+   ]
+  ],
+  "class": "SelectCounter",
+  "count": 3,
+  "counter_type": 1,
+  "player": 0
+ },
+ "name": "SELECT_COUNTER_two",
+ "native_hex": "01000200",
+ "native_len": 4,
+ "sources": [
+  "data/cache/mycard/src/core/playerop.cpp:580-638",
+  "data/cache/mycard/src/ygopro/gframe/event_handler.cpp:1372-1387"
+ ],
+ "why": "COUNTER is one LE int16 per listed card, no count prefix; total equals count."
+}

@@ -1,0 +1,31 @@
+{
+ "canonical": {
+  "args": [
+   [
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  ],
+  "fn": "place"
+ },
+ "canonical_hex": "000000",
+ "form": "place",
+ "message": {
+  "class": "SelectPlace",
+  "count": 1,
+  "flag": 0,
+  "player": 0,
+  "raw_count": 0
+ },
+ "name": "SELECT_PLACE_cancel_count0",
+ "native_hex": "000000",
+ "native_len": 3,
+ "sources": [
+  "data/cache/mycard/src/core/playerop.cpp:443-476",
+  "data/cache/mycard/src/ygopro/gframe/event_handler.cpp:2602-2611"
+ ],
+ "why": "Raw count 0 is the cancel triple [p, 0, 0]; parse_select hides count 0 as 1."
+}

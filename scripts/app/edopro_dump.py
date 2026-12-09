@@ -4,7 +4,7 @@
         --choice-seed 13 --out data/cache/app/edopro-py.jsonl.gz
 
 Gzip-streamed JSON lines (one per trace message, decision and game), matching
-`rust/decklight-edopro/src/bin/edopro_dump.rs` line for line. `scripts/app/edopro_compare.py A B`
+`rust/crates/decklight-edopro/src/bin/edopro_dump.rs` line for line. `scripts/app/edopro_compare.py A B`
 compares them (exit 2 + ALERT on any difference). The choice stream is the splitmix64 of
 `scripts/app/play_dump.py` (seeded by C^g, index = next() % num_options, one pick at a time).
 

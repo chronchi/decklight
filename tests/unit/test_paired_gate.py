@@ -4,7 +4,7 @@ import importlib.util
 import math
 from pathlib import Path
 
-GATE = Path(__file__).resolve().parents[2] / "scripts" / "audit" / "paired_gate.py"
+GATE = Path(__file__).resolve().parents[2] / "scripts/eval/audit/paired_gate.py"
 
 
 def _gate():

@@ -15,6 +15,13 @@ import numpy as np
 import torch
 from torch import nn
 
+from decklight.engine.obs_semantics import (
+    OBS_VERSION_V2,
+    PLAYER_VIEW_V2,
+    V1,
+    canonical,
+)
+
 N_KINDS = 32
 TRIM_TO = 8  # trimmed lengths round up to a multiple of this (fewer distinct shapes for kernels / compile)
 
@@ -135,6 +142,7 @@ class PolicyNet(nn.Module):
         value: bool = False,
         q: bool = False,
         observable: bool = False,
+        obs_semantics: str = V1,
     ):
         """`hist`: long-memory window (obs v2, ADR 0005). 0 = v1 exactly (same parameters, old state dicts
         load with strict=True); > 0 adds a learned recency-position embedding and widens the turns-ago
@@ -146,8 +154,16 @@ class PolicyNet(nn.Module):
         leaves parameters, state dict and outputs bit-identical. With `value=True, q=True`,
         `forward_q` returns Q(s,a) = V(s) + residual(s,a) with a zero-initialized residual, so
         Q(s,.) == V(s) exactly at init; with `value=False, q=True` it returns the residual alone
-        (zeros at init). Illegal options are finite (never NaN); callers mask them via the logits."""
+        (zeros at init). Illegal options are finite (never NaN); callers mask them via the logits.
+
+        `obs_semantics` (ADR 0013 §4.3.1) names what the input arrays mean: `v1` (default, no new state)
+        or `player_view.v2`. A v2 net carries a `player_view` state-dict marker with the numeric
+        `global[23]` version, so a v1/v2 mix fails a strict load in either direction; the marker is not a
+        feature and does not change any output."""
         super().__init__()
+        self.obs_semantics = canonical(obs_semantics, "PolicyNet obs_semantics")
+        if self.obs_semantics == PLAYER_VIEW_V2:
+            self.register_buffer("player_view", torch.tensor([OBS_VERSION_V2], dtype=torch.uint8))
         self.hist = hist
         # Observable history (train = deploy, NOTEBOOK 2026-11-10 12:45): the opponent's hidden decisions are dropped
         # from the history windows before the encoder. The buffer marks the weights: loading them into a net built

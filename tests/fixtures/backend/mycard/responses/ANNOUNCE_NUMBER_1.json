@@ -1,0 +1,26 @@
+{
+ "canonical": {
+  "args": [
+   1
+  ],
+  "fn": "int32"
+ },
+ "canonical_hex": "01000000",
+ "form": "int32",
+ "message": {
+  "class": "AnnounceNumber",
+  "options": [
+   1,
+   2,
+   3
+  ],
+  "player": 0
+ },
+ "name": "ANNOUNCE_NUMBER_1",
+ "native_hex": "01000000",
+ "native_len": 4,
+ "sources": [
+  "data/cache/mycard/src/core/playerop.cpp:1050-1060"
+ ],
+ "why": "ANNOUNCE_NUMBER reads ivalue[0] as an index into the option list."
+}

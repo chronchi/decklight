@@ -1,0 +1,23 @@
+{
+ "consumer": "engine.events.public_events (ACTIVATE)",
+ "direct_query": "capture.json CHAINING checkpoint: 0:8 SZONE seq 0 face-up (the activating spell); the chain itself is open",
+ "events": [
+  [
+   6,
+   -1,
+   59080,
+   0,
+   0,
+   0,
+   70,
+   4,
+   0,
+   0
+  ]
+ ],
+ "negative_control": "changing the canonical triggering-location byte from SZONE to MZONE must stop the ACTIVATE row matching",
+ "public": [
+  true
+ ],
+ "type": 70
+}

@@ -1,0 +1,21 @@
+{
+ "source": "docs/design/obs_spec.md, engine/obs.py:13-20 (OBS_VERSION 1)",
+ "obs_version": 1,
+ "keys": [
+  {"key": "cards", "shape": [160, 21], "dtype": "int32"},
+  {"key": "card_mask", "shape": [160], "dtype": "bool"},
+  {"key": "card_known", "shape": [160], "dtype": "uint8"},
+  {"key": "known_code", "shape": [160], "dtype": "int32"},
+  {"key": "global", "shape": [24], "dtype": "int32"},
+  {"key": "chain", "shape": [16, 5], "dtype": "int32"},
+  {"key": "chain_mask", "shape": [16], "dtype": "bool"},
+  {"key": "actions", "shape": [64, 10], "dtype": "int32"},
+  {"key": "action_mask", "shape": [64], "dtype": "bool"},
+  {"key": "history", "shape": [32, 13], "dtype": "int32"},
+  {"key": "history_mask", "shape": [32], "dtype": "bool"},
+  {"key": "hist_long", "shape": [512, 13], "dtype": "int32"},
+  {"key": "hist_long_mask", "shape": [512], "dtype": "bool"},
+  {"key": "obs_history", "shape": [32, 13], "dtype": "int32"},
+  {"key": "obs_history_mask", "shape": [32], "dtype": "bool"}
+ ]
+}

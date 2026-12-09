@@ -1,0 +1,27 @@
+{
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "edopro_fields": {
+  "code": 423706,
+  "loc": {
+   "controller": 0,
+   "location": 4,
+   "position": 1,
+   "sequence": 0
+  }
+ },
+ "expected_hex": "3c1a77060000040000000001000000",
+ "mycard_fields": {
+  "code": 423706,
+  "loc": {
+   "controller": 0,
+   "location": 4,
+   "position": 1,
+   "sequence": 0
+  }
+ },
+ "mycard_length": 9,
+ "name": "SUMMONING",
+ "type": 60,
+ "writer": "operations.cpp:1874-1876",
+ "writer_note": "Normal summon from hand: code u32 + old packed location; canonical is code u32 + 10-byte loc_info (operations.cpp:1874-1876). EDOPro writes the same bytes at the same decision."
+}

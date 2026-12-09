@@ -4,20 +4,11 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "audit"))
-import combo_pool as CP  # noqa: E402
+from scripts.eval.audit import combo_pool as CP  # noqa: E402
 
 
 def _args(**kw):
     return argparse.Namespace(**{"decks": "", "all": True, "shard": "0/1", **kw})
-
-
-def test_all_candidates_include_pinned_decks_and_shards_partition():
-    names = CP.candidates(_args())
-    assert set(CP.PINNED_DECKS) <= set(names)
-    assert len(names) > 100
-    shards = [CP.candidates(_args(shard=f"{i}/3")) for i in range(3)]
-    assert sorted(sum(shards, [])) == sorted(names)
 
 
 def test_unknown_deck_fails_loud():

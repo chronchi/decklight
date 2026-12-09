@@ -1,0 +1,3618 @@
+{
+ "summary": {
+  "record": "sample-1",
+  "seat": 0,
+  "metrics": {
+   "termination": {
+    "end": {
+     "kind": "lp0",
+     "winner": 1,
+     "lp": [
+      -2800,
+      8000
+     ],
+     "turn": 4,
+     "reason": null
+    },
+    "quit": false,
+    "quitter": null
+   },
+   "t1_length": {
+    "turn_player": 0,
+    "decisions": {
+     "count": 31,
+     "steps": [
+      {
+       "turn": 1,
+       "seat": 0,
+       "k": 0
+      },
+      {
+       "turn": 1,
+       "seat": 0,
+       "k": 1
+      },
+      {
+       "turn": 1,
+       "seat": 0,
+       "k": 4
+      },
+      {
+       "turn": 1,
+       "seat": 0,
+       "k": 7
+      },
+      {
+       "turn": 1,
+       "seat": 0,
+       "k": 10
+      },
+      {
+       "turn": 1,
+       "seat": 0,
+       "k": 13
+      },
+      {
+       "turn": 1,
+       "seat": 0,
+       "k": 14
+      },
+      {
+       "turn": 1,
+       "seat": 0,
+       "k": 15
+      },
+      {
+       "turn": 1,
+       "seat": 0,
+       "k": 18
+      },
+      {
+       "turn": 1,
+       "seat": 0,
+       "k": 19
+      },
+      {
+       "turn": 1,
+       "seat": 0,
+       "k": 22
+      },
+      {
+       "turn": 1,
+       "seat": 0,
+       "k": 28
+      },
+      {
+       "turn": 1,
+       "seat": 0,
+       "k": 29
+      },
+      {
+       "turn": 1,
+       "seat": 0,
+       "k": 30
+      },
+      {
+       "turn": 1,
+       "seat": 0,
+       "k": 33
+      },
+      {
+       "turn": 1,
+       "seat": 0,
+       "k": 37
+      },
+      {
+       "turn": 1,
+       "seat": 0,
+       "k": 40
+      },
+      {
+       "turn": 1,
+       "seat": 0,
+       "k": 45
+      },
+      {
+       "turn": 1,
+       "seat": 0,
+       "k": 49
+      },
+      {
+       "turn": 1,
+       "seat": 0,
+       "k": 52
+      },
+      "... 11 more"
+     ]
+    },
+    "by_seat": [
+     {
+      "count": 31,
+      "steps": [
+       {
+        "turn": 1,
+        "seat": 0,
+        "k": 0
+       },
+       {
+        "turn": 1,
+        "seat": 0,
+        "k": 1
+       },
+       {
+        "turn": 1,
+        "seat": 0,
+        "k": 4
+       },
+       {
+        "turn": 1,
+        "seat": 0,
+        "k": 7
+       },
+       {
+        "turn": 1,
+        "seat": 0,
+        "k": 10
+       },
+       {
+        "turn": 1,
+        "seat": 0,
+        "k": 13
+       },
+       {
+        "turn": 1,
+        "seat": 0,
+        "k": 14
+       },
+       {
+        "turn": 1,
+        "seat": 0,
+        "k": 15
+       },
+       {
+        "turn": 1,
+        "seat": 0,
+        "k": 18
+       },
+       {
+        "turn": 1,
+        "seat": 0,
+        "k": 19
+       },
+       {
+        "turn": 1,
+        "seat": 0,
+        "k": 22
+       },
+       {
+        "turn": 1,
+        "seat": 0,
+        "k": 28
+       },
+       {
+        "turn": 1,
+        "seat": 0,
+        "k": 29
+       },
+       {
+        "turn": 1,
+        "seat": 0,
+        "k": 30
+       },
+       {
+        "turn": 1,
+        "seat": 0,
+        "k": 33
+       },
+       {
+        "turn": 1,
+        "seat": 0,
+        "k": 37
+       },
+       {
+        "turn": 1,
+        "seat": 0,
+        "k": 40
+       },
+       {
+        "turn": 1,
+        "seat": 0,
+        "k": 45
+       },
+       {
+        "turn": 1,
+        "seat": 0,
+        "k": 49
+       },
+       {
+        "turn": 1,
+        "seat": 0,
+        "k": 52
+       },
+       "... 11 more"
+      ]
+     },
+     {
+      "count": 1,
+      "steps": [
+       {
+        "turn": 1,
+        "seat": 1,
+        "k": 23
+       }
+      ]
+     }
+    ]
+   },
+   "t1_plays": {
+    "turn_player": 0,
+    "plays": {
+     "plays": 9,
+     "bricked": false,
+     "picks": [
+      {
+       "step": {
+        "turn": 1,
+        "seat": 0,
+        "k": 0
+       },
+       "kind": "summon",
+       "code": 8240199
+      },
+      {
+       "step": {
+        "turn": 1,
+        "seat": 0,
+        "k": 10
+       },
+       "kind": "activate",
+       "code": 17947697
+      },
+      {
+       "step": {
+        "turn": 1,
+        "seat": 0,
+        "k": 15
+       },
+       "kind": "activate",
+       "code": 62089826
+      },
+      {
+       "step": {
+        "turn": 1,
+        "seat": 0,
+        "k": 22
+       },
+       "kind": "activate",
+       "code": 17725109
+      },
+      {
+       "step": {
+        "turn": 1,
+        "seat": 0,
+        "k": 28
+       },
+       "kind": "spsummon",
+       "code": 42097666
+      },
+      {
+       "step": {
+        "turn": 1,
+        "seat": 0,
+        "k": 40
+       },
+       "kind": "activate",
+       "code": 24382602
+      },
+      {
+       "step": {
+        "turn": 1,
+        "seat": 0,
+        "k": 45
+       },
+       "kind": "activate",
+       "code": 24382602
+      },
+      {
+       "step": {
+        "turn": 1,
+        "seat": 0,
+        "k": 52
+       },
+       "kind": "activate",
+       "code": 42097666
+      },
+      {
+       "step": {
+        "turn": 1,
+        "seat": 0,
+        "k": 65
+       },
+       "kind": "spsummon",
+       "code": 42097666
+      }
+     ]
+    }
+   },
+   "t2_interaction": {
+    "turn_player": 0,
+    "t2": {
+     "windows": 4,
+     "used": 3,
+     "t2_interruptions": [
+      [
+       10045474,
+       8
+      ],
+      [
+       62089826,
+       8
+      ]
+     ],
+     "t2_handtraps": [
+      [
+       97268402,
+       2
+      ]
+     ],
+     "first_window_interruptions": 1,
+     "steps": [
+      {
+       "turn": 2,
+       "seat": 0,
+       "k": 79
+      },
+      {
+       "turn": 2,
+       "seat": 0,
+       "k": 94
+      },
+      {
+       "turn": 2,
+       "seat": 0,
+       "k": 97
+      },
+      {
+       "turn": 2,
+       "seat": 0,
+       "k": 114
+      }
+     ],
+     "used_steps": [
+      {
+       "turn": 2,
+       "seat": 0,
+       "k": 79
+      },
+      {
+       "turn": 2,
+       "seat": 0,
+       "k": 94
+      },
+      {
+       "turn": 2,
+       "seat": 0,
+       "k": 114
+      }
+     ]
+    }
+   },
+   "interaction": {
+    "by_seat": [
+     [
+      {
+       "turn": 1,
+       "windows": [
+        {
+         "window": "own_main",
+         "offered": 6,
+         "used": 5,
+         "steps": [
+          {
+           "turn": 1,
+           "seat": 0,
+           "k": 0
+          },
+          {
+           "turn": 1,
+           "seat": 0,
+           "k": 10
+          },
+          {
+           "turn": 1,
+           "seat": 0,
+           "k": 22
+          },
+          {
+           "turn": 1,
+           "seat": 0,
+           "k": 40
+          },
+          {
+           "turn": 1,
+           "seat": 0,
+           "k": 45
+          },
+          {
+           "turn": 1,
+           "seat": 0,
+           "k": 52
+          }
+         ],
+         "used_steps": [
+          {
+           "turn": 1,
+           "seat": 0,
+           "k": 10
+          },
+          {
+           "turn": 1,
+           "seat": 0,
+           "k": 22
+          },
+          {
+           "turn": 1,
+           "seat": 0,
+           "k": 40
+          },
+          {
+           "turn": 1,
+           "seat": 0,
+           "k": 45
+          },
+          {
+           "turn": 1,
+           "seat": 0,
+           "k": 52
+          }
+         ]
+        },
+        {
+         "window": "own_chain",
+         "offered": 1,
+         "used": 1,
+         "steps": [
+          {
+           "turn": 1,
+           "seat": 0,
+           "k": 15
+          }
+         ],
+         "used_steps": [
+          {
+           "turn": 1,
+           "seat": 0,
+           "k": 15
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "turn": 2,
+       "windows": [
+        {
+         "window": "opp_chain",
+         "offered": 1,
+         "used": 1,
+         "steps": [
+          {
+           "turn": 2,
+           "seat": 0,
+           "k": 79
+          }
+         ],
+         "used_steps": [
+          {
+           "turn": 2,
+           "seat": 0,
+           "k": 79
+          }
+         ]
+        },
+        {
+         "window": "handtrap",
+         "offered": 3,
+         "used": 2,
+         "steps": [
+          {
+           "turn": 2,
+           "seat": 0,
+           "k": 94
+          },
+          {
+           "turn": 2,
+           "seat": 0,
+           "k": 97
+          },
+          {
+           "turn": 2,
+           "seat": 0,
+           "k": 114
+          }
+         ],
+         "used_steps": [
+          {
+           "turn": 2,
+           "seat": 0,
+           "k": 94
+          },
+          {
+           "turn": 2,
+           "seat": 0,
+           "k": 114
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "turn": 3,
+       "windows": [
+        {
+         "window": "own_main",
+         "offered": 9,
+         "used": 6,
+         "steps": [
+          {
+           "turn": 3,
+           "seat": 0,
+           "k": 186
+          },
+          {
+           "turn": 3,
+           "seat": 0,
+           "k": 198
+          },
+          {
+           "turn": 3,
+           "seat": 0,
+           "k": 209
+          },
+          {
+           "turn": 3,
+           "seat": 0,
+           "k": 222
+          },
+          {
+           "turn": 3,
+           "seat": 0,
+           "k": 230
+          },
+          {
+           "turn": 3,
+           "seat": 0,
+           "k": 240
+          },
+          {
+           "turn": 3,
+           "seat": 0,
+           "k": 247
+          },
+          {
+           "turn": 3,
+           "seat": 0,
+           "k": 255
+          },
+          {
+           "turn": 3,
+           "seat": 0,
+           "k": 271
+          }
+         ],
+         "used_steps": [
+          {
+           "turn": 3,
+           "seat": 0,
+           "k": 186
+          },
+          {
+           "turn": 3,
+           "seat": 0,
+           "k": 198
+          },
+          {
+           "turn": 3,
+           "seat": 0,
+           "k": 209
+          },
+          {
+           "turn": 3,
+           "seat": 0,
+           "k": 222
+          },
+          {
+           "turn": 3,
+           "seat": 0,
+           "k": 247
+          },
+          {
+           "turn": 3,
+           "seat": 0,
+           "k": 271
+          }
+         ]
+        },
+        {
+         "window": "own_chain",
+         "offered": 2,
+         "used": 2,
+         "steps": [
+          {
+           "turn": 3,
+           "seat": 0,
+           "k": 203
+          },
+          {
+           "turn": 3,
+           "seat": 0,
+           "k": 215
+          }
+         ],
+         "used_steps": [
+          {
+           "turn": 3,
+           "seat": 0,
+           "k": 203
+          },
+          {
+           "turn": 3,
+           "seat": 0,
+           "k": 215
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "turn": 4,
+       "windows": [
+        {
+         "window": "opp_chain",
+         "offered": 2,
+         "used": 2,
+         "steps": [
+          {
+           "turn": 4,
+           "seat": 0,
+           "k": 284
+          },
+          {
+           "turn": 4,
+           "seat": 0,
+           "k": 290
+          }
+         ],
+         "used_steps": [
+          {
+           "turn": 4,
+           "seat": 0,
+           "k": 284
+          },
+          {
+           "turn": 4,
+           "seat": 0,
+           "k": 290
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "turn": 1,
+       "windows": [
+        {
+         "window": "handtrap",
+         "offered": 1,
+         "used": 1,
+         "steps": [
+          {
+           "turn": 1,
+           "seat": 1,
+           "k": 23
+          }
+         ],
+         "used_steps": [
+          {
+           "turn": 1,
+           "seat": 1,
+           "k": 23
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "turn": 2,
+       "windows": [
+        {
+         "window": "own_main",
+         "offered": 3,
+         "used": 3,
+         "steps": [
+          {
+           "turn": 2,
+           "seat": 1,
+           "k": 87
+          },
+          {
+           "turn": 2,
+           "seat": 1,
+           "k": 100
+          },
+          {
+           "turn": 2,
+           "seat": 1,
+           "k": 130
+          }
+         ],
+         "used_steps": [
+          {
+           "turn": 2,
+           "seat": 1,
+           "k": 87
+          },
+          {
+           "turn": 2,
+           "seat": 1,
+           "k": 100
+          },
+          {
+           "turn": 2,
+           "seat": 1,
+           "k": 130
+          }
+         ]
+        },
+        {
+         "window": "own_chain",
+         "offered": 6,
+         "used": 5,
+         "steps": [
+          {
+           "turn": 2,
+           "seat": 1,
+           "k": 78
+          },
+          {
+           "turn": 2,
+           "seat": 1,
+           "k": 80
+          },
+          {
+           "turn": 2,
+           "seat": 1,
+           "k": 110
+          },
+          {
+           "turn": 2,
+           "seat": 1,
+           "k": 111
+          },
+          {
+           "turn": 2,
+           "seat": 1,
+           "k": 113
+          },
+          {
+           "turn": 2,
+           "seat": 1,
+           "k": 172
+          }
+         ],
+         "used_steps": [
+          {
+           "turn": 2,
+           "seat": 1,
+           "k": 80
+          },
+          {
+           "turn": 2,
+           "seat": 1,
+           "k": 110
+          },
+          {
+           "turn": 2,
+           "seat": 1,
+           "k": 111
+          },
+          {
+           "turn": 2,
+           "seat": 1,
+           "k": 113
+          },
+          {
+           "turn": 2,
+           "seat": 1,
+           "k": 172
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "turn": 3,
+       "windows": [
+        {
+         "window": "opp_chain",
+         "offered": 19,
+         "used": 2,
+         "steps": [
+          {
+           "turn": 3,
+           "seat": 1,
+           "k": 183
+          },
+          {
+           "turn": 3,
+           "seat": 1,
+           "k": 184
+          },
+          {
+           "turn": 3,
+           "seat": 1,
+           "k": 185
+          },
+          {
+           "turn": 3,
+           "seat": 1,
+           "k": 188
+          },
+          {
+           "turn": 3,
+           "seat": 1,
+           "k": 197
+          },
+          {
+           "turn": 3,
+           "seat": 1,
+           "k": 199
+          },
+          {
+           "turn": 3,
+           "seat": 1,
+           "k": 206
+          },
+          {
+           "turn": 3,
+           "seat": 1,
+           "k": 208
+          },
+          {
+           "turn": 3,
+           "seat": 1,
+           "k": 211
+          },
+          {
+           "turn": 3,
+           "seat": 1,
+           "k": 216
+          },
+          {
+           "turn": 3,
+           "seat": 1,
+           "k": 221
+          },
+          {
+           "turn": 3,
+           "seat": 1,
+           "k": 224
+          },
+          {
+           "turn": 3,
+           "seat": 1,
+           "k": 229
+          },
+          {
+           "turn": 3,
+           "seat": 1,
+           "k": 235
+          },
+          {
+           "turn": 3,
+           "seat": 1,
+           "k": 239
+          },
+          {
+           "turn": 3,
+           "seat": 1,
+           "k": 246
+          },
+          {
+           "turn": 3,
+           "seat": 1,
+           "k": 248
+          },
+          {
+           "turn": 3,
+           "seat": 1,
+           "k": 254
+          },
+          {
+           "turn": 3,
+           "seat": 1,
+           "k": 263
+          }
+         ],
+         "used_steps": [
+          {
+           "turn": 3,
+           "seat": 1,
+           "k": 188
+          },
+          {
+           "turn": 3,
+           "seat": 1,
+           "k": 263
+          }
+         ]
+        },
+        {
+         "window": "handtrap",
+         "offered": 2,
+         "used": 1,
+         "steps": [
+          {
+           "turn": 3,
+           "seat": 1,
+           "k": 191
+          },
+          {
+           "turn": 3,
+           "seat": 1,
+           "k": 204
+          }
+         ],
+         "used_steps": [
+          {
+           "turn": 3,
+           "seat": 1,
+           "k": 204
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "turn": 4,
+       "windows": [
+        {
+         "window": "own_main",
+         "offered": 3,
+         "used": 3,
+         "steps": [
+          {
+           "turn": 4,
+           "seat": 1,
+           "k": 330
+          },
+          {
+           "turn": 4,
+           "seat": 1,
+           "k": 336
+          },
+          {
+           "turn": 4,
+           "seat": 1,
+           "k": 342
+          }
+         ],
+         "used_steps": [
+          {
+           "turn": 4,
+           "seat": 1,
+           "k": 330
+          },
+          {
+           "turn": 4,
+           "seat": 1,
+           "k": 336
+          },
+          {
+           "turn": 4,
+           "seat": 1,
+           "k": 342
+          }
+         ]
+        },
+        {
+         "window": "own_chain",
+         "offered": 8,
+         "used": 8,
+         "steps": [
+          {
+           "turn": 4,
+           "seat": 1,
+           "k": 305
+          },
+          {
+           "turn": 4,
+           "seat": 1,
+           "k": 313
+          },
+          {
+           "turn": 4,
+           "seat": 1,
+           "k": 314
+          },
+          {
+           "turn": 4,
+           "seat": 1,
+           "k": 316
+          },
+          {
+           "turn": 4,
+           "seat": 1,
+           "k": 351
+          },
+          {
+           "turn": 4,
+           "seat": 1,
+           "k": 352
+          },
+          {
+           "turn": 4,
+           "seat": 1,
+           "k": 353
+          },
+          {
+           "turn": 4,
+           "seat": 1,
+           "k": 355
+          }
+         ],
+         "used_steps": [
+          {
+           "turn": 4,
+           "seat": 1,
+           "k": 305
+          },
+          {
+           "turn": 4,
+           "seat": 1,
+           "k": 313
+          },
+          {
+           "turn": 4,
+           "seat": 1,
+           "k": 314
+          },
+          {
+           "turn": 4,
+           "seat": 1,
+           "k": 316
+          },
+          {
+           "turn": 4,
+           "seat": 1,
+           "k": 351
+          },
+          {
+           "turn": 4,
+           "seat": 1,
+           "k": 352
+          },
+          {
+           "turn": 4,
+           "seat": 1,
+           "k": 353
+          },
+          {
+           "turn": 4,
+           "seat": 1,
+           "k": 355
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    ]
+   },
+   "held_unused": {
+    "by_seat": [
+     {
+      "held": [
+       97268402
+      ],
+      "used": [
+       97268402
+      ],
+      "unused": [],
+      "steps": [
+       {
+        "turn": 2,
+        "seat": 0,
+        "k": 94
+       },
+       {
+        "turn": 2,
+        "seat": 0,
+        "k": 97
+       },
+       {
+        "turn": 2,
+        "seat": 0,
+        "k": 114
+       }
+      ]
+     },
+     {
+      "held": [
+       73642296
+      ],
+      "used": [
+       73642296
+      ],
+      "unused": [],
+      "steps": [
+       {
+        "turn": 1,
+        "seat": 1,
+        "k": 23
+       },
+       {
+        "turn": 3,
+        "seat": 1,
+        "k": 191
+       },
+       {
+        "turn": 3,
+        "seat": 1,
+        "k": 204
+       }
+      ]
+     }
+    ]
+   },
+   "ended_with_plays": {
+    "by_seat": [
+     {
+      "count": 1,
+      "steps": [
+       {
+        "turn": 1,
+        "seat": 0,
+        "k": 76
+       }
+      ]
+     },
+     {
+      "count": 2,
+      "steps": [
+       {
+        "turn": 2,
+        "seat": 1,
+        "k": 136
+       },
+       {
+        "turn": 2,
+        "seat": 1,
+        "k": 170
+       }
+      ]
+     }
+    ]
+   },
+   "attack_when_able": {
+    "by_seat": [
+     {
+      "opportunities": 1,
+      "attacks": 0,
+      "steps": [
+       {
+        "turn": 3,
+        "seat": 0,
+        "k": 279
+       }
+      ],
+      "attack_steps": []
+     },
+     {
+      "opportunities": 4,
+      "attacks": 4,
+      "steps": [
+       {
+        "turn": 2,
+        "seat": 1,
+        "k": 138
+       },
+       {
+        "turn": 2,
+        "seat": 1,
+        "k": 153
+       },
+       {
+        "turn": 4,
+        "seat": 1,
+        "k": 366
+       },
+       {
+        "turn": 4,
+        "seat": 1,
+        "k": 381
+       }
+      ],
+      "attack_steps": [
+       {
+        "turn": 2,
+        "seat": 1,
+        "k": 138
+       },
+       {
+        "turn": 2,
+        "seat": 1,
+        "k": 153
+       },
+       {
+        "turn": 4,
+        "seat": 1,
+        "k": 366
+       },
+       {
+        "turn": 4,
+        "seat": 1,
+        "k": 381
+       }
+      ]
+     }
+    ]
+   },
+   "resources": {
+    "by_seat": [
+     [
+      {
+       "turn": 1,
+       "hand": 3,
+       "field": 5,
+       "hand_plus_field": 8,
+       "spent": 0,
+       "step": {
+        "turn": 1,
+        "seat": 1,
+        "k": 77
+       }
+      },
+      {
+       "turn": 2,
+       "hand": 2,
+       "field": 2,
+       "hand_plus_field": 4,
+       "spent": 4,
+       "step": {
+        "turn": 2,
+        "seat": 0,
+        "k": 181
+       }
+      },
+      {
+       "turn": 3,
+       "hand": 2,
+       "field": 3,
+       "hand_plus_field": 5,
+       "spent": 0,
+       "step": {
+        "turn": 3,
+        "seat": 1,
+        "k": 282
+       }
+      },
+      {
+       "turn": 4,
+       "hand": 3,
+       "field": 0,
+       "hand_plus_field": 3,
+       "spent": 2,
+       "step": {
+        "turn": 4,
+        "seat": 0,
+        "k": 391
+       }
+      }
+     ],
+     [
+      {
+       "turn": 1,
+       "hand": 4,
+       "field": 0,
+       "hand_plus_field": 4,
+       "spent": 1,
+       "step": {
+        "turn": 1,
+        "seat": 1,
+        "k": 77
+       }
+      },
+      {
+       "turn": 2,
+       "hand": 2,
+       "field": 4,
+       "hand_plus_field": 6,
+       "spent": 0,
+       "step": {
+        "turn": 2,
+        "seat": 0,
+        "k": 181
+       }
+      },
+      {
+       "turn": 3,
+       "hand": 2,
+       "field": 2,
+       "hand_plus_field": 4,
+       "spent": 2,
+       "step": {
+        "turn": 3,
+        "seat": 1,
+        "k": 282
+       }
+      },
+      {
+       "turn": 4,
+       "hand": 1,
+       "field": 6,
+       "hand_plus_field": 7,
+       "spent": 0,
+       "step": {
+        "turn": 4,
+        "seat": 0,
+        "k": 391
+       }
+      }
+     ]
+    ]
+   },
+   "kill_turn": {
+    "turn": 4,
+    "loser": 0,
+    "lp_fell_turns": [
+     2,
+     4
+    ],
+    "steps": [
+     {
+      "turn": 2,
+      "seat": 1,
+      "k": 149
+     },
+     {
+      "turn": 4,
+      "seat": 1,
+      "k": 377
+     }
+    ]
+   },
+   "cards_used": {
+    "by_seat": [
+     {
+      "used": [
+       {
+        "code": 8240199,
+        "kind": "summon",
+        "window": "own_main",
+        "steps": [
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 0
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 230
+         }
+        ]
+       },
+       {
+        "code": 10045474,
+        "kind": "activate",
+        "window": "handtrap",
+        "steps": [
+         {
+          "turn": 2,
+          "seat": 0,
+          "k": 94
+         }
+        ]
+       },
+       {
+        "code": 10045474,
+        "kind": "sset",
+        "window": "own_main",
+        "steps": [
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 72
+         }
+        ]
+       },
+       {
+        "code": 16699558,
+        "kind": "spsummon",
+        "window": "own_main",
+        "steps": [
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 255
+         }
+        ]
+       },
+       {
+        "code": 17725109,
+        "kind": "activate",
+        "window": "own_main",
+        "steps": [
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 22
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 209
+         }
+        ]
+       },
+       {
+        "code": 17947697,
+        "kind": "activate",
+        "window": "opp_chain",
+        "steps": [
+         {
+          "turn": 4,
+          "seat": 0,
+          "k": 290
+         }
+        ]
+       },
+       {
+        "code": 17947697,
+        "kind": "activate",
+        "window": "own_chain",
+        "steps": [
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 215
+         }
+        ]
+       },
+       {
+        "code": 17947697,
+        "kind": "activate",
+        "window": "own_main",
+        "steps": [
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 10
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 198
+         }
+        ]
+       },
+       {
+        "code": 24382602,
+        "kind": "activate",
+        "window": "own_main",
+        "steps": [
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 40
+         },
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 45
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 271
+         }
+        ]
+       },
+       {
+        "code": 42097666,
+        "kind": "activate",
+        "window": "own_main",
+        "steps": [
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 52
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 247
+         }
+        ]
+       },
+       {
+        "code": 42097666,
+        "kind": "spsummon",
+        "window": "own_main",
+        "steps": [
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 28
+         },
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 65
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 240
+         }
+        ]
+       },
+       {
+        "code": 62089826,
+        "kind": "activate",
+        "window": "opp_chain",
+        "steps": [
+         {
+          "turn": 2,
+          "seat": 0,
+          "k": 79
+         },
+         {
+          "turn": 4,
+          "seat": 0,
+          "k": 284
+         }
+        ]
+       },
+       {
+        "code": 62089826,
+        "kind": "activate",
+        "window": "own_chain",
+        "steps": [
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 15
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 203
+         }
+        ]
+       },
+       {
+        "code": 80326401,
+        "kind": "activate",
+        "window": "own_main",
+        "steps": [
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 186
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 222
+         }
+        ]
+       },
+       {
+        "code": 97268402,
+        "kind": "activate",
+        "window": "handtrap",
+        "steps": [
+         {
+          "turn": 2,
+          "seat": 0,
+          "k": 114
+         }
+        ]
+       }
+      ],
+      "offered": [
+       {
+        "code": 2129638,
+        "kind": "spsummon",
+        "window": "own_main",
+        "offered": 1,
+        "steps": [
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 255
+         }
+        ]
+       },
+       {
+        "code": 8240199,
+        "kind": "activate",
+        "window": "own_main",
+        "offered": 2,
+        "steps": [
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 222
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 230
+         }
+        ]
+       },
+       {
+        "code": 8240199,
+        "kind": "mset",
+        "window": "own_main",
+        "offered": 5,
+        "steps": [
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 0
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 198
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 209
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 222
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 230
+         }
+        ]
+       },
+       {
+        "code": 8240199,
+        "kind": "summon",
+        "window": "own_main",
+        "offered": 5,
+        "steps": [
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 0
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 198
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 209
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 222
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 230
+         }
+        ]
+       },
+       {
+        "code": 10045474,
+        "kind": "activate",
+        "window": "handtrap",
+        "offered": 1,
+        "steps": [
+         {
+          "turn": 2,
+          "seat": 0,
+          "k": 94
+         }
+        ]
+       },
+       {
+        "code": 10045474,
+        "kind": "sset",
+        "window": "own_main",
+        "offered": 9,
+        "steps": [
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 0
+         },
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 10
+         },
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 22
+         },
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 28
+         },
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 40
+         },
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 45
+         },
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 52
+         },
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 65
+         },
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 72
+         }
+        ]
+       },
+       {
+        "code": 16699558,
+        "kind": "spsummon",
+        "window": "own_main",
+        "offered": 1,
+        "steps": [
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 255
+         }
+        ]
+       },
+       {
+        "code": 17725109,
+        "kind": "activate",
+        "window": "own_main",
+        "offered": 3,
+        "steps": [
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 22
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 198
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 209
+         }
+        ]
+       },
+       {
+        "code": 17725109,
+        "kind": "sset",
+        "window": "own_main",
+        "offered": 2,
+        "steps": [
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 198
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 209
+         }
+        ]
+       },
+       {
+        "code": 17947697,
+        "kind": "activate",
+        "window": "opp_chain",
+        "offered": 1,
+        "steps": [
+         {
+          "turn": 4,
+          "seat": 0,
+          "k": 290
+         }
+        ]
+       },
+       {
+        "code": 17947697,
+        "kind": "activate",
+        "window": "own_chain",
+        "offered": 1,
+        "steps": [
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 215
+         }
+        ]
+       },
+       {
+        "code": 17947697,
+        "kind": "activate",
+        "window": "own_main",
+        "offered": 4,
+        "steps": [
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 0
+         },
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 10
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 186
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 198
+         }
+        ]
+       },
+       {
+        "code": 17947697,
+        "kind": "mset",
+        "window": "own_main",
+        "offered": 3,
+        "steps": [
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 0
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 186
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 198
+         }
+        ]
+       },
+       {
+        "code": 17947697,
+        "kind": "summon",
+        "window": "own_main",
+        "offered": 8,
+        "steps": [
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 0
+         },
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 45
+         },
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 52
+         },
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 65
+         },
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 72
+         },
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 76
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 186
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 198
+         }
+        ]
+       },
+       {
+        "code": 24361622,
+        "kind": "spsummon",
+        "window": "own_main",
+        "offered": 4,
+        "steps": [
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 72
+         },
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 76
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 247
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 255
+         }
+        ]
+       },
+       {
+        "code": 24382602,
+        "kind": "activate",
+        "window": "own_main",
+        "offered": 8,
+        "steps": [
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 40
+         },
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 45
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 222
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 230
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 240
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 247
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 255
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 271
+         }
+        ]
+       },
+       {
+        "code": 24382602,
+        "kind": "sset",
+        "window": "own_main",
+        "offered": 1,
+        "steps": [
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 40
+         }
+        ]
+       },
+       {
+        "code": 40908371,
+        "kind": "spsummon",
+        "window": "own_main",
+        "offered": 6,
+        "steps": [
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 65
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 222
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 230
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 240
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 247
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 255
+         }
+        ]
+       },
+       {
+        "code": 42097666,
+        "kind": "activate",
+        "window": "own_main",
+        "offered": 2,
+        "steps": [
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 52
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 247
+         }
+        ]
+       },
+       {
+        "code": 42097666,
+        "kind": "spsummon",
+        "window": "own_main",
+        "offered": 7,
+        "steps": [
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 10
+         },
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 22
+         },
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 28
+         },
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 65
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 222
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 230
+         },
+         {
+          "turn": 3,
+          "seat": 0,
+          "k": 240
+         }
+        ]
+       },
+       "... 7 more"
+      ]
+     },
+     {
+      "used": [
+       {
+        "code": 1498449,
+        "kind": "activate",
+        "window": "own_chain",
+        "steps": [
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 305
+         },
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 355
+         }
+        ]
+       },
+       {
+        "code": 5431722,
+        "kind": "activate",
+        "window": "opp_chain",
+        "steps": [
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 188
+         }
+        ]
+       },
+       {
+        "code": 6153210,
+        "kind": "activate",
+        "window": "own_main",
+        "steps": [
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 130
+         },
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 330
+         }
+        ]
+       },
+       {
+        "code": 7375867,
+        "kind": "activate",
+        "window": "own_chain",
+        "steps": [
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 352
+         }
+        ]
+       },
+       {
+        "code": 30271097,
+        "kind": "activate",
+        "window": "opp_chain",
+        "steps": [
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 263
+         }
+        ]
+       },
+       {
+        "code": 32548318,
+        "kind": "activate",
+        "window": "own_main",
+        "steps": [
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 100
+         },
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 342
+         }
+        ]
+       },
+       {
+        "code": 33760966,
+        "kind": "activate",
+        "window": "own_chain",
+        "steps": [
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 111
+         },
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 353
+         }
+        ]
+       },
+       {
+        "code": 42141493,
+        "kind": "activate",
+        "window": "own_chain",
+        "steps": [
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 80
+         }
+        ]
+       },
+       {
+        "code": 44482554,
+        "kind": "activate",
+        "window": "own_chain",
+        "steps": [
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 110
+         },
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 351
+         }
+        ]
+       },
+       {
+        "code": 70871153,
+        "kind": "activate",
+        "window": "own_chain",
+        "steps": [
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 113
+         },
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 313
+         }
+        ]
+       },
+       {
+        "code": 70871153,
+        "kind": "activate",
+        "window": "own_main",
+        "steps": [
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 336
+         }
+        ]
+       },
+       {
+        "code": 73642296,
+        "kind": "activate",
+        "window": "handtrap",
+        "steps": [
+         {
+          "turn": 1,
+          "seat": 1,
+          "k": 23
+         },
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 204
+         }
+        ]
+       },
+       {
+        "code": 73819701,
+        "kind": "activate",
+        "window": "own_main",
+        "steps": [
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 87
+         }
+        ]
+       },
+       {
+        "code": 75003700,
+        "kind": "activate",
+        "window": "own_chain",
+        "steps": [
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 314
+         }
+        ]
+       },
+       {
+        "code": 75003700,
+        "kind": "summon",
+        "window": "own_main",
+        "steps": [
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 297
+         }
+        ]
+       },
+       {
+        "code": 79755671,
+        "kind": "activate",
+        "window": "own_chain",
+        "steps": [
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 316
+         }
+        ]
+       },
+       {
+        "code": 87746184,
+        "kind": "activate",
+        "window": "own_chain",
+        "steps": [
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 172
+         }
+        ]
+       }
+      ],
+      "offered": [
+       {
+        "code": 1498449,
+        "kind": "activate",
+        "window": "own_chain",
+        "offered": 5,
+        "steps": [
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 305
+         },
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 351
+         },
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 352
+         },
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 353
+         },
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 355
+         }
+        ]
+       },
+       {
+        "code": 5431722,
+        "kind": "activate",
+        "window": "opp_chain",
+        "offered": 4,
+        "steps": [
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 183
+         },
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 184
+         },
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 185
+         },
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 188
+         }
+        ]
+       },
+       {
+        "code": 6153210,
+        "kind": "activate",
+        "window": "own_main",
+        "offered": 2,
+        "steps": [
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 130
+         },
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 330
+         }
+        ]
+       },
+       {
+        "code": 7375867,
+        "kind": "activate",
+        "window": "own_chain",
+        "offered": 2,
+        "steps": [
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 351
+         },
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 352
+         }
+        ]
+       },
+       {
+        "code": 24361622,
+        "kind": "spsummon",
+        "window": "own_main",
+        "offered": 1,
+        "steps": [
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 297
+         }
+        ]
+       },
+       {
+        "code": 29301450,
+        "kind": "spsummon",
+        "window": "own_main",
+        "offered": 4,
+        "steps": [
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 297
+         },
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 330
+         },
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 336
+         },
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 342
+         }
+        ]
+       },
+       {
+        "code": 30271097,
+        "kind": "activate",
+        "window": "handtrap",
+        "offered": 2,
+        "steps": [
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 191
+         },
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 204
+         }
+        ]
+       },
+       {
+        "code": 30271097,
+        "kind": "activate",
+        "window": "opp_chain",
+        "offered": 19,
+        "steps": [
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 183
+         },
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 184
+         },
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 185
+         },
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 188
+         },
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 197
+         },
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 199
+         },
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 206
+         },
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 208
+         },
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 211
+         },
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 216
+         },
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 221
+         },
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 224
+         },
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 229
+         },
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 235
+         },
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 239
+         },
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 246
+         },
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 248
+         },
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 254
+         },
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 263
+         }
+        ]
+       },
+       {
+        "code": 32548318,
+        "kind": "activate",
+        "window": "own_main",
+        "offered": 4,
+        "steps": [
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 87
+         },
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 100
+         },
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 336
+         },
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 342
+         }
+        ]
+       },
+       {
+        "code": 32548318,
+        "kind": "sset",
+        "window": "own_main",
+        "offered": 2,
+        "steps": [
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 87
+         },
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 100
+         }
+        ]
+       },
+       {
+        "code": 33760966,
+        "kind": "activate",
+        "window": "own_chain",
+        "offered": 5,
+        "steps": [
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 110
+         },
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 111
+         },
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 351
+         },
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 352
+         },
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 353
+         }
+        ]
+       },
+       {
+        "code": 42097666,
+        "kind": "spsummon",
+        "window": "own_main",
+        "offered": 1,
+        "steps": [
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 297
+         }
+        ]
+       },
+       {
+        "code": 42141493,
+        "kind": "activate",
+        "window": "own_chain",
+        "offered": 3,
+        "steps": [
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 78
+         },
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 80
+         },
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 172
+         }
+        ]
+       },
+       {
+        "code": 44482554,
+        "kind": "activate",
+        "window": "own_chain",
+        "offered": 2,
+        "steps": [
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 110
+         },
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 351
+         }
+        ]
+       },
+       {
+        "code": 70871153,
+        "kind": "activate",
+        "window": "own_chain",
+        "offered": 4,
+        "steps": [
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 110
+         },
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 111
+         },
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 113
+         },
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 313
+         }
+        ]
+       },
+       {
+        "code": 70871153,
+        "kind": "activate",
+        "window": "own_main",
+        "offered": 2,
+        "steps": [
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 330
+         },
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 336
+         }
+        ]
+       },
+       {
+        "code": 70871153,
+        "kind": "mset",
+        "window": "own_main",
+        "offered": 4,
+        "steps": [
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 100
+         },
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 136
+         },
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 170
+         },
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 297
+         }
+        ]
+       },
+       {
+        "code": 70871153,
+        "kind": "summon",
+        "window": "own_main",
+        "offered": 4,
+        "steps": [
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 100
+         },
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 136
+         },
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 170
+         },
+         {
+          "turn": 4,
+          "seat": 1,
+          "k": 297
+         }
+        ]
+       },
+       {
+        "code": 73642296,
+        "kind": "activate",
+        "window": "handtrap",
+        "offered": 3,
+        "steps": [
+         {
+          "turn": 1,
+          "seat": 1,
+          "k": 23
+         },
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 191
+         },
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 204
+         }
+        ]
+       },
+       {
+        "code": 73642296,
+        "kind": "mset",
+        "window": "own_main",
+        "offered": 5,
+        "steps": [
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 87
+         },
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 100
+         },
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 130
+         },
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 136
+         },
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 170
+         }
+        ]
+       },
+       "... 10 more"
+      ]
+     }
+    ]
+   },
+   "key_turns": {
+    "seats": [
+     {
+      "hits": [
+       {
+        "criterion": 4,
+        "turn": 1,
+        "steps": [
+         {
+          "turn": 1,
+          "seat": 0,
+          "k": 76
+         }
+        ],
+        "note": "the main phase ended while a summon or a hand activation was legal"
+       },
+       {
+        "criterion": 2,
+        "turn": 2,
+        "steps": [
+         {
+          "turn": 2,
+          "seat": 0,
+          "k": 114
+         },
+         {
+          "turn": 2,
+          "seat": 0,
+          "k": 117
+         },
+         {
+          "turn": 2,
+          "seat": 0,
+          "k": 127
+         },
+         {
+          "turn": 2,
+          "seat": 0,
+          "k": 129
+         },
+         {
+          "turn": 2,
+          "seat": 0,
+          "k": 131
+         },
+         {
+          "turn": 2,
+          "seat": 0,
+          "k": 135
+         },
+         {
+          "turn": 2,
+          "seat": 0,
+          "k": 137
+         },
+         {
+          "turn": 2,
+          "seat": 0,
+          "k": 140
+         },
+         {
+          "turn": 2,
+          "seat": 0,
+          "k": 142
+         },
+         {
+          "turn": 2,
+          "seat": 0,
+          "k": 144
+         },
+         {
+          "turn": 2,
+          "seat": 0,
+          "k": 146
+         },
+         {
+          "turn": 2,
+          "seat": 0,
+          "k": 148
+         },
+         {
+          "turn": 2,
+          "seat": 0,
+          "k": 150
+         },
+         {
+          "turn": 2,
+          "seat": 0,
+          "k": 152
+         },
+         {
+          "turn": 2,
+          "seat": 0,
+          "k": 155
+         },
+         {
+          "turn": 2,
+          "seat": 0,
+          "k": 157
+         },
+         {
+          "turn": 2,
+          "seat": 0,
+          "k": 159
+         },
+         {
+          "turn": 2,
+          "seat": 0,
+          "k": 161
+         },
+         {
+          "turn": 2,
+          "seat": 0,
+          "k": 163
+         },
+         {
+          "turn": 2,
+          "seat": 0,
+          "k": 165
+         },
+         "... 6 more"
+        ],
+        "note": "the last activation was followed by a chain window that offered no activation"
+       },
+       {
+        "criterion": 1,
+        "turn": 4,
+        "steps": [
+         {
+          "turn": 4,
+          "seat": 0,
+          "k": 284
+         },
+         {
+          "turn": 4,
+          "seat": 0,
+          "k": 290
+         }
+        ],
+        "note": "every activation window on the opponent's turn was used"
+       },
+       {
+        "criterion": 2,
+        "turn": 4,
+        "steps": [
+         {
+          "turn": 4,
+          "seat": 0,
+          "k": 290
+         },
+         {
+          "turn": 4,
+          "seat": 0,
+          "k": 292
+         },
+         {
+          "turn": 4,
+          "seat": 0,
+          "k": 296
+         },
+         {
+          "turn": 4,
+          "seat": 0,
+          "k": 300
+         },
+         {
+          "turn": 4,
+          "seat": 0,
+          "k": 302
+         },
+         {
+          "turn": 4,
+          "seat": 0,
+          "k": 306
+         },
+         {
+          "turn": 4,
+          "seat": 0,
+          "k": 315
+         },
+         {
+          "turn": 4,
+          "seat": 0,
+          "k": 318
+         },
+         {
+          "turn": 4,
+          "seat": 0,
+          "k": 327
+         },
+         {
+          "turn": 4,
+          "seat": 0,
+          "k": 329
+         },
+         {
+          "turn": 4,
+          "seat": 0,
+          "k": 331
+         },
+         {
+          "turn": 4,
+          "seat": 0,
+          "k": 335
+         },
+         {
+          "turn": 4,
+          "seat": 0,
+          "k": 338
+         },
+         {
+          "turn": 4,
+          "seat": 0,
+          "k": 341
+         },
+         {
+          "turn": 4,
+          "seat": 0,
+          "k": 343
+         },
+         {
+          "turn": 4,
+          "seat": 0,
+          "k": 356
+         },
+         {
+          "turn": 4,
+          "seat": 0,
+          "k": 363
+         },
+         {
+          "turn": 4,
+          "seat": 0,
+          "k": 365
+         },
+         {
+          "turn": 4,
+          "seat": 0,
+          "k": 368
+         },
+         {
+          "turn": 4,
+          "seat": 0,
+          "k": 370
+         },
+         "... 10 more"
+        ],
+        "note": "the last activation was followed by a chain window that offered no activation"
+       }
+      ],
+      "invalid_steps": []
+     },
+     {
+      "hits": [
+       {
+        "criterion": 1,
+        "turn": 1,
+        "steps": [
+         {
+          "turn": 1,
+          "seat": 1,
+          "k": 23
+         }
+        ],
+        "note": "every activation window on the opponent's turn was used"
+       },
+       {
+        "criterion": 2,
+        "turn": 1,
+        "steps": [
+         {
+          "turn": 1,
+          "seat": 1,
+          "k": 23
+         },
+         {
+          "turn": 1,
+          "seat": 1,
+          "k": 25
+         },
+         {
+          "turn": 1,
+          "seat": 1,
+          "k": 27
+         },
+         {
+          "turn": 1,
+          "seat": 1,
+          "k": 32
+         },
+         {
+          "turn": 1,
+          "seat": 1,
+          "k": 34
+         },
+         {
+          "turn": 1,
+          "seat": 1,
+          "k": 39
+         },
+         {
+          "turn": 1,
+          "seat": 1,
+          "k": 41
+         },
+         {
+          "turn": 1,
+          "seat": 1,
+          "k": 44
+         },
+         {
+          "turn": 1,
+          "seat": 1,
+          "k": 47
+         },
+         {
+          "turn": 1,
+          "seat": 1,
+          "k": 51
+         },
+         {
+          "turn": 1,
+          "seat": 1,
+          "k": 53
+         },
+         {
+          "turn": 1,
+          "seat": 1,
+          "k": 59
+         },
+         {
+          "turn": 1,
+          "seat": 1,
+          "k": 64
+         },
+         {
+          "turn": 1,
+          "seat": 1,
+          "k": 69
+         },
+         {
+          "turn": 1,
+          "seat": 1,
+          "k": 71
+         },
+         {
+          "turn": 1,
+          "seat": 1,
+          "k": 75
+         },
+         {
+          "turn": 1,
+          "seat": 1,
+          "k": 77
+         }
+        ],
+        "note": "the last activation was followed by a chain window that offered no activation"
+       },
+       {
+        "criterion": 4,
+        "turn": 2,
+        "steps": [
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 136
+         }
+        ],
+        "note": "the main phase ended while a summon or a hand activation was legal"
+       },
+       {
+        "criterion": 4,
+        "turn": 2,
+        "steps": [
+         {
+          "turn": 2,
+          "seat": 1,
+          "k": 170
+         }
+        ],
+        "note": "the main phase ended while a summon or a hand activation was legal"
+       },
+       {
+        "criterion": 2,
+        "turn": 3,
+        "steps": [
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 263
+         },
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 268
+         },
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 270
+         },
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 273
+         },
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 276
+         },
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 278
+         },
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 280
+         },
+         {
+          "turn": 3,
+          "seat": 1,
+          "k": 282
+         }
+        ],
+        "note": "the last activation was followed by a chain window that offered no activation"
+       }
+      ],
+      "invalid_steps": []
+     }
+    ]
+   },
+   "invalid_steps": []
+  },
+  "t1_end_board": {
+   "turn_player": 0,
+   "viewer": 0,
+   "step": {
+    "turn": 1,
+    "kind": "turn_end",
+    "note": "after turn 1's last message"
+   },
+   "last_step": {
+    "turn": 1,
+    "seat": 0,
+    "k": 76
+   },
+   "monsters": [
+    {
+     "controller": 0,
+     "location": 4,
+     "sequence": 3,
+     "position": 4,
+     "code": 89631139,
+     "name": "Blue-Eyes White Dragon",
+     "seen": "public",
+     "zone": "main_monster",
+     "overlays": 0
+    },
+    {
+     "controller": 0,
+     "location": 4,
+     "sequence": 6,
+     "position": 1,
+     "code": 42097666,
+     "name": "Spirit with Eyes of Blue",
+     "seen": "public",
+     "zone": "extra_monster",
+     "overlays": 0
+    }
+   ],
+   "monster_count": 2,
+   "spells": [
+    {
+     "controller": 0,
+     "location": 8,
+     "sequence": 1,
+     "position": 10,
+     "zone": "spell_trap",
+     "seen": "hidden"
+    },
+    {
+     "controller": 0,
+     "location": 8,
+     "sequence": 3,
+     "position": 5,
+     "code": 62089826,
+     "name": "True Light",
+     "seen": "public",
+     "zone": "spell_trap"
+    },
+    {
+     "controller": 0,
+     "location": 8,
+     "sequence": 5,
+     "position": 5,
+     "code": 24382602,
+     "name": "Mausoleum of White",
+     "seen": "public",
+     "zone": "field"
+    }
+   ],
+   "spell_count": 3,
+   "hand_count": 3,
+   "grave_count": 4,
+   "banished_count": 0,
+   "note": "the turn-1 player's field as seat 0 sees it; a card that is not public has no code"
+  },
+  "lp_lost_own_turn": {
+   "viewer": 0,
+   "by_seat": [
+    [
+     {
+      "turn": 1,
+      "turn_player": 0,
+      "lost": 0,
+      "losses": []
+     },
+     {
+      "turn": 3,
+      "turn_player": 0,
+      "lost": 0,
+      "losses": []
+     }
+    ],
+    [
+     {
+      "turn": 2,
+      "turn_player": 1,
+      "lost": 0,
+      "losses": []
+     },
+     {
+      "turn": 4,
+      "turn_player": 1,
+      "lost": 0,
+      "losses": []
+     }
+    ]
+   ],
+   "note": "a source is named only when the damage message carries one"
+  },
+  "note": "step ids are (turn, seat, k); a row with valid false is shown, never judged"
+ },
+ "ref": {
+  "record": "sample-1",
+  "seat": 0,
+  "steps": [
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 0
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 1
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 4
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 7
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 10
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 13
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 14
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 15
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 18
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 19
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 22
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 28
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 29
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 30
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 33
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 37
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 40
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 45
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 49
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 52
+   },
+   "... 158 more"
+  ]
+ },
+ "block": {
+  "kind": "analysis_metrics",
+  "record": "sample-1",
+  "seat": 0,
+  "screen": "step 3e-3"
+ }
+}

@@ -1,0 +1,102 @@
+{
+ "cards_cdb_sha256": "fab5deeb43447f80c11e5dea16b87fedd6d0f9a220c427d3a70ebb8eb0d74cfa",
+ "case": "live:deck_top_clear",
+ "core": {
+  "edopro": {
+   "path": "build/core/libocgcore.so",
+   "sha256": "e738d31556cb66673a3e2aef59194a12f520fd03ac7d4dad959df7b8cfe0e408"
+  },
+  "metadata": {
+   "path": "data/cache/mycard/src/build-metadata-a6bf0e8f/libocgcore.so",
+   "sha256": "f91f0fcabdb880239d02d1569610bb9d068d2099696d316dd69395faea146705"
+  },
+  "oracle": {
+   "path": "data/cache/mycard/src/build/libocgcore.so",
+   "sha256": "1b949fe5885820e2861fc6fdc31aece74187378360b71e19549f948b8845cf65"
+  }
+ },
+ "cpp": {
+  "1": {
+   "comparable": true,
+   "file": "DECK_TOP_live_p0",
+   "sha256": "708236d3aef83b6b237d3688ae420c7238c18d10079abb637d317f8d31363fac"
+  },
+  "8": {
+   "comparable": true,
+   "file": "DECK_TOP_live_p1",
+   "sha256": "815f6512ecdd3948703944449c65612c1861c4a50de73126f914da03c2f23f94"
+  }
+ },
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "fixture": "DECK_TOP_live_clear",
+ "frames": [
+  {
+   "expected_hex": "25",
+   "mycard_length": 1,
+   "offset": 0,
+   "type": 37,
+   "why": "processor.cpp:5069-5071 writes the one-byte MSG_REVERSE_DECK before either DECK_TOP frame; it takes no metadata row and its canonical form is the type byte only",
+   "writer": "processor.cpp:5069-5071"
+  },
+  {
+   "edopro_fields": {
+    "code": 423706,
+    "count": 0,
+    "player": 0,
+    "position": 1
+   },
+   "expected_hex": "2600000000001a77060001000000",
+   "mycard_length": 7,
+   "offset": 1,
+   "type": 38,
+   "why": "processor.cpp:5075 writes player 0's top after reverse_deck(); the top object is the distinct POS_FACEUP_ATTACK (0x1) card placed at deck sequence 1 by the setup script, so the native high bit is clear and the row carries 0x1",
+   "writer": "processor.cpp:5075"
+  },
+  {
+   "edopro_fields": {
+    "code": 423706,
+    "count": 0,
+    "player": 1,
+    "position": 8
+   },
+   "expected_hex": "2601000000001a77060008000000",
+   "mycard_length": 7,
+   "offset": 8,
+   "type": 38,
+   "why": "processor.cpp:5085 writes player 1's top after reverse_deck(); that deck card was created at POS_FACEDOWN_DEFENSE (0x8), so the native high bit is clear and the row carries 0x8",
+   "writer": "processor.cpp:5085"
+  }
+ ],
+ "meta_hex": "010000002601000000080000002608000000",
+ "mycard_length": 15,
+ "provenance": {
+  "case": "deck_top_clear",
+  "edopro_frames": "metadata.synthetic.json result.edopro.deck_top_clear hex; the same decks/scripts/policy on the pinned EDOPro core e738d315...; the committed cpp .bin files are those exact bytes",
+  "kind": "retained-synthetic-receipt",
+  "note": "raw batch, metadata rows and hand table copied from the frozen paired-drain receipt; the bounded A/B/C capture on 2026-11-27 (disk check 49337 MB, warning only) reproduced all three batches byte-for-byte and the rows, and capture.json records the three arm hashes; the hand table was not regenerated",
+  "raw_sha256": "fac48cad4e8848279965fd39dd80e0f6cbe7b3927086f09525550c801accd745",
+  "receipt": "data/cache/briefs/adr13-metadata-v1/metadata.synthetic.json",
+  "receipt_sha256": "8720b825c01644cc37037fbeebaa749307c52f13e3ff65c6826ae5daa9c41a1e"
+ },
+ "raw_sha256": "fac48cad4e8848279965fd39dd80e0f6cbe7b3927086f09525550c801accd745",
+ "rows": [
+  [
+   1,
+   38,
+   1
+  ],
+  [
+   8,
+   38,
+   8
+  ]
+ ],
+ "scenario": "deck_top_clear",
+ "scripts": {
+  "metadata_lua/c92000001.lua": "a59c93fbca48797e818df96e52e735c2c60a61111637398ead7182a275e72b6e",
+  "real/c62966332.lua": "334bd582c9db615eb85ec7a56bd6ee07804ceab4dad65c0d9e0cbfad021f4a6a"
+ },
+ "type": 38,
+ "why": "one process batch: a one-byte REVERSE_DECK at 0 then two clear-bit DECK_TOP frames at 1 and 8; the two rows prove both player slots survive real writer-time offsets, not a walker-derived position",
+ "writer": "processor.cpp:5075/5085 (reverse_deck)"
+}

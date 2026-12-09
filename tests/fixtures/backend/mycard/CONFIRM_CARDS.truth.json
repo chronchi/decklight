@@ -1,0 +1,38 @@
+{
+ "consumer": "knowledge.HandMemory.note(CONFIRM_CARDS) marks the confirmed opponent card known in its slot",
+ "direct_query": "capture.json CONFIRM_CARDS checkpoint: 1:2 one opponent hand card (423706), 0:8 the activating spell",
+ "hand": {
+  "0": [
+   423706
+  ],
+  "1": [
+   423706
+  ]
+ },
+ "known": {
+  "0": [
+   false
+  ],
+  "1": [
+   true
+  ]
+ },
+ "negative_control": "changing the canonical viewer byte to 1 must stop the known-slot fold matching this truth",
+ "seeded_hands": {
+  "0": [
+   423706
+  ],
+  "1": [
+   423706
+  ]
+ },
+ "slot": {
+  "0": [
+   false
+  ],
+  "1": [
+   true
+  ]
+ },
+ "type": 31
+}

@@ -57,6 +57,12 @@ class PyEnv:
     def knowledge_resyncs(self) -> int:
         return self.duel.knowledge_resyncs
 
+    def hand_floating(self, p: int) -> list[int]:
+        return self.duel.memory.floating(p)
+
+    def hand_maybe(self, p: int) -> list[int]:
+        return self.duel.memory.maybe_codes(p)
+
     def pending_decision(self) -> Decision | None:
         """The decision the current player must answer (None once the duel ends)."""
         return self.dec
@@ -85,6 +91,21 @@ class PyEnv:
         for i in choices:
             env.step(i)
         return env
+
+    def shuffle_decks(self, seed: int) -> None:
+        """Not implemented: the root reshuffle (honest search) needs the C++ env, which owns the
+        core duel's deck list. Fail loud instead of silently searching with the true order."""
+        raise NotImplementedError(
+            "PyEnv cannot shuffle a live duel's decks: use CppEnv (search/determinize.py root_reshuffle needs "
+            "cpp/ygoenv Env.shuffle_decks + Env.reseed)"
+        )
+
+    def reseed(self, seed: int) -> None:
+        """Not implemented: see `shuffle_decks` (the Python reference env has no reseed hook)."""
+        raise NotImplementedError(
+            "PyEnv cannot reseed a live duel: use CppEnv (search/determinize.py root_reshuffle needs "
+            "cpp/ygoenv Env.reseed)"
+        )
 
     # --- internals ---
 

@@ -17,7 +17,7 @@ ARCH = {"d": 16, "layers": 1, "heads": 2, "hist": 0, "known": False}
 
 
 def _mod():
-    p = Path(__file__).resolve().parents[2] / "scripts" / "turn1_lines.py"
+    p = Path(__file__).resolve().parents[2] / "scripts/train/turn1_lines.py"
     spec = importlib.util.spec_from_file_location("turn1_lines_mod", p)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

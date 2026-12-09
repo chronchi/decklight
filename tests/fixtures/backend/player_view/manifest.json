@@ -1,0 +1,133 @@
+{
+  "schema": "adr13-player-view-v2-fixture-manifest-v1",
+  "scope": "test-only fixture checkpoint for the player-view v2 visibility ledger; no eval bytes, no starts, no quota, no native build, no game replay",
+  "pins": {
+    "mycard_source_rev": "1f7769cd40dbb13fc6ec33de7ac99757425e1f22",
+    "mycard_oracle_sha256": "1b949fe5885820e2861fc6fdc31aece74187378360b71e19549f948b8845cf65",
+    "mycard_bundle_manifest_sha256": "0e2d412fef56ded632233ef202e3e27c9e8f2a146ac40cc4b3d8ea1a029793f9",
+    "mycard_scripts_rev": "090e881772f488e1256c456b827d5cbed4facf79",
+    "mycard_db_rev": "8c8d2316ea42b7f79c0e2248cd74a2da2575ab9d",
+    "edopro_checkout": "c250b6ab9bebb6eca9fdd07ee0c5bd2278426e81",
+    "canonical_packer": "tests/fixtures/backend/pack_expected.py:pack"
+  },
+  "evidence": {
+    "canonical_messages": [
+      {
+        "name": "CONFIRM_CARDS",
+        "canonical_hex": "1f00010000001a770600010200000000",
+        "paired_json": "tests/fixtures/backend/mycard/CONFIRM_CARDS.json",
+        "native_bin": "tests/fixtures/backend/mycard/CONFIRM_CARDS.bin",
+        "native_bin_sha256": "36fb9a2edece9e589ce530cb50aa83d0390d426db6349751604f57ca01f784b3",
+        "writer": "libduel.cpp:1063-1074; operations.cpp:405-412",
+        "label": "paired-writer+untouched-native"
+      },
+      {
+        "name": "SUMMONING",
+        "canonical_hex": "3c1a77060000040000000001000000",
+        "paired_json": "tests/fixtures/backend/mycard/SUMMONING.json",
+        "native_bin": "tests/fixtures/backend/mycard/SUMMONING.bin",
+        "native_bin_sha256": "bc6a35b3f6875e4dca64592e1e2ad68d9ccbdb75049134063ae25b26596e9b30",
+        "writer": "operations.cpp:1874-1876",
+        "label": "paired-writer+untouched-native"
+      },
+      {
+        "name": "MOVE",
+        "canonical_hex": "321a770600000400000000010000000001000000000800000000000200",
+        "paired_json": "tests/fixtures/backend/mycard/MOVE.json",
+        "native_bin": "tests/fixtures/backend/mycard/MOVE.bin",
+        "native_bin_sha256": "7a643fe8189b1fcc9ca68522caf1e1d3334e8598522616904d24a3e5b6535ba4",
+        "writer": "field.cpp:265-267,300-302,340-347; operations.cpp:4095-4693",
+        "label": "paired-writer+untouched-native"
+      },
+      {
+        "name": "CHAINING",
+        "canonical_hex": "46c8e6000000080000000005000000000800000000000000000000000001000000",
+        "paired_json": "tests/fixtures/backend/mycard/CHAINING.json",
+        "native_bin": "tests/fixtures/backend/mycard/CHAINING.bin",
+        "native_bin_sha256": "379019d1741af8387d5b51f1ae1158f18618b90cced710c38b7db04b5e08e5c8",
+        "writer": "processor.cpp:3700-3708",
+        "label": "paired-writer+untouched-native"
+      },
+      {
+        "name": "SHUFFLE_HAND",
+        "canonical_hex": "2101020000004a7049031a770600",
+        "paired_json": "tests/fixtures/backend/mycard/SHUFFLE_HAND.json",
+        "native_bin": "tests/fixtures/backend/mycard/SHUFFLE_HAND.bin",
+        "native_bin_sha256": "6c35567aad0201c236dd109fb3db47be04c586002ee81232bb71448a289ab68e",
+        "writer": "field.cpp:970-987",
+        "label": "paired-writer+untouched-native"
+      },
+      {
+        "name": "DECK_TOP",
+        "canonical_hex": "2601000000003ccac00308000000",
+        "paired_json": "tests/fixtures/backend/mycard/DECK_TOP.json",
+        "native_bin": "tests/fixtures/backend/mycard/DECK_TOP.bin",
+        "native_bin_sha256": "c3f051f2b34efaa52bd42f5ac5da4c516d45fbe3d92cc20fa4582537843d40de",
+        "writer": "card.cpp:1592-1606; field.cpp:996-1005",
+        "label": "paired-writer+untouched-native"
+      },
+      {
+        "name": "SET",
+        "canonical_hex": "360000000000040000000008000000",
+        "paired_json": "tests/fixtures/backend/mycard/SET.json",
+        "native_bin": "tests/fixtures/backend/mycard/SET.bin",
+        "native_bin_sha256": "e470b59ad1b9e3378458447f121d09884b25bd1d64e0438dfe79704d717493dd",
+        "writer": "operations.cpp:2742-2746",
+        "label": "paired-writer+untouched-native"
+      },
+      {
+        "name": "FLIPSUMMONING",
+        "canonical_hex": "401a77060000040000000001000000",
+        "paired_json": "tests/fixtures/backend/mycard/FLIPSUMMONING.json",
+        "native_bin": "tests/fixtures/backend/mycard/FLIPSUMMONING.bin",
+        "native_bin_sha256": "a4550e207c97a8af42220fd3ed8430746fe2e2f9160b5917c4889aafe11197f4",
+        "writer": "operations.cpp:2407-2409,2485,2613",
+        "label": "paired-writer+untouched-native"
+      }
+    ],
+    "hand_derived": [
+      {
+        "name": "POS_CHANGE",
+        "hex": "351a7706000004000108",
+        "derivation": "code u32 + con u8 + loc u8 + seq u8 + previous u8 + new u8; operations.cpp:5308-5315",
+        "label": "hand-derived-writer"
+      },
+      {
+        "name": "CHAIN_NEGATED",
+        "hex": "4b01",
+        "derivation": "type byte + chain count u8; operations.cpp:36-38",
+        "label": "hand-derived-writer"
+      },
+      {
+        "name": "SHUFFLE_DECK",
+        "hex": "2001",
+        "derivation": "type byte + player u8; field.cpp:990-1000",
+        "label": "hand-derived-writer"
+      }
+    ]
+  },
+  "native_capture": {
+    "mycard": {
+      "status": "absent",
+      "proof_needed": "record and pin a MyCard duel stream after sd-server Analyze/filter, per seat, with the source rev and bundle; compare both seats to the ledger."
+    },
+    "edopro": {
+      "status": "absent",
+      "proof_needed": "record and pin a GenericDuel two-seat stream (Sending/BeforeParsing/AfterParsing) with the edopro checkout rev; compare both seats."
+    }
+  },
+  "divergences": [
+    {"id": "mycard-confirm-extra-both", "class": "CONFIRM_CARDS EXTRA", "mycard": "both seats", "edopro": "confirming seat only", "ledger": "the MyCard owner delivery is public=True; the EDOPro copy is private"},
+    {"id": "edopro-effect-public-set", "class": "UPDATE_DATA/CARD face-down on-field under EFFECT_PUBLIC", "mycard": "hidden by position", "edopro": "public refresh carries the code", "ledger": "accepted only as a public refresh and recorded divergent; never a live predicate"},
+    {"id": "mycard-pos-reveal", "class": "POS_REVEAL / EFFECT_REVEAL_ONFIELD", "mycard": "MyCard-only position bit", "edopro": "does not exist", "ledger": "refused (unsupported_pos_reveal); not a shared grant"},
+    {"id": "mycard-face-down-spspsummon", "class": "SPSUMMONING face-down owner code", "mycard": "owner keeps code; legacy.translate zeroes it", "edopro": "owner keeps code", "ledger": "under-grant on the MyCard arm; gap listed"}
+  ],
+  "gaps": [
+    {"id": "mycard-face-down-sp-spsummon-owner", "proof_needed": "native MyCard face-down SPSUMMONING owner capture, or the translate fix outside this slice"},
+    {"id": "edopro-effect-public-set", "proof_needed": "paired P4-style refresh captures on both cores"},
+    {"id": "mycard-confirm-extra-both", "proof_needed": "synthetic confirm with a recorder on the deployed MyCard server"},
+    {"id": "hand-draw-sequence", "proof_needed": "a mid-hand stream with the hand count re-established from a refresh"},
+    {"id": "summon-set-source-hand", "proof_needed": "a native capture or writer guarantee that a hand summon/set is preceded by MOVE"},
+    {"id": "overlay-and-swap", "proof_needed": "a writer/row contract carrying the overlay index, plus paired controls"}
+  ]
+}

@@ -1,7 +1,7 @@
 # Feedback games (2026-10-16)
 
 Four games of **ygo-zero playing itself**. Both seats run the current product, P (policy network) + search
-(honest determinized search, k 4, 4 worlds, horizon 1) + value_p2 (value network); see `scripts/product.sh`. The
+(honest determinized search, k 4, 4 worlds, horizon 1) + value_p2 (value network); see `scripts/app/product.sh`. The
 players never see each other's hands; the write-ups show both hands for spectators.
 
 | game | decks (first player first) | deck status | result | turns | searched / changed by search |
@@ -17,7 +17,7 @@ players never see each other's hands; the write-ups show both hands for spectato
   replay (`.yrp`).
   - Put the `.yrp` in `ProjectIgnis/replay/` and open it from EDOPro's Replay menu.
   - Every replay was verified against EDOPro's own engine.
-- Laptop CPU, one core per game: 5–11 min per game. Launcher: `scripts/launch/laptop-feedback-games.sh`, deal seed
+- Laptop CPU, one core per game: 5–11 min per game. Launcher: an internal script, deal seed
   20261016.
 
 ## Our own read (before outside feedback)
@@ -40,7 +40,7 @@ Per game:
 5. your own level and format (Master Duel, EDOPro, paper).
 
 ## Mitsurugi games (user: "play a couple mitsurugi decks and tell me the lines it played")
-`GAMES="sample mitsurugi-meta2:snake-eye,sample tearlaments:mitsurugi-meta1" bash scripts/launch/laptop-feedback-games.sh mitsurugi-20261016`
+The same set was then replayed from the checkout: the internal launcher took the game list as `GAMES` and a run name.
 
 | game | result | turns | searched / changed | wall |
 |---|---|---|---|---|

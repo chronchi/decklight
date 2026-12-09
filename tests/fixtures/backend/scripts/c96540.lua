@@ -1,0 +1,30 @@
+-- Test-only script for ADR 0013 stage 1a fixture P4. It registers one card client-hint effect
+-- (MSG_CARD_HINT ADD), one player-targeted client-hint effect (MSG_PLAYER_HINT ADD) and calls
+-- Duel.Hint (MSG_HINT), each from the real Lua call site.
+function c96540.initial_effect(c)
+	local e=Effect.CreateEffect(c)
+	e:SetType(EFFECT_TYPE_ACTIVATE)
+	e:SetCode(EVENT_FREE_CHAIN)
+	e:SetOperation(c96540.op)
+	c:RegisterEffect(e)
+end
+function c96540.op(e,tp,eg,ep,ev,re,r,rp)
+	local c=e:GetHandler()
+	local e1=Effect.CreateEffect(c)
+	e1:SetType(EFFECT_TYPE_SINGLE)
+	e1:SetCode(EFFECT_UPDATE_ATTACK)
+	e1:SetProperty(EFFECT_FLAG_CLIENT_HINT)
+	e1:SetDescription(1000)
+	e1:SetValue(0)
+	e1:SetReset(RESET_EVENT+RESETS_STANDARD)
+	c:RegisterEffect(e1)
+	local e2=Effect.CreateEffect(c)
+	e2:SetType(EFFECT_TYPE_FIELD)
+	e2:SetCode(EFFECT_HAND_LIMIT)
+	e2:SetProperty(EFFECT_FLAG_PLAYER_TARGET+EFFECT_FLAG_CLIENT_HINT)
+	e2:SetDescription(1001)
+	e2:SetTargetRange(1,0)
+	e2:SetValue(6)
+	Duel.RegisterEffect(e2,tp)
+	Duel.Hint(HINT_SELECTMSG,tp,1002)
+end

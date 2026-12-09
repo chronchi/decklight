@@ -239,7 +239,7 @@ def test_build_opening_skips_invalid(monkeypatch):
 
 def test_play_games_help_shows_new_flags():
     r = subprocess.run(
-        [sys.executable, str(ROOT / "scripts" / "play_games.py"), "--help"],
+        [sys.executable, str(ROOT / "scripts/train/play_games.py"), "--help"],
         capture_output=True, text=True, timeout=120, check=False,
     )
     assert r.returncode == 0

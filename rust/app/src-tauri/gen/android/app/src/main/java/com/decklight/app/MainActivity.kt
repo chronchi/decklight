@@ -1,11 +1,14 @@
 package com.decklight.app
 
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -72,6 +75,7 @@ class MainActivity : TauriActivity() {
     webView.addJavascriptInterface(ShareBridge(this), "DecklightShare")
     webView.addJavascriptInterface(DownloadJob.Bridge(this), "DecklightJobs")
     webView.addJavascriptInterface(ThemeBridge(), "DecklightTheme")
+    webView.addJavascriptInterface(LinkBridge(this), "DecklightLink")
     val cb = object : ConnectivityManager.NetworkCallback() {
       override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = notifyNet()
       override fun onLost(network: Network) = notifyNet()
@@ -110,6 +114,31 @@ class MainActivity : TauriActivity() {
             }
           )
         }
+      }
+    }
+  }
+
+  // Answer links leave Ask in the system browser: the WebView must not navigate to an external page (it also holds
+  // the local token). The web client validates first; this checks http(s) again and starts Intent.ACTION_VIEW.
+  private class LinkBridge(private val activity: MainActivity) {
+    @JavascriptInterface
+    fun open(url: String): Boolean {
+      val parsed = try {
+        Uri.parse(url)
+      } catch (e: Exception) {
+        return false
+      }
+      val scheme = parsed.scheme?.lowercase()
+      if (scheme != "http" && scheme != "https") return false
+      if (parsed.host.isNullOrEmpty()) return false
+      val intent = Intent(Intent.ACTION_VIEW, parsed).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      return try {
+        activity.startActivity(intent)
+        true
+      } catch (e: ActivityNotFoundException) {
+        false
+      } catch (e: Exception) {
+        false
       }
     }
   }

@@ -1,0 +1,38 @@
+{
+ "consumer": "engine.events.public_events (SPSUMMON + PLACE) with the redacted code",
+ "direct_query": "capture.json SPSUMMONING_facedown checkpoint: 0:4 MZONE seq 1 face-down (0x8), 0:4 seq 0 the earlier face-up special summon",
+ "events": [
+  [
+   2,
+   -1,
+   0,
+   0,
+   0,
+   0,
+   11,
+   3,
+   0,
+   0
+  ],
+  [
+   19,
+   -1,
+   0,
+   0,
+   0,
+   1,
+   18,
+   3,
+   0,
+   0
+  ]
+ ],
+ "negative_control": "using the raw MyCard code in the canonical row must stop the event row matching the redacted truth",
+ "public": [
+  true,
+  false
+ ],
+ "raw_mycard_code": 423706,
+ "type": 62,
+ "writer_note": "MyCard's raw frame carries code 423706; EDOPro redacts a face-down special summon's code to 0, so the canonical row's code is 0 and the raw actual code is recorded in the .json"
+}

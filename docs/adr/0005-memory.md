@@ -25,7 +25,7 @@ Memory is an experiment axis, like data size (gold-game saturation curve) and mo
 3. **Recurrence**: a variant with an LSTM/GRU over each seat's sequence of decision encodings (ygo-agent uses an
    LSTM), trained on per-game sequences (truncated BPTT). Built after 1-2 so it is compared against the best
    non-recurrent memory, i.e. does recurrence add anything once history and card knowledge are explicit?
-4. **Measurement**: the same gold BC job (`scripts/vast_bc_gold.sh`) with the memory variant as a parameter: gold
+4. **Measurement**: the same gold BC job (`scripts/train/vast/vast_bc_gold.sh`) with the memory variant as a parameter: gold
    agreement on held-out games (seen / unseen decks), old-data accuracy, the playtest (head-to-head vs base, vs
    ygo-agent, vs greedy/random, combo test, stuck rate) and the muse review of self-play games (errors / 100 decisions).
    Expect long-memory gains on mid/late-game decisions; report accuracy by turn bucket (turn 1, 2-3, 4+).

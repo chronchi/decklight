@@ -36,7 +36,7 @@ rules that kept results trustworthy.
     fine-tune whose best checkpoint is its initialization.
 - **Look at the games, not just the numbers.** Each step includes reading rendered games and decision-level
   statistics. That is how the hand-trap timing habits were found, and how search's noisy overrides were traced
-  (`scripts/audit/maxx_search.py`).
+  (`scripts/eval/audit/maxx_search.py`).
 - **No hand-written play rules.** Play flaws are fixed through data, rewards, the value function or the search's
   statistics, never by masking moves.
 - **Everything reproducible from git.** Launch scripts, analysis scripts and decisions live in the repository; large

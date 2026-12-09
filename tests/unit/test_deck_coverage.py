@@ -1,4 +1,4 @@
-"""deck_coverage.json (scripts/build_deck_coverage.py) is current and names real lobby decks."""
+"""deck_coverage.json (scripts/data/build_deck_coverage.py) is current and names real lobby decks."""
 
 import json
 from pathlib import Path
@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def test_committed_coverage_matches_a_rebuild():
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location("bdc", ROOT / "scripts" / "build_deck_coverage.py")
+    spec = importlib.util.spec_from_file_location("bdc", ROOT / "scripts/data/build_deck_coverage.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     assert json.loads(server.COVERAGE_PATH.read_text()) == json.loads(json.dumps(mod.build()))

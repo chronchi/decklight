@@ -1,4 +1,4 @@
-"""Generate the Rust sampling-walk fixtures (`rust/decklight-search/tests/fixtures/window_sampling.jsonl`).
+"""Generate the Rust sampling-walk fixtures (`rust/crates/decklight-search/tests/fixtures/window_sampling.jsonl`).
 
     uv run python scripts/app/gen_window_fixtures.py
 
@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
-OUT = ROOT / "rust/decklight-search/tests/fixtures/window_sampling.jsonl"
+OUT = ROOT / "rust/crates/decklight-search/tests/fixtures/window_sampling.jsonl"
 
 
 def bits(x: float) -> int:

@@ -1,0 +1,26 @@
+[package]
+name = "decklight-analysis"
+description = "The v2 game record model, its invariants and the decision table (docs/design/analysis-v1.md), shared by the CLI, the app's Ask tools and the corpus jobs"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[lib]
+name = "decklight_analysis"
+path = "src/lib.rs"
+
+[[bin]]
+name = "decklight-analyze"
+path = "src/bin/decklight-analyze.rs"
+
+[dependencies]
+ygoenv-sys = { path = "../../ygoenv-sys" }
+decklight-core = { path = "../decklight-core" }
+decklight-cards = { path = "../decklight-cards" }
+decklight-view = { path = "../decklight-view" }
+decklight-record = { path = "../decklight-record" }
+decklight-edopro = { path = "../decklight-edopro" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+flate2 = "1.1"
+sha2 = "0.10"

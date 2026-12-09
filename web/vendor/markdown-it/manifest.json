@@ -1,0 +1,17 @@
+{
+  "name": "markdown-it",
+  "version": "15.0.3",
+  "upstream": "https://github.com/markdown-it/markdown-it",
+  "source": "npm tarball markdown-it-15.0.3.tgz",
+  "source_url": "https://registry.npmjs.org/markdown-it/-/markdown-it-15.0.3.tgz",
+  "npm_integrity": "sha512-+Az7Ojz3iRGu8KYMvJ6xVhvrxP3eE+vEtJX75Ow88XBpcQNV/0lGX5ZynIIBftREo4DC2jsveAMDaeltmm8QvQ==",
+  "dist_path": "package/dist/browser/markdown-it.esm.min.mjs",
+  "vendored_file": "web/vendor/markdown-it/markdown-it.esm.min.mjs",
+  "license": "MIT",
+  "license_file": "web/vendor/markdown-it/LICENSE",
+  "dist_sha256": "d5432491790141da046b1197353705db03264f40b5727f3b4b591f5aba193e30",
+  "vendored_sha256": "40ee4f75f35a4c8d24f1d7a902f4c56a26da8bd9eec5bb02ad4a672d6ba05525",
+  "vendored_bytes": 124633,
+  "prepared": "2026-11-27",
+  "change": "Removed the trailing //# sourceMappingURL line; the bytes are otherwise the upstream browser ESM distribution."
+}

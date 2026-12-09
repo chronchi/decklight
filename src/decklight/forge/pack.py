@@ -24,6 +24,8 @@ from pathlib import Path
 import numpy as np
 from safetensors import safe_open
 
+from decklight.engine.obs_semantics import V1, canonical
+
 # NOTE: torch, safetensors.torch, decklight.decks.ydk, decklight.engine.obs and
 # decklight.model.ckpt are imported lazily inside the functions that need them,
 # so that importing this module (and validating a pack against a fingerprint)
@@ -111,6 +113,24 @@ def _read_args(metrics_path: Path) -> dict:
     return {}
 
 
+def _declared_semantics(args: dict) -> str:
+    """A release/fine-tune's observation semantics from its metrics args; a missing key is legacy v1."""
+    value = args.get("obs_semantics")
+    return V1 if value is None else canonical(value, "forge pack metrics args.obs_semantics")
+
+
+def _require_v1_forge(semantics: str, where: str) -> None:
+    """The forge-pack/2 format carries no observation-semantics field that preserves a v2 artifact.
+
+    v1 packs stay byte-compatible (no new compat key, same validator behavior). A v2 weights set or
+    release is refused here instead of being packed/labelled as v1 (ADR 0013 §4.3.1; review B5)."""
+    if semantics != V1:
+        raise ValueError(
+            f"{where}: observation semantics {semantics!r} is not supported by {PROTOCOL} "
+            "(v1 only; the pack format cannot carry player_view.v2 semantics)"
+        )
+
+
 def _arch_of(args: dict) -> dict:
     arch = dict(ARCH_DEFAULTS)
     for k in ARCH_KEYS:
@@ -166,6 +186,7 @@ def compat_fingerprint(release_metrics: Path, emb: Path, cards_db: Path | list[P
     from decklight.engine.obs import OBS_VERSION
 
     args = _read_args(Path(release_metrics))
+    _require_v1_forge(_declared_semantics(args), f"compat_fingerprint {release_metrics}")
     emb_p = Path(emb)
     return {
         "obs_version": OBS_VERSION,
@@ -190,11 +211,15 @@ def fingerprint_of(release_path: str | Path, name: str) -> dict:
 
     release_path = Path(release_path)
     state = load_state(release_path)
+    args = _read_args(release_path.parent / "metrics.jsonl")
+    _require_v1_forge(_declared_semantics(args), f"fingerprint_of {release_path}")
+    if "player_view" in state:
+        raise ValueError(f"fingerprint_of {release_path}: player_view.v2 weights are not supported by {PROTOCOL}")
     return {
         "release": name,
         "sha256": sha256_file(release_path),
         "obs_version": OBS_VERSION,
-        "arch": _arch_of(_read_args(release_path.parent / "metrics.jsonl")),
+        "arch": _arch_of(args),
         "tensors": {k: list(v.shape) for k, v in state.items() if torch.is_tensor(v)},
     }
 
@@ -240,16 +265,20 @@ def build_pack(*, ft_policy: Path, train_metrics: Path, release: Path, release_n
     release_metrics = release.parent / "metrics.jsonl"
     if not release_metrics.is_file():
         raise FileNotFoundError(f"{release_metrics} missing: cannot read the release architecture")
+    _require_v1_forge(_declared_semantics(_read_args(release_metrics)), f"build_pack {release_metrics}")
 
     import torch
     from safetensors.torch import save_file
+
+    state = _load_state_flat(ft_policy)
+    if "player_view" in state:
+        raise ValueError(f"build_pack {ft_policy}: player_view.v2 weights are not supported by {PROTOCOL}")
 
     out.mkdir(parents=True)
     (out / "policy").mkdir(parents=True)
     (out / "decks" / "train").mkdir(parents=True)
     (out / "decks" / "heldout").mkdir(parents=True)
 
-    state = _load_state_flat(ft_policy)
     fp16 = {k: v.half() if torch.is_tensor(v) and v.is_floating_point() else v for k, v in state.items()}
     weights = out / "policy" / "weights.safetensors"
     save_file(fp16, weights)
@@ -297,6 +326,10 @@ def migrate_pack(v1dir: str | Path, out: str | Path, license: str = "CC-BY-4.0")
     manifest = json.loads((v1dir / "pack.json").read_text(encoding="utf-8"))
     if manifest.get("protocol") != RETIRED:
         raise ValueError(f"migrate needs a {RETIRED} pack, has {manifest.get('protocol')!r}")
+    compat = manifest.get("compat")
+    if isinstance(compat, dict) and "obs_semantics" in compat:
+        _require_v1_forge(canonical(compat["obs_semantics"], f"migrate_pack {v1dir} compat.obs_semantics"),
+                          f"migrate_pack {v1dir}")
     import torch
     from safetensors.torch import save_file
 
@@ -304,6 +337,8 @@ def migrate_pack(v1dir: str | Path, out: str | Path, license: str = "CC-BY-4.0")
     state = torch.load(v1dir / "policy" / "best.pt", map_location="cpu", weights_only=True)
     if isinstance(state, dict) and isinstance(state.get("model"), dict):
         state = state["model"]
+    if "player_view" in state:
+        raise ValueError(f"migrate_pack {v1dir}: player_view.v2 weights are not supported by {PROTOCOL}")
     fp16 = {k: v.half() if torch.is_tensor(v) and v.is_floating_point() else v for k, v in state.items()}
 
     out.mkdir(parents=True)
@@ -456,6 +491,15 @@ def _validate_pack(pack: str | Path, release: str | Path | None = None, *, emb: 
             for k in ARCH_KEYS:
                 if k not in compat["arch"]:
                     _err(errors, f"pack.json compat.arch missing required key {k!r}")
+        if "obs_semantics" in compat:
+            try:
+                sem = canonical(compat["obs_semantics"], "pack.json compat.obs_semantics")
+            except ValueError as e:
+                _err(errors, str(e))
+            else:
+                if sem != V1:
+                    _err(errors, f"pack.json compat.obs_semantics {sem!r} is not supported by {PROTOCOL} "
+                                 "(v1 only)")
     tr = manifest.get("train")
     if isinstance(tr, dict):
         for key, typ in (("config", dict), ("seed", int), ("iterations", int), ("stop", str)):
@@ -660,6 +704,9 @@ def _validate_pack(pack: str | Path, release: str | Path | None = None, *, emb: 
                 _err(errors, f"policy/weights.safetensors unreadable: {e!r}")
                 wtensors = None
             if wtensors is not None:
+                if "player_view" in wtensors:
+                    _err(errors, f"policy/weights.safetensors carries player_view.v2 semantics, "
+                                 f"not supported by {PROTOCOL} (v1 only)")
                 for k in sorted(wtensors):
                     dt = wtensors[k].dtype
                     if dt != np.float16:
@@ -692,9 +739,18 @@ def _validate_pack(pack: str | Path, release: str | Path | None = None, *, emb: 
                         _err(errors, f"release {release} is not a flat state dict of tensors")
                         loaded = None
                     if isinstance(loaded, dict):
+                        if "player_view" in loaded:
+                            _err(errors, f"release {release} carries player_view.v2 semantics, "
+                                         f"not supported by {PROTOCOL} (v1 only)")
                         ref_t = {k: list(v.shape) for k, v in loaded.items()}
                         rel_metrics = Path(release).parent / "metrics.jsonl"
                         ref_arch = _arch_of(_read_args(rel_metrics)) if rel_metrics.is_file() else None
+                        if rel_metrics.is_file():
+                            try:
+                                _require_v1_forge(_declared_semantics(_read_args(rel_metrics)),
+                                                  f"release {release} metrics args")
+                            except ValueError as e:
+                                _err(errors, str(e))
                         ref_obs = None
                 elif fingerprint is not None:
                     try:
@@ -717,6 +773,19 @@ def _validate_pack(pack: str | Path, release: str | Path | None = None, *, emb: 
                         if not ok:
                             _err(errors, f"fingerprint {fingerprint} is not a fingerprint_of() file")
                         else:
+                            if "player_view" in fp["tensors"]:
+                                _err(errors, f"fingerprint {fingerprint} describes player_view.v2 weights, "
+                                             f"not supported by {PROTOCOL} (v1 only)")
+                            if "obs_semantics" in fp:
+                                try:
+                                    sem = canonical(fp["obs_semantics"],
+                                                    f"fingerprint {fingerprint} obs_semantics")
+                                except ValueError as e:
+                                    _err(errors, str(e))
+                                else:
+                                    if sem != V1:
+                                        _err(errors, f"fingerprint {fingerprint} declares obs semantics "
+                                                     f"{sem!r}, not supported by {PROTOCOL} (v1 only)")
                             ref_t = fp["tensors"]
                             ref_arch = fp["arch"]
                             ref_obs = fp["obs_version"]

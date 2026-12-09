@@ -1,0 +1,29 @@
+{
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "edopro_fields": {
+  "cards": [
+   {
+    "code": 55144522,
+    "position": 10
+   }
+  ],
+  "count": 1,
+  "player": 0
+ },
+ "expected_hex": "5a00010000004a7049030a000000",
+ "mycard_fields": {
+  "cards": [
+   {
+    "code": 55144522,
+    "face_up_bit": false
+   }
+  ],
+  "count": 1,
+  "player": 0
+ },
+ "mycard_length": 7,
+ "name": "DRAW",
+ "type": 90,
+ "writer": "operations.cpp:399-404",
+ "writer_note": "MyCard writes count u8 and a code with bit 31 for a face-up draw; our writer writes count u32 and (code, position), 0x05 face-up / 0x0A face-down (operations.cpp:482-488)."
+}

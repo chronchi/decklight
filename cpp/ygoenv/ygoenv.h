@@ -11,6 +11,7 @@
 #include <thread>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -87,6 +88,25 @@ struct DuelConfig {
   // order); we pass the list index, so core field::add_card puts the second card at the bottom (sequence 1).
   // Replays made by EDOPro servers need their way (NOTEBOOK 2026-11-01 "A2b-2").
   bool edopro_add = false;
+  // Creation order for belief-replay worlds (tsoj's `setup_duel` default): (team, LOCATION_*, code) in the
+  // order the cards are created (sequence 0 each), then main0/main1 and extra0/extra1 are applied as the
+  // pile orders. Card ids (= effect ids, so the order of simultaneous triggers) follow creation order.
+  // Needs the Rust core (OCG_ExtSetLocationOrder); the C++ core throws.
+  std::vector<std::array<uint32_t, 3>> creation;
+  // Pile orders by unique card id (bottom first) when known; they preserve the reconstruction's copy
+  // identities (duplicate codes) so the response stream's indices resolve to the same cards.
+  // Index: team * 2 + (0 = main deck, 1 = Extra Deck).
+  std::array<std::vector<uint32_t>, 4> order_ids;
+  // The observed coin/dice/shuffle/random-select outcomes of the world (belief replay): queued
+  // before the duel starts so our replay of the same response stream comes out the same.
+  struct ForcedShuffle {
+    uint32_t player = 0, location = 0;
+    std::vector<uint32_t> codes;
+  };
+  std::vector<ForcedShuffle> forced_shuffles;
+  std::vector<std::vector<uint32_t>> forced_set_shuffles;
+  std::vector<int32_t> forced_coins, forced_dice;
+  std::vector<std::array<uint32_t, 4>> forced_random_selects;
 };
 
 struct CardState {
@@ -114,12 +134,24 @@ struct DebugCard {
   uint32_t controller = 0, location = 0, sequence = 0;
   uint32_t position = 0, code = 0, cardid = 0;
   bool is_public = false;
-  uint8_t known = 0;  // hand_known_: 1 = the other player knows this HAND card's identity
+  uint8_t known = 0;  // hand_slot_: 1 = the other player can point at this HAND card (knows its identity)
 };
+
+// The viewer's bookkeeping an adopted world starts from (Env::viewer_book / Env::adopt): exactly the
+// fields Env::adopt and the adopting Duel take from the source, serialized so a world can be adopted
+// from another core's env (the real duel on the C++ core, the world on the Rust core: the two
+// modules' types cannot share objects, shared-engine plan step 2 C). Defined below (it uses the
+// history-row layout) but the adopting Duel ctor only needs the declaration.
+struct ViewerBook;
 
 class Duel {
  public:
   Duel(Engine& engine, const DuelConfig& config);
+  // Belief adopt (wsp): own a core duel built by the in-process reconstruction (`OCG_ExtBeliefAdopt`)
+  // and take the message-derived state from the viewer's `book` (the viewer's real env: what the
+  // viewer saw is identical in every consistent world). Pending message via `set_pending`.
+  Duel(Engine& engine, const DuelConfig& config, OCG_Duel adopted, const ViewerBook& book);
+  void set_pending(const Bytes& msg);
   ~Duel();
   Duel(const Duel&) = delete;
   Duel& operator=(const Duel&) = delete;
@@ -134,6 +166,12 @@ class Duel {
     std::vector<std::optional<CardState>> query_location(uint8_t controller, uint32_t location);
     Bytes query_field() const;
     std::vector<DebugCard> cards_debug();  // every card of both players (DECK/HAND/MZONE/SZONE/GRAVE/REMOVED/EXTRA)
+    // Honest-search root reshuffle (search/determinize.py root_reshuffle): permute the cards still in player `p`'s
+    // deck with our own splitmix64 Fisher-Yates (same multiset, so the public state is unchanged; no core RNG, no
+    // message), fix up `sequence` and clear a pending core shuffle. `keep_top` leaves the top card (back()) in place.
+    void shuffle_main(uint8_t p, uint64_t seed, bool keep_top = false);
+    // Replace the duel's RNG state: future coin/dice/effect shuffles then differ per world (the C core has no API).
+    void reseed_rng(uint64_t seed);
     Bytes query_location_raw(uint8_t controller, uint32_t location, uint32_t flags) const;
     const Bytes* pending_msg() const { return has_pending_ ? &pending_ : nullptr; }
 
@@ -155,7 +193,11 @@ class Duel {
    // knows the card's identity (+ the true codes, for the shuffle realignment). Lockstep with
    // HandMemory in src/decklight/engine/knowledge.py.
    std::vector<uint8_t> hand_known_[2];
+   std::vector<uint8_t> hand_slot_[2];   // the other player can point at this card (no shuffle since)
    std::vector<uint32_t> hand_codes_[2];
+   std::map<uint32_t, int> hand_maybe_[2];  // floating codes after an unseen exit from the hand
+   std::vector<uint32_t> hand_floating(int p) const;  // known, slot unknown; sorted
+   std::vector<uint32_t> hand_maybe(int p) const;     // sorted, with multiplicity
    int knowledge_resyncs_ = 0;
    int knowledge_resyncs() const { return knowledge_resyncs_; }
 
@@ -170,6 +212,7 @@ class Duel {
    void emit_events(const uint8_t* m, uint32_t size);  // public_events of one message into `events`
    std::vector<std::array<uint32_t, 3>> attack_fix_;   // (event index, con, seq): attacker codes, after the batch
    void track_message(const uint8_t* m, uint32_t size);  // fold one raw message into hand_known_
+   void unmaybe(uint8_t p, uint32_t code);
    void guard_knowledge();  // resync guard: lengths vs queried hand sizes at every decision
   bool load_script(const std::string& name);
   static int read_script(void* payload, OCG_Duel duel, const char* name);
@@ -307,6 +350,28 @@ HistoryEntry history_entry(const Board& board, const Option& opt, int msg_type, 
 // One recorded entry as seen by `me` (shared by the v1 and the long salient window).
 void write_history_row(int32_t* o, const HistoryEntry& e, int me, int turn);
 
+// The viewer's bookkeeping an adopted world starts from (Env::viewer_book / Env::adopt): exactly the
+// fields Env::adopt and the adopting Duel take from the source.
+struct ViewerBook {
+  // Duel: what the observation encoder and the knowledge memory derive from the viewer's message stream.
+  int32_t turn = 0, turn_player = 0, first_player = -1, phase = 0, chain_len = 0, knowledge_resyncs = 0;
+  std::vector<std::array<int32_t, HLOG_COLS>> events;
+  std::array<std::vector<uint8_t>, 2> hand_known, hand_slot;
+  std::array<std::vector<uint32_t>, 2> hand_codes;
+  std::array<std::map<uint32_t, int>, 2> hand_maybe;
+  // Env: the recorded windows and the prompt ordinal.
+  std::vector<HistoryEntry> history, ohist;
+  std::vector<uint8_t> ohist_event;  // per ohist entry: 1 = public event, 0 = decision
+  uint64_t events_seen = 0;
+  int64_t dec_seq = 0;
+};
+
+// Versioned, self-describing binary of a ViewerBook: magic + version + every container's length,
+// fixed-width little-endian ints. `decode` throws a clear std::runtime_error on a wrong magic, an
+// unknown version, a truncated or an over-long input.
+Bytes encode_viewer_book(const ViewerBook& book);
+ViewerBook decode_viewer_book(const Bytes& bytes);
+
 // ---------------------------------------------------------------- env
 
 class Env {
@@ -323,7 +388,35 @@ class Env {
    // `obs` is untouched then). Throws `std::out_of_range` on an out-of-range index, exactly
    // like `step` (the Python callers count that as `replay_error`).
    bool replay(const std::vector<int>& choices, Obs& obs);
-   // Semantic replay (Determinizer.sample's inner loop): reset, then for each (key, rank)
+   // Belief-replay world: reset, then apply each core response (hex) exactly; single-option
+  // decisions the reconstruction answered are matched against their trace entry. Throws when a
+  // response is not offered at the current decision (the world's state or creation order differs).
+  bool replay_raw(const std::vector<std::string>& responses_hex, Obs& obs);
+  // Belief adopt (wsp): make `source`'s duel state (history windows, card knowledge, turn/phase/
+  // events) the bookkeeping of a NEW env whose core is the reconstruction's own duel (`handle`
+  // from the in-process `belief_adopt`, pending prompt `pending_hex`). The adopted duel is at the
+  // viewer's next decision; `obs` is its observation (false when the duel has no decision).
+  //
+  // `viewer` is the searcher's seat whose observation `source` is. Rows and identities copied from
+  // `source` that the viewer never saw (a decision by the other seat that was not public, a hand
+  // card's code the viewer never learned) are BLANKED: the world may fill the other seat's
+  // observation (rollouts), and its simulated opponent must not read the real opponent's private
+  // actions or cards. Rows and identities created in the world afterwards are untouched. The
+  // pending message must belong to `viewer` (the reconstruction stops at its prompt).
+  static std::unique_ptr<Env> adopt(Engine& engine, DuelConfig config, const Env& source, int viewer,
+                                    uint64_t handle, const std::string& pending_hex, bool auto_single, Obs& obs);
+  // The same, from the source env's serialized `viewer_book()`: the source env then lives in another
+  // core's extension module (the real duel on the C++ core, the world on the Rust core), where its
+  // types cannot be passed here. One implementation: the Env overload encodes and calls this. The
+  // C++-core build throws (the reconstruction's duel is a Rust `OCG_Duel`).
+  static std::unique_ptr<Env> adopt(Engine& engine, DuelConfig config, const Bytes& book, int viewer,
+                                    uint64_t handle, const std::string& pending_hex, bool auto_single, Obs& obs);
+  // Everything an adopted world takes from `source` (the fields above), versioned and serialized.
+  // Throws when the env has no duel (a book is only meaningful once one is running).
+  Bytes viewer_book() const;
+  // The seat `source` was observed from for an adopted world (-1 for a normal env).
+  int adopted_viewer() const { return viewer_; }
+  // Semantic replay (Determinizer.sample's inner loop): reset, then for each (key, rank)
    // find the legal option whose option_row columns [0,2,3,4,5,6,7,8] equal key, taking the
    // rank-th copy or the last copy when fewer exist (exactly `find_by_key_rank`), step it
    // and record the resolved index. Stops at the first failure. Returns (num resolved,
@@ -343,13 +436,21 @@ class Env {
 
     bool done() const { return duel_->ended; }
     int winner() const { return duel_->winner; }
-    int player() const { return dec_->player; }
+    // The seat to act. Throws when there is no pending decision (the duel is over or not started):
+    // it used to read the null decision and segfault (shared-engine step 2 C).
+    int player() const;
     int num_options() const { return static_cast<int>(opts_.size()); }
     const Duel& duel() const { return *duel_; }
     void set_record_trace(bool on) {
       record_trace_ = on;
       if (duel_) duel_->record_trace = on;
     }
+    // Root reshuffle + core-RNG reseed of both decks (search/determinize.py root_reshuffle). Applied at a pending
+    // decision, after the root obs check; it changes no observation and no option (deck cards are not obs rows and a
+    // response resolves against core.select_cards pointers), only the future draw order and random stream. Throws
+    // when there is no duel or no decision: a silent no-op would give a world the true draw order.
+    void shuffle_decks(uint64_t seed);
+    void reseed(uint64_t seed);
     bool has_duel() const { return static_cast<bool>(duel_); }
     bool has_decision() const { return static_cast<bool>(dec_); }
     int msg_type() const { return dec_ ? dec_->msg_type : -1; }
@@ -369,6 +470,8 @@ class Env {
     }
     const std::vector<int>& get_choices() const { return choices; }
     int knowledge_resyncs() const { return duel_->knowledge_resyncs(); }
+    std::vector<uint32_t> hand_floating(int p) const { return duel_->hand_floating(p); }
+    std::vector<uint32_t> hand_maybe(int p) const { return duel_->hand_maybe(p); }
     int history_len() const { return static_cast<int>(history_.size()); }
     std::vector<DebugCard> cards() { return duel_->cards_debug(); }
    // A full, independent copy at the current decision (Rust build only; the C++
@@ -385,6 +488,12 @@ class Env {
 
   std::vector<int> choices;
   int decisions = 0, truncated = 0;
+  // Core prompts answered so far (one per core response, not per step: a multi-pick selection
+  // is several steps). The belief-replay bridge names a decision's cut by this ordinal.
+  int core_responses() const { return duel_ ? static_cast<int>(duel_->responses.size()) : 0; }
+  // Every core response submitted so far, as hex (the belief-replay bridge's `items` dump
+  // replays the prefix with these bytes; our step choices are not 1:1 with core responses).
+  std::vector<std::string> core_responses_hex() const;
 
  private:
   Engine& engine_;
@@ -399,6 +508,7 @@ class Env {
   std::vector<HistoryEntry> ohist_;    // decisions + the duel's public events, in order (obs_history)
   std::vector<uint8_t> ohist_event_;   // per ohist_ entry: 1 = public event, 0 = decision
   size_t events_seen_ = 0;             // duel_->events consumed into ohist_
+  int viewer_ = -1;                    // adopted worlds: the searcher's seat (foreign private rows blanked)
   void pull_events();
   void clear_ohist() { ohist_.clear(); ohist_event_.clear(); events_seen_ = 0; }
   Prof prof_;
@@ -413,6 +523,7 @@ class Env {
    friend struct LightScope;
 
    void next_decision();
+   bool adopt_pending();  // build dec_/opts_ from the adopted duel's pending message (no advance)
    std::set<uint32_t> known_codes(int p);
    void take(int index, bool record);
    bool settle(Obs& obs);
@@ -431,6 +542,13 @@ class Env {
    // effects to settle(); only the Obs fill is skipped.
    bool settle_fast();
    void fill_obs(Obs& obs);
+
+ public:
+  // The current pending decision's observation (false when the duel ended). The belief-world test
+  // compares a world's root keys with the true game's.
+  bool current_obs(Obs& obs);
+
+ private:
    void fill_history(Obs& obs, int me) const;
 };
 
@@ -490,6 +608,13 @@ class VecEnv {
   // Pass-rate curriculum: draw DAGS starts proportionally to `weights` (len == len(starts),
   // each >= 0, sum > 0) instead of uniformly. No call = uniform = bit-identical to before.
   void set_start_weights(std::vector<double> weights);
+  // Grouped starts (GRPO): each new non-scheduled episode consumes the next index of `start_indices`
+  // (indices into the `starts` list, which may also hold synthetic fresh starts: empty prefix with
+  // already-shuffled mains) and records a unique group id in `group[i]` = plan base + cursor /
+  // `group_size`. Mutex-protected: worker threads consume one entry each. A new plan gets fresh ids
+  // (monotonic counter), so a group id never collides with an older plan's. When the plan is
+  // exhausted the episode starts normally with group = -1. No call = no grouping = bit-identical.
+  void set_start_plan(std::vector<int32_t> start_indices, int group_size);
   int64_t dags_used() const { return dags_used_.load(); }
   int64_t dags_bad() const { return dags_bad_.load(); }
   // Cut an episode after n decisions (0 = never): it finishes with winner TRUNCATED_WINNER (RL rollouts).
@@ -525,6 +650,7 @@ class VecEnv {
   std::vector<uint64_t> deal_seed;  // duel seed of the episode now in env i (0: idle; DAGS: the start's seed)
   std::vector<int32_t> start;      // start[i]: index into the starts list of the DAGS episode
                                    // now in env i (-1: not a DAGS episode)
+  std::vector<int32_t> group;      // group[i]: grouped-start id of the episode now in env i (-1: ungrouped)
 
  private:
   Engine& engine_;
@@ -542,6 +668,15 @@ class VecEnv {
   double dags_p_ = 0.0;
   std::vector<double> start_cum_;  // cumulative start weights (empty = uniform, bit-identical)
   double start_total_ = 0.0;
+  // Grouped starts (set_start_plan): shared cursor over plan_indices_ (mutex-protected) and a
+  // monotonic group counter so every plan push gets fresh ids.
+  std::vector<int32_t> plan_indices_;
+  size_t plan_cursor_ = 0;
+  int plan_group_size_ = 1;
+  int64_t plan_base_ = 0;
+  bool plan_active_ = false;
+  int64_t group_next_ = 0;
+  mutable std::mutex plan_mu_;
   double ga_p_ = 0.0;
   int ga_start_ = 0, ga_count_ = 0;
   bool ga_mixed_ = false;
@@ -573,6 +708,8 @@ class VecEnv {
   void work(int i, int32_t action, bool reset_flag);
   void start_episode(int i);
   bool try_dags(int i, Episode& ep);  // true = a prefix start was installed (dags[i] = 1)
+  bool try_plan_start(int i, Episode& ep);  // true = the next planned start was installed (group[i] >= 0)
+  bool install_start(int i, size_t idx, Episode& ep);  // builds/replays starts_[idx]; false = bad start
   void require_all_held() const;
 };
 

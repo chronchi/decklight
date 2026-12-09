@@ -1,0 +1,25 @@
+{
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "edopro_fields": {
+  "codes": [
+   84013237,
+   89631139
+  ],
+  "count": 2,
+  "player": 0
+ },
+ "expected_hex": "270002000000b5f00105a3a95705",
+ "mycard_fields": {
+  "codes": [
+   84013237,
+   89631139
+  ],
+  "count": 2,
+  "player": 0
+ },
+ "mycard_length": 11,
+ "name": "SHUFFLE_EXTRA",
+ "type": 39,
+ "writer": "field.cpp:972-977",
+ "writer_note": "MyCard writes count u8; our writer count u32. No face-up flags or old indices."
+}

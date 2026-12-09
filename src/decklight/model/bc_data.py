@@ -15,6 +15,17 @@ from pathlib import Path
 
 import numpy as np
 
+from decklight.engine.obs_semantics import (
+    OBS_VERSION_V1,
+    OBS_VERSION_V2,
+    V1,
+    ObsSemanticsError,
+    canonical,
+    require_semantics,
+    semantics_of_version,
+    version,
+)
+
 OBS_KEYS = (
     "cards",
     "card_mask",
@@ -37,6 +48,117 @@ OBS_HISTORY_KEYS = ("obs_history", "obs_history_mask")
 # Gumbel-style soft targets (train_bc --soft-targets): per-sample search candidates and their
 # selection scores. Fixed width K (current search data: k <= 4 candidates); -1-padded indices.
 SOFT_K = 8
+
+# Observation semantics (ADR 0013 §4.3.1): a named v1/player_view.v2 tag carried by each shard and
+# validated against its rows' global[23]. Shards written before this key are v1.
+SEMANTICS_KEY = "semantics"
+
+
+def _tag_column(global_array, where: str):
+    """The ``global[23]`` tag column of one row (``[24]``) or a batch (``[N, 24]``), or None when absent.
+
+    The column must be an integer array: a float/bool/object column is malformed (``1.5`` and even ``1.0``
+    are refused; real v1 arrays are int32), and any other rank is refused rather than silently ignored.
+    """
+    if global_array is None:
+        return None
+    g = np.asarray(global_array)
+    if g.ndim == 1:
+        if g.size <= 23:
+            raise ObsSemanticsError(f"{where}: global array has no version column 23 (shape {g.shape})")
+        col = g[23:24]
+    elif g.ndim == 2:
+        if g.shape[1] <= 23:
+            raise ObsSemanticsError(f"{where}: global array has no version column 23 (shape {g.shape})")
+        col = g[:, 23]
+    else:
+        raise ObsSemanticsError(f"{where}: global must be [24] or [N,24], got shape {g.shape}")
+    if col.dtype.kind not in "iu":
+        raise ObsSemanticsError(
+            f"{where}: global[23] tags must be integers, got dtype {col.dtype} "
+            "(a float/fractional tag is malformed, not a v1 or v2 tag)"
+        )
+    return col
+
+
+def _row_tags(col, where: str) -> list[int]:
+    """The distinct integer tags of a ``_tag_column`` result (dtype already checked)."""
+    return sorted({int(t) for t in col})
+
+
+def row_semantics(global_array, semantics: str = V1, where: str = "shard rows") -> str:
+    """Check that every row of a `global` array carries the expected ``global[23]`` version tag.
+
+    Accepts one row ([24]) or a batch ([N, 24]). A missing array is v1 legacy data (synthetic shards) and is
+    not checked; a v2 declaration without tags is refused. Raises ObsSemanticsError on a mismatched,
+    unknown or malformed (non-integer) row tag. Empty rows carry no evidence: they stay acceptable for v1
+    (legitimately empty legacy data) but cannot satisfy a v2 declaration.
+    """
+    sem = canonical(semantics, where)
+    want = version(sem, where)
+    col = _tag_column(global_array, where)
+    if col is None:
+        if want != OBS_VERSION_V1:
+            raise ObsSemanticsError(
+                f"{where}: {sem} needs global[23] row tags, but the sample has no global array"
+            )
+        return sem
+    if col.size == 0:
+        if want != OBS_VERSION_V1:
+            raise ObsSemanticsError(
+                f"{where}: empty rows carry no {sem} global[23] tags; an empty sample set cannot evidence it"
+            )
+        return sem
+    tags = _row_tags(col, where)
+    if tags != [want]:
+        raise ObsSemanticsError(
+            f"{where}: global[23] row tags {tags} do not match the declared semantics {sem!r} (v{want})"
+        )
+    return sem
+
+
+def reject_unlabelled_v2_rows(global_array, where: str = "shard rows") -> None:
+    """Refuse any v2 row (``global[23] == 2``) in data that declares no semantics metadata.
+
+    Proven legacy artifacts predate the tag contract: their ``global[23]`` may hold unrelated junk, so
+    an untagged sample without a v2 tag stays loadable as v1. A v2 row, however, is unambiguous
+    evidence of a v2 artifact that lost (or never carried) its name, and a v1/v2 mixture must never be
+    relabelled v1 row by row. Same check at the shard directory and batch entry points.
+    """
+    col = _tag_column(global_array, where)
+    if col is None or col.size == 0:
+        return
+    if np.any(col == OBS_VERSION_V2):
+        tags = _row_tags(col, where)
+        raise ObsSemanticsError(
+            f"{where}: v2 rows in global[23] tags {tags} without semantics metadata "
+            "(a v2 shard or batch must declare it; rebuild the artifact)"
+        )
+
+
+def _validate_shard_semantics(data: dict, expected: str | None, where: str) -> str | None:
+    """Pop a shard directory's `semantics` metadata, validate it against its rows, return the name.
+
+    Absent metadata is the proven legacy v1 path: the legacy shards predate the tag contract and are
+    accepted as v1 without re-interpreting unrelated rows (any v2 row without metadata is refused,
+    mixtures included); a v2 request refuses them. Present metadata must be one of the known names,
+    identical across the directory, and match every row's global[23] tag. `expected` (a caller
+    request) must match the stored value.
+    """
+    raw = data.pop(SEMANTICS_KEY, None)
+    if raw is None:
+        if expected is not None:
+            require_semantics(V1, expected, f"{where} (metadata-free shards are v1)")
+        reject_unlabelled_v2_rows(data.get("global"), f"{where} (legacy rows)")
+        return None
+    vals = sorted({str(v) for v in np.asarray(raw).reshape(-1)})
+    if len(vals) != 1:
+        raise ObsSemanticsError(f"{where}: mixed obs semantics across shards: {vals}")
+    stored = canonical(vals[0], f"{where} shard metadata")
+    if expected is not None:
+        require_semantics(stored, expected, where)
+    row_semantics(data.get("global"), stored, f"{where} rows")
+    return stored
 
 # Option-row columns (docs/design/action_spec.md): 0 kind, 1 card row, 2 code, 3 effect_code,
 # 4 effect_idx, 5 arg, 6 msg, 7 location, 8 controller, 9 step.
@@ -146,8 +268,8 @@ def load_exclusions(specs: list[str]) -> list[tuple[str, set[str], set[str]]]:
     """Retrain stage D exclusions. Each spec is `<globs>@<file>`: records in files matching the globs are dropped
     when their line_id is listed in the file. `<globs>` is comma-separated; a `!` glob excludes (e.g.
     `data/demos/*,!*/strict-d/*`: every record file except the strict re-verified ones). A `.jsonl` file lists exact record ids (`{"line": id}` rows, the
-    hand-trap drops of scripts/audit/handtrap_class.py); a `.json` file maps source -> {"lines": [base line ids]}
-    (scripts/audit/strict_junk.py: lines replaced by their strict re-verification), matched on the base id."""
+    hand-trap drops of scripts/eval/audit/handtrap_class.py); a `.json` file maps source -> {"lines": [base line ids]}
+    (scripts/eval/audit/strict_junk.py: lines replaced by their strict re-verification), matched on the base id."""
     import json
 
     out = []
@@ -201,9 +323,19 @@ def _shard_one(job: tuple[str, str, str]) -> tuple[str, int]:
     alive: list = []  # keeps every keyed log referenced: id() of a freed array can be reused by a later record's log
     running = 0
     has_log = True
+    shard_sem: str | None = None  # one observation semantics per shard file (ADR 0013 §4.3.1)
     for obs, a, w, meta in iter_samples(_ENGINE, Path(src_file), strict=strict, skip=_skip_for(src_file, excl)):
         for k in OBS_KEYS:
             cols[k].append(obs[k])
+        # No int(): a float/tampered tag must be refused, not truncated into a valid version.
+        tag_col = _tag_column(obs["global"], f"record row in {src_file}")
+        if tag_col.size != 1:
+            raise ValueError(f"record row must carry one global[23] tag, got {tag_col.size}: {src_file}")
+        obs_sem = semantics_of_version(tag_col[0], f"record row in {src_file}")
+        if shard_sem is None:
+            shard_sem = obs_sem
+        elif obs_sem != shard_sem:
+            raise ValueError(f"mixed obs semantics {shard_sem!r}/{obs_sem!r} in one file: {src_file}")
         hk = all(k in obs for k in KNOWN_KEYS)
         if has_known is None:
             has_known = hk
@@ -287,6 +419,7 @@ def _shard_one(job: tuple[str, str, str]) -> tuple[str, int]:
         deck=np.array(deck),
         kind=np.array(kind),
         src=np.array([src_tag] * len(action)),
+        semantics=np.array([shard_sem]),
         **extra,
     )
     return out_file, len(action)
@@ -341,14 +474,23 @@ def _npz_headers(path: Path) -> dict[str, tuple[tuple[int, ...], np.dtype]]:
     return out
 
 
-def load_shards(shard_dir: Path) -> dict[str, np.ndarray]:
-    """All shards of a directory, concatenated. Current shards (kind, equiv, hlog everywhere) are read one file at a
-    time into preallocated arrays: peak RAM ~ the result, not twice it (15 GB boxes OOMed on 619k samples, 2026-10-05).
-    Older or mixed directories take the simple path below."""
+def load_shards(shard_dir: Path, semantics: str | None = V1) -> dict[str, np.ndarray]:
+    """All shards of a directory, concatenated. Current shards (kind and equiv everywhere; hlog in all or none, absent
+    in MyCard human shards) are read one file at a time into preallocated arrays: peak RAM ~ the result, not twice it (15 GB boxes OOMed on 619k samples, 2026-10-05).
+    Older or mixed directories take the simple path below.
+
+    Observation semantics (ADR 0013 §4.3.1): a shard directory must be one named semantics. Shards written
+    before the metadata existed are proven legacy v1 and stay loadable (legitimately empty dirs included);
+    any v2 row without metadata — all-v2 or a v1/v2 mixture — is refused. `semantics` is the caller's
+    expected name (default v1);
+    pass None to accept either name as long as the directory is internally consistent. A v2 directory needs
+    `semantics="player_view.v2"` explicitly. Metadata that disagrees with the rows, a mixed directory, an
+    unknown name, a malformed (non-integer) tag and a v2 declaration with no v2 rows all raise
+    `ObsSemanticsError` before any batch is built. The validated name is returned under `SEMANTICS_KEY`."""
     files = sorted(shard_dir.glob("*.npz"))
     heads = [_npz_headers(f) for f in files]
     keys = set(heads[0]) if heads else set()
-    if heads and all(set(h) == keys for h in heads) and {"kind", "equiv", "hlog"} <= keys:
+    if heads and all(set(h) == keys for h in heads) and {"kind", "equiv"} <= keys:
         n = {k: sum(h[k][0][0] for h in heads) for k in keys}
         out = {k: np.empty((n[k], *heads[0][k][0][1:]), np.result_type(*(h[k][1] for h in heads))) for k in keys}
         pos = dict.fromkeys(keys, 0)
@@ -361,7 +503,10 @@ def load_shards(shard_dir: Path) -> dict[str, np.ndarray]:
                         a = a + hlog_off
                     out[k][pos[k] : pos[k] + len(a)] = a
                     pos[k] += len(a)
-                hlog_off += len(z["hlog"])
+                hlog_off += len(z["hlog"]) if "hlog" in keys else 0
+        stored = _validate_shard_semantics(out, semantics, str(shard_dir))
+        if stored is not None:
+            out[SEMANTICS_KEY] = np.array([stored])
         return out
     parts = [dict(np.load(p)) for p in files]
     for p in parts:  # backward compat: shards written before kind tags existed
@@ -393,8 +538,18 @@ def load_shards(shard_dir: Path) -> dict[str, np.ndarray]:
             ends.append(p["hlog_end"] + off)
             off += len(p["hlog"])
         out = {"hlog_start": np.concatenate(starts), "hlog_end": np.concatenate(ends)}
-        return {**{k: np.concatenate([p[k] for p in parts]) for k in parts[0] if k not in out}, **out}
-    return {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
+        out = {**{k: np.concatenate([p[k] for p in parts]) for k in parts[0] if k not in out}, **out}
+    else:
+        out = {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
+    if any(SEMANTICS_KEY in p for p in parts):  # a part without metadata is legacy v1, not "absent"
+        out[SEMANTICS_KEY] = np.array(
+            [str(v) for p in parts
+             for v in (np.asarray(p[SEMANTICS_KEY]).reshape(-1) if SEMANTICS_KEY in p else [V1])]
+        )
+    stored = _validate_shard_semantics(out, semantics, str(shard_dir))
+    if stored is not None:
+        out[SEMANTICS_KEY] = np.array([stored])
+    return out
 
 
 _ROOT = Path(__file__).resolve().parents[3]

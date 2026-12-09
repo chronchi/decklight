@@ -1,6 +1,6 @@
 //! Rust side of `cpp/ygoenv/capi.h`: the raw C ABI, a `#[repr(C)]` mirror of `ygo::Obs` (checked against the C++
 //! layout at runtime by [`check_layout`]), and thin owning wrappers [`Engine`] and [`Env`].
-use std::ffi::{CString, c_char, c_int};
+use std::ffi::{CStr, CString, c_char, c_int};
 use std::marker::PhantomData;
 
 pub const OBS_VERSION: u32 = 1;
@@ -58,92 +58,168 @@ pub struct RawDecision {
     _p: [u8; 0],
 }
 
-unsafe extern "C" {
-    pub fn ygo_obs_version() -> u32;
-    pub fn ygo_obs_size() -> usize;
-    pub fn ygo_obs_offset(field: u32) -> usize;
-    pub fn ygo_engine_new() -> *mut RawEngine;
-    pub fn ygo_engine_free(e: *mut RawEngine);
-    pub fn ygo_engine_set_precompile(e: *mut RawEngine, on: c_int);
-    pub fn ygo_engine_add_card(
-        e: *mut RawEngine, code: u32, alias: u32, setcodes: *const u16, n_setcodes: usize, type_: u32, level: u32,
-        attribute: u32, race: u64, attack: i32, defense: i32, lscale: u32, rscale: u32, link_marker: u32,
-    );
-    pub fn ygo_engine_set_script(e: *mut RawEngine, name: *const c_char, path: *const c_char);
-    pub fn ygo_engine_set_script_range(
-        e: *mut RawEngine, name: *const c_char, path: *const c_char, offset: u64, len: u32,
-    );
-    pub fn ygo_engine_script(e: *mut RawEngine, name: *const c_char, buf: *mut u8, cap: usize) -> usize;
-    pub fn ygo_engine_finalize(e: *mut RawEngine);
-    pub fn ygo_engine_num_cards(e: *const RawEngine) -> usize;
-    pub fn ygo_engine_card_type(e: *const RawEngine, code: u32, type_: *mut u32) -> c_int;
-    pub fn ygo_env_new(
-        e: *mut RawEngine, main0: *const u32, n_main0: usize, extra0: *const u32, n_extra0: usize, main1: *const u32,
-        n_main1: usize, extra1: *const u32, n_extra1: usize, seed: u64, flags: u64, lp: u32, hand: u32, draw: u32,
-        seed_state: *const u64, n_seed_state: usize, team_order: *const u8, n_team_order: usize,
-        edopro_add: c_int, auto_single: c_int, err: *mut c_char, err_len: usize,
-    ) -> *mut RawEnv;
-    pub fn ygo_env_free(env: *mut RawEnv);
-    pub fn ygo_env_reset(env: *mut RawEnv, obs: *mut Obs, err: *mut c_char, err_len: usize) -> c_int;
-    pub fn ygo_env_step(env: *mut RawEnv, index: i32, obs: *mut Obs, err: *mut c_char, err_len: usize) -> c_int;
-    pub fn ygo_env_num_options(env: *const RawEnv) -> i32;
-    pub fn ygo_env_player(env: *const RawEnv) -> i32;
-    pub fn ygo_env_done(env: *const RawEnv) -> i32;
-    pub fn ygo_env_winner(env: *const RawEnv) -> i32;
-    pub fn ygo_env_decisions(env: *const RawEnv) -> i32;
-    pub fn ygo_env_truncated(env: *const RawEnv) -> i32;
-    pub fn ygo_env_num_errors(env: *const RawEnv) -> usize;
-    pub fn ygo_env_error(env: *const RawEnv, i: usize, buf: *mut c_char, len: usize) -> usize;
-    pub fn ygo_env_set_record_trace(env: *mut RawEnv, on: c_int);
-    pub fn ygo_env_msg_type(env: *const RawEnv) -> i32;
-    pub fn ygo_env_dec_step(env: *const RawEnv) -> i32;
-    pub fn ygo_env_dec_seq(env: *const RawEnv) -> i64;
-    pub fn ygo_env_selected(env: *const RawEnv, out: *mut CardRef, cap: usize) -> usize;
-    pub fn ygo_env_options(env: *const RawEnv, out: *mut Opt, cap: usize) -> usize;
-    pub fn ygo_env_pending_msg(env: *const RawEnv, buf: *mut u8, cap: usize) -> usize;
-    pub fn ygo_env_trace_len(env: *const RawEnv) -> usize;
-    pub fn ygo_env_trace_msg(env: *const RawEnv, i: usize, buf: *mut u8, cap: usize) -> usize;
-    pub fn ygo_env_duel_state(env: *const RawEnv, out: *mut DuelState, err: *mut c_char, err_len: usize) -> c_int;
-    pub fn ygo_env_query_field(env: *const RawEnv, buf: *mut u8, cap: usize, err: *mut c_char, err_len: usize)
-    -> usize;
-    pub fn ygo_env_query_location(
-        env: *const RawEnv, controller: u8, location: u32, flags: u32, buf: *mut u8, cap: usize,
-        err: *mut c_char, err_len: usize,
-    ) -> usize;
-    pub fn ygo_env_history_len(env: *const RawEnv) -> usize;
-    pub fn ygo_env_history_log(env: *const RawEnv, out: *mut i32, cap_rows: usize) -> usize;
-    pub fn ygo_env_num_choices(env: *const RawEnv) -> usize;
-    pub fn ygo_env_choices(env: *const RawEnv, out: *mut i32, cap: usize) -> usize;
-    pub fn ygo_env_cards(env: *mut RawEnv, out: *mut DebugCard, cap: usize) -> usize;
-    pub fn ygo_env_replay_from_reset(
-        env: *mut RawEnv, choices: *const i32, n: usize, obs: *mut Obs, err: *mut c_char, err_len: usize,
-    ) -> c_int;
-    pub fn ygo_env_observe_as(env: *mut RawEnv, viewer: i32, obs: *mut Obs, err: *mut c_char, err_len: usize)
-    -> c_int;
-    pub fn ygo_env_replay_keys(
-        env: *mut RawEnv, keys: *const i32, ranks: *const i32, n: usize, obs: *mut Obs, resolved: *mut i32,
-        resolved_cap: usize, n_resolved: *mut usize, reason: *mut c_char, reason_len: usize, err: *mut c_char,
-        err_len: usize,
-    ) -> c_int;
-    pub fn ygo_env_num_responses(env: *const RawEnv) -> usize;
-    pub fn ygo_env_response(env: *const RawEnv, i: usize, buf: *mut u8, cap: usize) -> usize;
-
-    pub fn ygo_decision_new(
-        e: *mut RawEngine, msg: *const u8, len: usize, pool: *const u32, n_pool: usize, err: *mut c_char,
-        err_len: usize,
-    ) -> *mut RawDecision;
-    pub fn ygo_decision_clone(d: *const RawDecision, err: *mut c_char, err_len: usize) -> *mut RawDecision;
-    pub fn ygo_env_decision_clone(env: *const RawEnv, err: *mut c_char, err_len: usize) -> *mut RawDecision;
-    pub fn ygo_decision_free(d: *mut RawDecision);
-    pub fn ygo_decision_msg_type(d: *const RawDecision) -> i32;
-    pub fn ygo_decision_player(d: *const RawDecision) -> i32;
-    pub fn ygo_decision_step(d: *const RawDecision) -> i32;
-    pub fn ygo_decision_options(d: *const RawDecision, out: *mut Opt, cap: usize) -> usize;
-    pub fn ygo_decision_choose(
-        d: *mut RawDecision, index: i32, buf: *mut u8, cap: usize, out_len: *mut usize, err: *mut c_char,
-        err_len: usize,
-    ) -> i32;
+/// Every function of the C ABI (`cpp/ygoenv/capi.h`), written once. [`define_ygo_abi!`] hands the list to a
+/// callback macro, so the statically linked C++ env ([`STATIC_ABI`]) and a dlopened `libygoenv_capi_rs.so`
+/// ([`Abi`]) expose exactly the same functions with the same signatures and cannot drift apart.
+macro_rules! define_ygo_abi {
+    ($callback:ident) => {
+        $callback! {
+            fn ygo_core_name() -> *const c_char;
+            fn ygo_obs_version() -> u32;
+            fn ygo_obs_size() -> usize;
+            fn ygo_obs_offset(field: u32) -> usize;
+            fn ygo_engine_new() -> *mut RawEngine;
+            fn ygo_engine_free(e: *mut RawEngine);
+            fn ygo_engine_set_precompile(e: *mut RawEngine, on: c_int);
+            fn ygo_engine_add_card(
+                e: *mut RawEngine, code: u32, alias: u32, setcodes: *const u16, n_setcodes: usize, type_: u32,
+                level: u32, attribute: u32, race: u64, attack: i32, defense: i32, lscale: u32, rscale: u32,
+                link_marker: u32,
+            );
+            fn ygo_engine_set_script(e: *mut RawEngine, name: *const c_char, path: *const c_char);
+            fn ygo_engine_set_script_range(
+                e: *mut RawEngine, name: *const c_char, path: *const c_char, offset: u64, len: u32,
+            );
+            fn ygo_engine_script(e: *mut RawEngine, name: *const c_char, buf: *mut u8, cap: usize) -> usize;
+            fn ygo_engine_finalize(e: *mut RawEngine);
+            fn ygo_engine_num_cards(e: *const RawEngine) -> usize;
+            fn ygo_engine_card_type(e: *const RawEngine, code: u32, type_: *mut u32) -> c_int;
+            fn ygo_env_new(
+                e: *mut RawEngine, main0: *const u32, n_main0: usize, extra0: *const u32, n_extra0: usize,
+                main1: *const u32, n_main1: usize, extra1: *const u32, n_extra1: usize, seed: u64, flags: u64,
+                lp: u32, hand: u32, draw: u32, seed_state: *const u64, n_seed_state: usize,
+                team_order: *const u8, n_team_order: usize, edopro_add: c_int, auto_single: c_int,
+                err: *mut c_char, err_len: usize,
+            ) -> *mut RawEnv;
+            fn ygo_env_free(env: *mut RawEnv);
+            fn ygo_env_clone(env: *const RawEnv, err: *mut c_char, err_len: usize) -> *mut RawEnv;
+            fn ygo_env_hand_floating(env: *const RawEnv, player: i32, out: *mut u32, cap: usize) -> usize;
+            fn ygo_env_viewer_book(env: *const RawEnv, buf: *mut u8, cap: usize) -> usize;
+            fn ygo_env_adopt_book(
+                e: *mut RawEngine, main0: *const u32, n_main0: usize, extra0: *const u32, n_extra0: usize,
+                main1: *const u32, n_main1: usize, extra1: *const u32, n_extra1: usize, seed: u64, flags: u64,
+                lp: u32, hand: u32, draw: u32, seed_state: *const u64, n_seed_state: usize,
+                team_order: *const u8, n_team_order: usize, edopro_add: c_int, book: *const u8, book_len: usize,
+                viewer: i32, handle: u64, pending_hex: *const c_char, auto_single: c_int, err: *mut c_char,
+                err_len: usize,
+            ) -> *mut RawEnv;
+            fn ygo_env_reset(env: *mut RawEnv, obs: *mut Obs, err: *mut c_char, err_len: usize) -> c_int;
+            fn ygo_env_step(env: *mut RawEnv, index: i32, obs: *mut Obs, err: *mut c_char, err_len: usize) -> c_int;
+            fn ygo_env_num_options(env: *const RawEnv) -> i32;
+            fn ygo_env_player(env: *const RawEnv) -> i32;
+            fn ygo_env_done(env: *const RawEnv) -> i32;
+            fn ygo_env_winner(env: *const RawEnv) -> i32;
+            fn ygo_env_decisions(env: *const RawEnv) -> i32;
+            fn ygo_env_truncated(env: *const RawEnv) -> i32;
+            fn ygo_env_num_errors(env: *const RawEnv) -> usize;
+            fn ygo_env_error(env: *const RawEnv, i: usize, buf: *mut c_char, len: usize) -> usize;
+            fn ygo_env_set_record_trace(env: *mut RawEnv, on: c_int);
+            fn ygo_env_msg_type(env: *const RawEnv) -> i32;
+            fn ygo_env_dec_step(env: *const RawEnv) -> i32;
+            fn ygo_env_dec_seq(env: *const RawEnv) -> i64;
+            fn ygo_env_selected(env: *const RawEnv, out: *mut CardRef, cap: usize) -> usize;
+            fn ygo_env_options(env: *const RawEnv, out: *mut Opt, cap: usize) -> usize;
+            fn ygo_env_pending_msg(env: *const RawEnv, buf: *mut u8, cap: usize) -> usize;
+            fn ygo_env_trace_len(env: *const RawEnv) -> usize;
+            fn ygo_env_trace_msg(env: *const RawEnv, i: usize, buf: *mut u8, cap: usize) -> usize;
+            fn ygo_env_duel_state(
+                env: *const RawEnv, out: *mut DuelState, err: *mut c_char, err_len: usize,
+            ) -> c_int;
+            fn ygo_env_query_field(
+                env: *const RawEnv, buf: *mut u8, cap: usize, err: *mut c_char, err_len: usize,
+            ) -> usize;
+            fn ygo_env_query_location(
+                env: *const RawEnv, controller: u8, location: u32, flags: u32, buf: *mut u8, cap: usize,
+                err: *mut c_char, err_len: usize,
+            ) -> usize;
+            fn ygo_env_history_len(env: *const RawEnv) -> usize;
+            fn ygo_env_history_log(env: *const RawEnv, out: *mut i32, cap_rows: usize) -> usize;
+            fn ygo_env_num_choices(env: *const RawEnv) -> usize;
+            fn ygo_env_choices(env: *const RawEnv, out: *mut i32, cap: usize) -> usize;
+            fn ygo_env_cards(env: *mut RawEnv, out: *mut DebugCard, cap: usize) -> usize;
+            fn ygo_env_replay_from_reset(
+                env: *mut RawEnv, choices: *const i32, n: usize, obs: *mut Obs, err: *mut c_char, err_len: usize,
+            ) -> c_int;
+            fn ygo_env_observe_as(
+                env: *mut RawEnv, viewer: i32, obs: *mut Obs, err: *mut c_char, err_len: usize,
+            ) -> c_int;
+            fn ygo_env_replay_keys(
+                env: *mut RawEnv, keys: *const i32, ranks: *const i32, n: usize, obs: *mut Obs,
+                resolved: *mut i32, resolved_cap: usize, n_resolved: *mut usize, reason: *mut c_char,
+                reason_len: usize, err: *mut c_char, err_len: usize,
+            ) -> c_int;
+            fn ygo_env_num_responses(env: *const RawEnv) -> usize;
+            fn ygo_env_response(env: *const RawEnv, i: usize, buf: *mut u8, cap: usize) -> usize;
+            fn ygo_decision_new(
+                e: *mut RawEngine, msg: *const u8, len: usize, pool: *const u32, n_pool: usize,
+                err: *mut c_char, err_len: usize,
+            ) -> *mut RawDecision;
+            fn ygo_decision_clone(d: *const RawDecision, err: *mut c_char, err_len: usize) -> *mut RawDecision;
+            fn ygo_env_decision_clone(
+                env: *const RawEnv, err: *mut c_char, err_len: usize,
+            ) -> *mut RawDecision;
+            fn ygo_decision_free(d: *mut RawDecision);
+            fn ygo_decision_msg_type(d: *const RawDecision) -> i32;
+            fn ygo_decision_player(d: *const RawDecision) -> i32;
+            fn ygo_decision_step(d: *const RawDecision) -> i32;
+            fn ygo_decision_options(d: *const RawDecision, out: *mut Opt, cap: usize) -> usize;
+            fn ygo_decision_choose(
+                d: *mut RawDecision, index: i32, buf: *mut u8, cap: usize, out_len: *mut usize,
+                err: *mut c_char, err_len: usize,
+            ) -> i32;
+        }
+    };
 }
+
+/// The statically linked C++ env's functions (what `build.rs` compiles into this crate).
+macro_rules! static_abi_decls {
+    ($(fn $name:ident ( $($arg:ident : $ty:ty),* $(,)? ) $(-> $ret:ty)? ;)*) => {
+        unsafe extern "C" {
+            $(pub fn $name($($arg: $ty),*) $(-> $ret)?;)*
+        }
+    };
+}
+
+/// A loaded library's C ABI, as function pointers.
+macro_rules! abi_struct {
+    ($(fn $name:ident ( $($arg:ident : $ty:ty),* $(,)? ) $(-> $ret:ty)? ;)*) => {
+        /// One library's C ABI (either the static C++ env or a dlopened Rust-core env).
+        pub struct Abi {
+            $(pub $name: unsafe extern "C" fn($($ty),*) $(-> $ret)?,)*
+        }
+
+        impl Abi {
+            /// Resolve every function in `lib` (opened `RTLD_NOW | RTLD_LOCAL`); Err names the first missing
+            /// symbol. The symbol names come from the same list as the signatures.
+            #[cfg(all(feature = "dyn-rust-core", unix))]
+            pub unsafe fn from_library(lib: &libloading::os::unix::Library) -> Result<Abi, String> {
+                unsafe {
+                    $(
+                        let $name: unsafe extern "C" fn($($ty),*) $(-> $ret)? = *lib
+                            .get(concat!(stringify!($name), "\0").as_bytes())
+                            .map_err(|e| format!("ygoenv-sys: {}: {e}", stringify!($name)))?;
+                    )*
+                    Ok(Abi { $($name,)* })
+                }
+            }
+        }
+    };
+}
+
+/// The fn-pointer table of the statically linked C++ env.
+macro_rules! static_abi_value {
+    ($(fn $name:ident ( $($arg:ident : $ty:ty),* $(,)? ) $(-> $ret:ty)? ;)*) => {
+        /// The statically linked C++ env (`build.rs`), in the same shape as a loadable [`Abi`].
+        pub static STATIC_ABI: Abi = Abi { $($name,)* };
+    };
+}
+
+define_ygo_abi!(static_abi_decls);
+define_ygo_abi!(abi_struct);
+define_ygo_abi!(static_abi_value);
+
+#[cfg(all(feature = "dyn-rust-core", unix))]
+pub mod rs;
 
 #[repr(C)]
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -218,6 +294,7 @@ pub struct DecisionState {
 /// A pending selection (`make_decision`) independent of a duel, for client mode and response inversion.
 pub struct Decision {
     raw: *mut RawDecision,
+    abi: &'static Abi,
 }
 
 // SAFETY: a Decision owns its C++ object; the engine and message it points at stay shared and read-only.
@@ -228,7 +305,7 @@ impl Decision {
     pub fn new(engine: &Engine, msg: &[u8], pool: &[u32]) -> Result<Decision, String> {
         let mut err = err_buf();
         let raw = unsafe {
-            ygo_decision_new(
+            (engine.abi.ygo_decision_new)(
                 engine.raw,
                 msg.as_ptr(),
                 msg.len(),
@@ -238,41 +315,41 @@ impl Decision {
                 err.len(),
             )
         };
-        if raw.is_null() { Err(err_string(&err)) } else { Ok(Decision { raw }) }
+        if raw.is_null() { Err(err_string(&err)) } else { Ok(Decision { raw, abi: engine.abi }) }
     }
 
     /// The env's current pending decision, copied.
     pub fn from_env(env: &Env<'_>) -> Result<Option<Decision>, String> {
         let mut err = err_buf();
-        let raw = unsafe { ygo_env_decision_clone(env.raw, err.as_mut_ptr() as *mut c_char, err.len()) };
+        let raw = unsafe { (env.abi.ygo_env_decision_clone)(env.raw, err.as_mut_ptr() as *mut c_char, err.len()) };
         if raw.is_null() {
             if err[0] != 0 { Err(err_string(&err)) } else { Ok(None) }
         } else {
-            Ok(Some(Decision { raw }))
+            Ok(Some(Decision { raw, abi: env.abi }))
         }
     }
 
     pub fn clone_handle(&self) -> Result<Decision, String> {
         let mut err = err_buf();
-        let raw = unsafe { ygo_decision_clone(self.raw, err.as_mut_ptr() as *mut c_char, err.len()) };
-        if raw.is_null() { Err(err_string(&err)) } else { Ok(Decision { raw }) }
+        let raw = unsafe { (self.abi.ygo_decision_clone)(self.raw, err.as_mut_ptr() as *mut c_char, err.len()) };
+        if raw.is_null() { Err(err_string(&err)) } else { Ok(Decision { raw, abi: self.abi }) }
     }
 
     pub fn msg_type(&self) -> i32 {
-        unsafe { ygo_decision_msg_type(self.raw) }
+        unsafe { (self.abi.ygo_decision_msg_type)(self.raw) }
     }
     pub fn player(&self) -> i32 {
-        unsafe { ygo_decision_player(self.raw) }
+        unsafe { (self.abi.ygo_decision_player)(self.raw) }
     }
     pub fn step(&self) -> i32 {
-        unsafe { ygo_decision_step(self.raw) }
+        unsafe { (self.abi.ygo_decision_step)(self.raw) }
     }
 
     pub fn options(&self) -> Vec<Opt> {
-        let n = unsafe { ygo_decision_options(self.raw, std::ptr::null_mut(), 0) };
+        let n = unsafe { (self.abi.ygo_decision_options)(self.raw, std::ptr::null_mut(), 0) };
         let mut out = vec![Opt { kind: 0, has_card: 0, code: 0, controller: 0, location: 0, sequence: 0, position: 0, opt_code: 0, desc: 0, arg: 0 }; n];
         if n > 0 {
-            unsafe { ygo_decision_options(self.raw, out.as_mut_ptr(), n) };
+            unsafe { (self.abi.ygo_decision_options)(self.raw, out.as_mut_ptr(), n) };
         }
         out
     }
@@ -284,7 +361,7 @@ impl Decision {
         let mut out = vec![0u8; 4096];
         let mut n = 0usize;
         let rc = unsafe {
-            ygo_decision_choose(
+            (self.abi.ygo_decision_choose)(
                 self.raw,
                 index,
                 out.as_mut_ptr(),
@@ -310,12 +387,27 @@ impl Decision {
 
 impl Drop for Decision {
     fn drop(&mut self) {
-        unsafe { ygo_decision_free(self.raw) }
+        unsafe { (self.abi.ygo_decision_free)(self.raw) }
     }
 }
 
 /// Fails if the Rust `Obs` does not match the C++ one byte for byte (size, every field offset, version).
 pub fn check_layout() -> Result<(), String> {
+    check_layout_abi(&STATIC_ABI)
+}
+
+/// `ygo_core_name()`: the core an ABI's env drives (`"cpp"` or `"rust"`), as the belief requests name it.
+pub fn abi_core_name(abi: &Abi) -> String {
+    // SAFETY: ygo_core_name returns a static NUL-terminated string.
+    let p = unsafe { (abi.ygo_core_name)() };
+    if p.is_null() {
+        return String::new();
+    }
+    unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
+}
+
+/// [`check_layout`] against one library's C ABI (the static env, or a dlopened Rust-core env).
+pub fn check_layout_abi(abi: &Abi) -> Result<(), String> {
     let rust = [
         std::mem::offset_of!(Obs, cards),
         std::mem::offset_of!(Obs, card_mask),
@@ -336,14 +428,14 @@ pub fn check_layout() -> Result<(), String> {
     ];
     // SAFETY: pure functions without arguments that point anywhere.
     unsafe {
-        if ygo_obs_version() != OBS_VERSION {
-            return Err(format!("obs version: C++ {} vs Rust {OBS_VERSION}", ygo_obs_version()));
+        if (abi.ygo_obs_version)() != OBS_VERSION {
+            return Err(format!("obs version: C++ {} vs Rust {OBS_VERSION}", (abi.ygo_obs_version)()));
         }
-        if ygo_obs_size() != std::mem::size_of::<Obs>() {
-            return Err(format!("obs size: C++ {} vs Rust {}", ygo_obs_size(), std::mem::size_of::<Obs>()));
+        if (abi.ygo_obs_size)() != std::mem::size_of::<Obs>() {
+            return Err(format!("obs size: C++ {} vs Rust {}", (abi.ygo_obs_size)(), std::mem::size_of::<Obs>()));
         }
         for (i, off) in rust.iter().enumerate() {
-            let c = ygo_obs_offset(i as u32);
+            let c = (abi.ygo_obs_offset)(i as u32);
             if c != *off {
                 return Err(format!("obs field {i} offset: C++ {c} vs Rust {off}"));
             }
@@ -372,6 +464,7 @@ pub struct CardData {
 /// Card data + script index for the core. Must outlive every [`Env`] made from it (enforced by the borrow).
 pub struct Engine {
     raw: *mut RawEngine,
+    pub(crate) abi: &'static Abi,
 }
 
 // SAFETY: after `finalize` the C++ Engine is only read, and its script cache is guarded by a shared_mutex.
@@ -380,19 +473,41 @@ unsafe impl Sync for Engine {}
 
 impl Engine {
     pub fn new() -> Engine {
-        check_layout().expect("ygoenv-sys: Obs layout mismatch");
+        Engine::with_abi(&STATIC_ABI)
+    }
+
+    /// An engine on `abi` (a dlopened `libygoenv_capi_rs.so` table from the `rs` module, or [`STATIC_ABI`]).
+    pub fn with_abi(abi: &'static Abi) -> Engine {
+        check_layout_abi(abi).expect("ygoenv-sys: Obs layout mismatch");
         // SAFETY: returns a fresh heap object owned by this wrapper.
-        Engine { raw: unsafe { ygo_engine_new() } }
+        Engine { raw: unsafe { (abi.ygo_engine_new)() }, abi }
+    }
+
+    /// The raw `ygo_engine*` (C ABI calls not wrapped here).
+    pub fn raw(&self) -> *mut RawEngine {
+        self.raw
+    }
+
+    /// The C ABI this engine drives: [`STATIC_ABI`] (the C++ core) or a dlopened Rust-core library's table.
+    /// A caller that must make a second object on the same library (a belief world's adopted env, an env
+    /// clone) needs this table.
+    pub fn abi(&self) -> &'static Abi {
+        self.abi
+    }
+
+    /// The core this engine's library drives (`ygo_core_name()`): `"cpp"` or `"rust"`.
+    pub fn core_name(&self) -> String {
+        abi_core_name(self.abi)
     }
 
     pub fn set_precompile(&mut self, on: bool) {
-        unsafe { ygo_engine_set_precompile(self.raw, on as c_int) }
+        unsafe { (self.abi.ygo_engine_set_precompile)(self.raw, on as c_int) }
     }
 
     pub fn add_card(&mut self, c: &CardData) {
         // SAFETY: setcodes points at c.setcodes.len() u16s for the duration of the call.
         unsafe {
-            ygo_engine_add_card(
+            (self.abi.ygo_engine_add_card)(
                 self.raw, c.code, c.alias, c.setcodes.as_ptr(), c.setcodes.len(), c.type_, c.level, c.attribute,
                 c.race, c.attack, c.defense, c.lscale, c.rscale, c.link_marker,
             )
@@ -401,39 +516,39 @@ impl Engine {
 
     pub fn set_script(&mut self, name: &str, path: &str) {
         let (n, p) = (CString::new(name).unwrap(), CString::new(path).unwrap());
-        unsafe { ygo_engine_set_script(self.raw, n.as_ptr(), p.as_ptr()) }
+        unsafe { (self.abi.ygo_engine_set_script)(self.raw, n.as_ptr(), p.as_ptr()) }
     }
 
     /// Like [`Engine::set_script`], but the bytes are `[offset, offset + len)` of `path`.
     pub fn set_script_range(&mut self, name: &str, path: &str, offset: u64, len: u32) {
         let (n, p) = (CString::new(name).unwrap(), CString::new(path).unwrap());
-        unsafe { ygo_engine_set_script_range(self.raw, n.as_ptr(), p.as_ptr(), offset, len) }
+        unsafe { (self.abi.ygo_engine_set_script_range)(self.raw, n.as_ptr(), p.as_ptr(), offset, len) }
     }
 
     /// The script bytes the engine would hand the core (precompiled when enabled), or `None` if unknown.
     pub fn script(&mut self, name: &str) -> Option<Vec<u8>> {
         let n = CString::new(name).unwrap();
-        let len = unsafe { ygo_engine_script(self.raw, n.as_ptr(), std::ptr::null_mut(), 0) };
+        let len = unsafe { (self.abi.ygo_engine_script)(self.raw, n.as_ptr(), std::ptr::null_mut(), 0) };
         if len == 0 {
             return None;
         }
         let mut out = vec![0u8; len];
-        unsafe { ygo_engine_script(self.raw, n.as_ptr(), out.as_mut_ptr(), len) };
+        unsafe { (self.abi.ygo_engine_script)(self.raw, n.as_ptr(), out.as_mut_ptr(), len) };
         Some(out)
     }
 
     pub fn finalize(&mut self) {
-        unsafe { ygo_engine_finalize(self.raw) }
+        unsafe { (self.abi.ygo_engine_finalize)(self.raw) }
     }
 
     pub fn num_cards(&self) -> usize {
-        unsafe { ygo_engine_num_cards(self.raw) }
+        unsafe { (self.abi.ygo_engine_num_cards)(self.raw) }
     }
 
     /// The card's `TYPE_*` flags, or `None` when the code is not in the card DB.
     pub fn card_type(&self, code: u32) -> Option<u32> {
         let mut t = 0u32;
-        if unsafe { ygo_engine_card_type(self.raw, code, &mut t) } == 0 { Some(t) } else { None }
+        if unsafe { (self.abi.ygo_engine_card_type)(self.raw, code, &mut t) } == 0 { Some(t) } else { None }
     }
 }
 
@@ -445,7 +560,7 @@ impl Default for Engine {
 
 impl Drop for Engine {
     fn drop(&mut self) {
-        unsafe { ygo_engine_free(self.raw) }
+        unsafe { (self.abi.ygo_engine_free)(self.raw) }
     }
 }
 
@@ -494,6 +609,7 @@ pub const TCG_FLAGS: u64 = 0x2E800 | 0x1_0000_0000;
 /// One duel driven decision by decision (the C++ `Env`, same as `CppEnv` in Python).
 pub struct Env<'e> {
     raw: *mut RawEnv,
+    abi: &'static Abi,
     _engine: PhantomData<&'e Engine>,
 }
 
@@ -509,12 +625,49 @@ fn err_string(buf: &[u8]) -> String {
 }
 
 impl<'e> Env<'e> {
+    /// The raw `ygo_env*` (belief worlds: `ygo_env_viewer_book` / `ygo_env_adopt_book` are not wrapped here).
+    pub fn raw(&self) -> *mut RawEnv {
+        self.raw
+    }
+
+    /// The C ABI this env drives (the reality's core): a call that must run on *this* env's library
+    /// (`ygo_env_viewer_book` on a C++ reality whose worlds live on the Rust core) needs it.
+    pub fn abi(&self) -> &'static Abi {
+        self.abi
+    }
+
+    /// Take ownership of a `ygo_env*` another ABI call returned (belief adopt). The caller guarantees it came from
+    /// `abi` and that the engine behind it outlives the returned env.
+    pub unsafe fn from_raw(raw: *mut RawEnv, abi: &'static Abi) -> Env<'e> {
+        Env { raw, abi, _engine: PhantomData }
+    }
+
+    /// A full, independent copy at the current state (`Env::clone`), like the Python `CppEnv.clone()` the honest
+    /// search branches from. Err on the C++ core (no `OCG_DuelClone`): the message says so; build and drive the
+    /// env on the Rust core (`rs::RustCore`) instead.
+    pub fn clone_env(&self) -> Result<Env<'e>, String> {
+        let mut err = err_buf();
+        let raw = unsafe { (self.abi.ygo_env_clone)(self.raw, err.as_mut_ptr() as *mut c_char, err.len()) };
+        if raw.is_null() { Err(format!("clone: {}", err_string(&err))) } else { Ok(Env { raw, abi: self.abi, _engine: PhantomData }) }
+    }
+
+    /// The codes the viewer of player `p`'s hand knows are in it without knowing which card (`Duel::hand_floating`,
+    /// sorted): the honest search's `SeenTracker.floating`. Empty before the first `reset`.
+    pub fn hand_floating(&self, p: i32) -> Vec<u32> {
+        let n = unsafe { (self.abi.ygo_env_hand_floating)(self.raw, p, std::ptr::null_mut(), 0) };
+        let mut out = vec![0u32; n];
+        if n > 0 {
+            unsafe { (self.abi.ygo_env_hand_floating)(self.raw, p, out.as_mut_ptr(), n) };
+        }
+        out
+    }
+
     pub fn new(engine: &'e Engine, c: &DuelConfig, auto_single: bool) -> Result<Env<'e>, String> {
         let mut err = err_buf();
         let seed_state = c.seed_state;
         // SAFETY: slices live for the call; the engine outlives the env through the 'e borrow.
         let raw = unsafe {
-            ygo_env_new(
+            (engine.abi.ygo_env_new)(
                 engine.raw, c.main0.as_ptr(), c.main0.len(), c.extra0.as_ptr(), c.extra0.len(), c.main1.as_ptr(),
                 c.main1.len(), c.extra1.as_ptr(), c.extra1.len(), c.seed, c.flags, c.lp, c.hand, c.draw,
                 seed_state.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()),
@@ -522,13 +675,17 @@ impl<'e> Env<'e> {
                 err.as_mut_ptr() as *mut c_char, err.len(),
             )
         };
-        if raw.is_null() { Err(err_string(&err)) } else { Ok(Env { raw, _engine: PhantomData }) }
+        if raw.is_null() {
+            Err(err_string(&err))
+        } else {
+            Ok(Env { raw, abi: engine.abi, _engine: PhantomData })
+        }
     }
 
     /// Ok(true): a decision is pending and `obs` holds it; Ok(false): the duel ended.
     pub fn reset(&mut self, obs: &mut Obs) -> Result<bool, String> {
         let mut err = err_buf();
-        match unsafe { ygo_env_reset(self.raw, obs, err.as_mut_ptr() as *mut c_char, err.len()) } {
+        match unsafe { (self.abi.ygo_env_reset)(self.raw, obs, err.as_mut_ptr() as *mut c_char, err.len()) } {
             1 => Ok(true),
             0 => Ok(false),
             _ => Err(err_string(&err)),
@@ -537,7 +694,7 @@ impl<'e> Env<'e> {
 
     pub fn step(&mut self, index: i32, obs: &mut Obs) -> Result<bool, String> {
         let mut err = err_buf();
-        match unsafe { ygo_env_step(self.raw, index, obs, err.as_mut_ptr() as *mut c_char, err.len()) } {
+        match unsafe { (self.abi.ygo_env_step)(self.raw, index, obs, err.as_mut_ptr() as *mut c_char, err.len()) } {
             1 => Ok(true),
             0 => Ok(false),
             _ => Err(err_string(&err)),
@@ -545,60 +702,60 @@ impl<'e> Env<'e> {
     }
 
     pub fn num_options(&self) -> i32 {
-        unsafe { ygo_env_num_options(self.raw) }
+        unsafe { (self.abi.ygo_env_num_options)(self.raw) }
     }
     pub fn player(&self) -> i32 {
-        unsafe { ygo_env_player(self.raw) }
+        unsafe { (self.abi.ygo_env_player)(self.raw) }
     }
     /// Monotonic id of the pending decision object (changes when a new core message arrives).
     pub fn decision_seq(&self) -> i64 {
-        unsafe { ygo_env_dec_seq(self.raw) }
+        unsafe { (self.abi.ygo_env_dec_seq)(self.raw) }
     }
     pub fn done(&self) -> bool {
-        unsafe { ygo_env_done(self.raw) != 0 }
+        unsafe { (self.abi.ygo_env_done)(self.raw) != 0 }
     }
     pub fn winner(&self) -> i32 {
-        unsafe { ygo_env_winner(self.raw) }
+        unsafe { (self.abi.ygo_env_winner)(self.raw) }
     }
     pub fn decisions(&self) -> i32 {
-        unsafe { ygo_env_decisions(self.raw) }
+        unsafe { (self.abi.ygo_env_decisions)(self.raw) }
     }
     pub fn truncated(&self) -> i32 {
-        unsafe { ygo_env_truncated(self.raw) }
+        unsafe { (self.abi.ygo_env_truncated)(self.raw) }
     }
     /// Lua/script errors the core reported so far.
     pub fn errors(&self) -> Vec<String> {
-        let n = unsafe { ygo_env_num_errors(self.raw) };
+        let n = unsafe { (self.abi.ygo_env_num_errors)(self.raw) };
         (0..n)
             .map(|i| {
                 let mut buf = vec![0u8; 4096];
-                unsafe { ygo_env_error(self.raw, i, buf.as_mut_ptr() as *mut c_char, buf.len()) };
+                unsafe { (self.abi.ygo_env_error)(self.raw, i, buf.as_mut_ptr() as *mut c_char, buf.len()) };
                 err_string(&buf)
             })
             .collect()
     }
 
     pub fn set_record_trace(&mut self, on: bool) {
-        unsafe { ygo_env_set_record_trace(self.raw, on as c_int) }
+        unsafe { (self.abi.ygo_env_set_record_trace)(self.raw, on as c_int) }
     }
 
     /// The pending decision, or `None` once the duel ended (before the first reset too).
     pub fn decision(&self) -> Option<DecisionState> {
-        let msg_type = unsafe { ygo_env_msg_type(self.raw) };
+        let msg_type = unsafe { (self.abi.ygo_env_msg_type)(self.raw) };
         if msg_type < 0 {
             return None;
         }
-        let step = unsafe { ygo_env_dec_step(self.raw) };
+        let step = unsafe { (self.abi.ygo_env_dec_step)(self.raw) };
         // SAFETY: msg_type >= 0 means has_decision, so the selected/options/player calls are valid.
-        let n_sel = unsafe { ygo_env_selected(self.raw, std::ptr::null_mut(), 0) };
+        let n_sel = unsafe { (self.abi.ygo_env_selected)(self.raw, std::ptr::null_mut(), 0) };
         let mut selected = vec![
             CardRef { code: 0, controller: 0, location: 0, sequence: 0, position: 0 };
             n_sel
         ];
         if n_sel > 0 {
-            unsafe { ygo_env_selected(self.raw, selected.as_mut_ptr(), n_sel) };
+            unsafe { (self.abi.ygo_env_selected)(self.raw, selected.as_mut_ptr(), n_sel) };
         }
-        let n_opt = unsafe { ygo_env_options(self.raw, std::ptr::null_mut(), 0) };
+        let n_opt = unsafe { (self.abi.ygo_env_options)(self.raw, std::ptr::null_mut(), 0) };
         let mut options = vec![
             Opt {
                 kind: 0,
@@ -615,31 +772,31 @@ impl<'e> Env<'e> {
             n_opt
         ];
         if n_opt > 0 {
-            unsafe { ygo_env_options(self.raw, options.as_mut_ptr(), n_opt) };
+            unsafe { (self.abi.ygo_env_options)(self.raw, options.as_mut_ptr(), n_opt) };
         }
         // Player: the C side's dec_player; ygo_env_player is only valid with a decision, which we have.
-        let pl = unsafe { ygo_env_player(self.raw) };
+        let pl = unsafe { (self.abi.ygo_env_player)(self.raw) };
         Some(DecisionState { msg_type, player: pl, step, selected, options })
     }
 
     pub fn pending_msg(&self) -> Vec<u8> {
-        let n = unsafe { ygo_env_pending_msg(self.raw, std::ptr::null_mut(), 0) };
+        let n = unsafe { (self.abi.ygo_env_pending_msg)(self.raw, std::ptr::null_mut(), 0) };
         let mut out = vec![0u8; n];
         if n > 0 {
-            unsafe { ygo_env_pending_msg(self.raw, out.as_mut_ptr(), n) };
+            unsafe { (self.abi.ygo_env_pending_msg)(self.raw, out.as_mut_ptr(), n) };
         }
         out
     }
 
     pub fn trace_len(&self) -> usize {
-        unsafe { ygo_env_trace_len(self.raw) }
+        unsafe { (self.abi.ygo_env_trace_len)(self.raw) }
     }
 
     pub fn trace_msg(&self, i: usize) -> Vec<u8> {
-        let n = unsafe { ygo_env_trace_msg(self.raw, i, std::ptr::null_mut(), 0) };
+        let n = unsafe { (self.abi.ygo_env_trace_msg)(self.raw, i, std::ptr::null_mut(), 0) };
         let mut out = vec![0u8; n];
         if n > 0 {
-            unsafe { ygo_env_trace_msg(self.raw, i, out.as_mut_ptr(), n) };
+            unsafe { (self.abi.ygo_env_trace_msg)(self.raw, i, out.as_mut_ptr(), n) };
         }
         out
     }
@@ -657,7 +814,7 @@ impl<'e> Env<'e> {
         };
         let mut err = err_buf();
         let rc =
-            unsafe { ygo_env_duel_state(self.raw, &mut out, err.as_mut_ptr() as *mut c_char, err.len()) };
+            unsafe { (self.abi.ygo_env_duel_state)(self.raw, &mut out, err.as_mut_ptr() as *mut c_char, err.len()) };
         if rc != 0 {
             return Err(format!("duel_state: {}", err_string(&err)));
         }
@@ -668,7 +825,7 @@ impl<'e> Env<'e> {
     pub fn query_field(&self) -> Result<Vec<u8>, String> {
         let mut err = err_buf();
         let n = unsafe {
-            ygo_env_query_field(self.raw, std::ptr::null_mut(), 0, err.as_mut_ptr() as *mut c_char, err.len())
+            (self.abi.ygo_env_query_field)(self.raw, std::ptr::null_mut(), 0, err.as_mut_ptr() as *mut c_char, err.len())
         };
         if err[0] != 0 {
             return Err(format!("query_field: {}", err_string(&err)));
@@ -677,7 +834,7 @@ impl<'e> Env<'e> {
         if n > 0 {
             let mut err2 = err_buf();
             unsafe {
-                ygo_env_query_field(
+                (self.abi.ygo_env_query_field)(
                     self.raw,
                     out.as_mut_ptr(),
                     n,
@@ -693,7 +850,7 @@ impl<'e> Env<'e> {
     pub fn query_location(&self, controller: u8, location: u32, flags: u32) -> Result<Vec<u8>, String> {
         let mut err = err_buf();
         let n = unsafe {
-            ygo_env_query_location(
+            (self.abi.ygo_env_query_location)(
                 self.raw,
                 controller,
                 location,
@@ -711,7 +868,7 @@ impl<'e> Env<'e> {
         if n > 0 {
             let mut err2 = err_buf();
             unsafe {
-                ygo_env_query_location(
+                (self.abi.ygo_env_query_location)(
                     self.raw,
                     controller,
                     location,
@@ -727,26 +884,26 @@ impl<'e> Env<'e> {
     }
 
     pub fn history_log(&self) -> Vec<[i32; 14]> {
-        let n = unsafe { ygo_env_history_len(self.raw) };
+        let n = unsafe { (self.abi.ygo_env_history_len)(self.raw) };
         let mut flat = vec![0i32; n * 14];
         if n > 0 {
-            unsafe { ygo_env_history_log(self.raw, flat.as_mut_ptr(), n) };
+            unsafe { (self.abi.ygo_env_history_log)(self.raw, flat.as_mut_ptr(), n) };
         }
         flat.chunks_exact(14).map(|c| c.try_into().unwrap()).collect()
     }
 
     pub fn choices(&self) -> Vec<i32> {
-        let n = unsafe { ygo_env_num_choices(self.raw) };
+        let n = unsafe { (self.abi.ygo_env_num_choices)(self.raw) };
         let mut out = vec![0i32; n];
         if n > 0 {
-            unsafe { ygo_env_choices(self.raw, out.as_mut_ptr(), n) };
+            unsafe { (self.abi.ygo_env_choices)(self.raw, out.as_mut_ptr(), n) };
         }
         out
     }
 
     /// Every card of both players (DECK/HAND/MZONE/SZONE/GRAVE/REMOVED/EXTRA), like the pybind `Env::cards`.
     pub fn cards(&self) -> Vec<DebugCard> {
-        let n = unsafe { ygo_env_cards(self.raw, std::ptr::null_mut(), 0) };
+        let n = unsafe { (self.abi.ygo_env_cards)(self.raw, std::ptr::null_mut(), 0) };
         let mut out = vec![
             DebugCard {
                 controller: 0,
@@ -761,7 +918,7 @@ impl<'e> Env<'e> {
             n
         ];
         if n > 0 {
-            unsafe { ygo_env_cards(self.raw, out.as_mut_ptr(), n) };
+            unsafe { (self.abi.ygo_env_cards)(self.raw, out.as_mut_ptr(), n) };
         }
         out
     }
@@ -770,7 +927,7 @@ impl<'e> Env<'e> {
     pub fn replay(&mut self, choices: &[i32], obs: &mut Obs) -> Result<bool, String> {
         let mut err = err_buf();
         match unsafe {
-            ygo_env_replay_from_reset(
+            (self.abi.ygo_env_replay_from_reset)(
                 self.raw,
                 if choices.is_empty() { std::ptr::null() } else { choices.as_ptr() },
                 choices.len(),
@@ -789,7 +946,7 @@ impl<'e> Env<'e> {
     /// a pending decision keeps its options, a finished duel has none.
     pub fn observe_as(&mut self, viewer: i32, obs: &mut Obs) -> Result<(), String> {
         let mut err = err_buf();
-        match unsafe { ygo_env_observe_as(self.raw, viewer, obs, err.as_mut_ptr() as *mut c_char, err.len()) } {
+        match unsafe { (self.abi.ygo_env_observe_as)(self.raw, viewer, obs, err.as_mut_ptr() as *mut c_char, err.len()) } {
             0 => Ok(()),
             _ => Err(err_string(&err)),
         }
@@ -804,7 +961,7 @@ impl<'e> Env<'e> {
         let mut reason = vec![0u8; 256];
         let mut err = err_buf();
         let rc = unsafe {
-            ygo_env_replay_keys(
+            (self.abi.ygo_env_replay_keys)(
                 self.raw,
                 if flat.is_empty() { std::ptr::null() } else { flat.as_ptr() },
                 if ranks.is_empty() { std::ptr::null() } else { ranks.as_ptr() },
@@ -830,14 +987,14 @@ impl<'e> Env<'e> {
 
     /// Raw OCG response bytes so far (match record v1); one entry per completed core selection.
     pub fn num_responses(&self) -> usize {
-        unsafe { ygo_env_num_responses(self.raw) }
+        unsafe { (self.abi.ygo_env_num_responses)(self.raw) }
     }
 
     pub fn response(&self, i: usize) -> Vec<u8> {
-        let n = unsafe { ygo_env_response(self.raw, i, std::ptr::null_mut(), 0) };
+        let n = unsafe { (self.abi.ygo_env_response)(self.raw, i, std::ptr::null_mut(), 0) };
         let mut out = vec![0u8; n];
         if n > 0 {
-            unsafe { ygo_env_response(self.raw, i, out.as_mut_ptr(), n) };
+            unsafe { (self.abi.ygo_env_response)(self.raw, i, out.as_mut_ptr(), n) };
         }
         out
     }
@@ -845,7 +1002,7 @@ impl<'e> Env<'e> {
 
 impl Drop for Env<'_> {
     fn drop(&mut self) {
-        unsafe { ygo_env_free(self.raw) }
+        unsafe { (self.abi.ygo_env_free)(self.raw) }
     }
 }
 
@@ -926,6 +1083,12 @@ mod tests {
         assert!(env.duel_state().is_err());
         assert!(env.query_field().is_err());
         assert!(env.query_location(0, 0x2, 0x1).is_err());
+        // A clone needs a duel anyway; this static env is the C++ core, which cannot clone at all.
+        let e = env.clone_env().err().expect("the C++ core must not clone");
+        assert!(e.starts_with("clone:"), "{e}");
+        // Nothing is floating in an env that never started.
+        assert!(env.hand_floating(0).is_empty());
+        assert_eq!(unsafe { ygo_env_hand_floating(env.raw, 1, std::ptr::null_mut(), 0) }, 0);
     }
 
     #[test]

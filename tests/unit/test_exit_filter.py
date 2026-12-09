@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def _mod():
-    spec = importlib.util.spec_from_file_location("exit_filter", ROOT / "scripts" / "exit_filter.py")
+    spec = importlib.util.spec_from_file_location("exit_filter", ROOT / "scripts/train/exit_filter.py")
     m = importlib.util.module_from_spec(spec)
     sys.modules["exit_filter"] = m
     spec.loader.exec_module(m)
@@ -62,7 +62,7 @@ def test_min_gap_drops_tiny_but_clean_gaps(tmp_path):
     src = tmp_path / "r.jsonl"
     src.write_text(json.dumps(rec) + "\n")
     out = tmp_path / "o"
-    r = subprocess.run([sys.executable, "scripts/exit_filter.py", "--records", str(src), "--out", str(out),
+    r = subprocess.run([sys.executable, "scripts/train/exit_filter.py", "--records", str(src), "--out", str(out),
                         "--min-gap", "0.05"], capture_output=True, text=True, check=True)  # fmt: skip
     assert "small_gap 1" in r.stdout and "kept 1" in r.stdout
     kept = json.loads((out / "r.jsonl").read_text())

@@ -4,7 +4,7 @@ import {askFeature} from "./features/ask/index.js";
 import {gamesFeature} from "./features/games/index.js";
 import {describeModel} from "./features/describe/index.js";
 import {onStill} from "./lib/stills.js";
-import {barHTML, sideHTML, midHTML, phaseBtnsHTML, chainHTML, winchanceHTML} from "./render/board.js";
+import {barHTML, sideHTML, midHTML, phaseBtnsHTML, chainHTML, winchanceHTML, passChipHTML, passTurnMsg} from "./render/board.js";
 import {handHTML, sheetHTML, pileSheetHTML, infoHTML, actionableMap, statsLine, pileTitle} from "./render/hand.js";
 import {logHTML, negTag} from "./render/log.js";
 import {LOG_TABS, tabStripHTML, tabPanelOpen, statsPanelHTML, cardsPanelHTML, reviewPanelHTML} from "./render/stats.js";
@@ -151,6 +151,7 @@ let optsOpen = false;     // lobby Options section expanded
 let pasteOpen = false;    // lobby .ydk paste box shown (from the "Your deck" picker)
 let modelNotice = null;  // status line under the model field (auto-switch), cleared on the next lobby change
 let packBusy = false;    // a card-pack update/rollback request is running
+let packProgress = null; // {bytes,total} from a `packs` frame while a download runs
 let gameModel = null;    // running game's model label (starting screen + menu fallback)
 let savedModel = null;
 try {
@@ -169,6 +170,8 @@ let settingsOpen = false;
 let surrenderArm = false;
 let surrenderTimer = 0;
 let chainMode = "auto";
+// Pass every later non-forced chain window of this turn (item 7); the server mirrors it in state.pass_turn.
+let passTurn = false;
 // The chain stack while cues play (cues.js trackChain): null = draw it from the board state.
 let cueChain = null;
 let cueSolving = 0;
@@ -182,9 +185,16 @@ let gameMode = null;     // the running game's bot strength (for the win-chance 
 // the lobby shows the setting-up status instead of the form (no second new_game).
 let starting = false;
 // App startup (the Android gate serves this client before the bot is ready):
-// the lobby is up with a calm status line and Start disabled until it is.
+// `startupPending` is the pre-lobby shell status (until the first `lobby` frame), `startupFailed` a global start
+// failure (`/__ready.failed`). The bot's own stages are per mode: `startupInfo` is the last `/__ready` body.
+// `null` = not known yet; `{staged:false}` = everything is ready (a 404 from the plain laptop server).
 let startupPending = false;
 let startupFailed = null;
+let startupInfo = null;
+let startupKnown = false;
+let startupGen = 0;
+let startupCards = false;   // `/__ready.cards` as last seen (the Cards stage turning true re-arms retries)
+let prefetched = false;     // one list prefetch per socket connection
 
 // Win chance (the bot's calibrated estimate of your chance to win): a switch in
 // the game menu, off by default so it never steers play unless asked for.
@@ -295,7 +305,7 @@ let lastCueN = -1;       // cues are deduped by trace index (peek states may rep
 let lastCueTurn = 0;
 
 // Post-game review (web-ux-plan step 3): opened only after the game ends.
-let review = null;         // the server's {"decisions", "counts", "accuracy", "missed"} or null
+let review = null;         // the server's {"decisions", "counts", "winchance_kept", "missed"} or null
 let reviewLoading = false;
 let reviewProgress = null; // {done, total}
 let reviewFilter = "all";  // "all" | "mistakes" | "missed"
@@ -342,11 +352,17 @@ const db = deckBuilder({
 });
 // Ask (docs/plans/ask-tab.md): chats with the user's own AI provider over the ask_* messages.
 const ask = askFeature({send: (m) => { if (ws) ws.send(m); }, render: () => render(), say: (t) => say(t), mock: MOCK,
-  openCard: (code, name) => openCodeDetail(code, name), watch: (id, choice) => { games.watch(id, {choice}); render(); }});
+  openCard: (code, name) => openCodeDetail(code, name), watch: (id, choice) => { games.watch(id, {choice}); render(); },
+  // A chat deck card's "Open in Decks": activate the tab; the editor then fetches the record by id (latest revision).
+  openDeck: (id) => { lobbyTab = "decks"; saveSetting("ygo-lobbytab", lobbyTab); db.open(id); render(); }});
 // Games (Play > Games): saved games, stats and the bot's view of each decision, the same data Ask's tools read.
 const games = gamesFeature({send: (m) => { if (ws) ws.send(m); }, render: () => render(), mock: MOCK,
   play: () => { lobbyTab = playSub = "play"; saveSetting("ygo-lobbytab", lobbyTab); render(); },
-  ask: (text) => { lobbyTab = "ask"; saveSetting("ygo-lobbytab", lobbyTab); ask.compose(text); ask.enter(); render(); }});
+  ask: (text, game) => { lobbyTab = "ask"; saveSetting("ygo-lobbytab", lobbyTab); ask.compose(text, game); ask.enter(); render(); },
+  // A chat block's "Open the analysis": the same tab switch the bottom bar and the Games sub-tab use (the feature
+  // has already opened the page; no hidden control in #app, no second router).
+  openCard: (code, name) => openCodeDetail(code, name),
+  openAnalysis: () => { lobbyTab = playSub = "games"; saveSetting("ygo-lobbytab", lobbyTab); games.enter(); render(); }});
 // The chat's and the Games screen's stills of the play screen redraw their block when ready.
 onStill(() => render());
 // "Describe a card" model download (Settings > Cards); the deck builder's describe mode waits for it.
@@ -940,7 +956,7 @@ function revealHTML(ev) {
   const c = ev.card || {};
   const t = c.code ? cardText(c.code) : null;
   const face = (!MOCK && c.code)
-    ? '<div class="rface">' + phHTML(c) + artImg(c.code, "full", 'alt=""') + "</div>"
+    ? '<div class="rface">' + phHTML(c) + artImg(c.code, "small", 'alt=""') + "</div>"
     : '<div class="rface">' + phHTML(c) + "</div>";
   const txt = (t && t.text) || (MOCK ? "Card text loads from the server in a live game." : "");
   return '<div id="reveal" data-key="reveal" data-act="closereveal" aria-hidden="true">' +
@@ -1297,7 +1313,11 @@ function settingsHTML() {
     '<div class="mrow disabled" aria-disabled="true">Sound<span class="sub">Off</span></div>' +
     "</section>" +
     '<section id="set-about" aria-labelledby="set-about-h"><h2 id="set-about-h">About</h2>' +
+    '<p class="setnote">Tournament deck data from YGOPRODeck (https://ygoprodeck.com/).</p>' +
     '<p class="setnote">Card images from YGOPRODeck, saved on this device once downloaded. Not bundled.</p>' +
+    '<p class="setnote">decklight is free software under the GNU AGPL-3.0; source and full notices: ' +
+    'https://github.com/chronchi/decklight (LICENSE, NOTICE). Engine: EDOPro\'s ygopro-core; card data and scripts: ' +
+    'Project Ignis (BabelCDB, CardScripts); Rust core: tsoj.</p>' +
     "</section>" +
     "</div></div>";
 }
@@ -1564,6 +1584,7 @@ function renderGame() {
   h += "</div>";
   h += '<div class="field you">' + sideHTML(v.you, {mirror: false, mock: MOCK, actionable: act, focus: focusUid, hint: hm.byUid, zpick: zpick && zpick.you}) + "</div>";
   h += "</div>";
+  if (!IS_REPLAY && !inSolution) h += passChipHTML(passTurn);
   h += barHTML(v.you, "you", {phaseBtns: phaseBtnsHTML(p, locked || paused, hm.byIndex, false, null), active: yourTurn, name: replayName("you")});
 
   let info = null;
@@ -1676,8 +1697,8 @@ function sidePanelInner(which, logh) {
       const p = reviewProgress ? "Reviewing… " + reviewProgress.done + "/" + reviewProgress.total : "Reviewing…";
       return '<p class="emptytx" role="status">' + esc(p) + "</p>";
     }
-    return reviewPanelHTML(review, winChance, reviewFilter, MOCK,
-      !!(msg && msg.result && overDismissed));
+    return reviewPanelHTML(review, {winChance, filter: reviewFilter, mock: MOCK,
+      showResult: !!(msg && msg.result && overDismissed)});
   }
   return '<div class="loghead" data-key="lhead">Duel log' + logAllBtn() + '</div><div class="loglist" data-key="llist">' + logh + "</div>";
 }
@@ -2151,7 +2172,7 @@ function primerSheetHTML() {
           return "<li>" + primerCardHTML(c.code, c.name) + ' <span class="prmeta">in ' + n + " of 10 games</span></li>";
         }
         const s = (c.impact >= 0 ? "+" : "") + Number(c.impact).toFixed(1);
-        return "<li>" + primerCardHTML(c.code, c.name) + " " + esc(s) + " pts a game<br>" +
+        return "<li>" + primerCardHTML(c.code, c.name) + " " + esc(s) + " pp a game<br>" +
           ' <span class="prmeta">in ' + n + " of 10 games</span></li>";
       }).join("") + "</ul>";
     }
@@ -2259,12 +2280,21 @@ function startingHTML() {
     think + "</div>";
 }
 
+function packBytes(n) {
+  const v = Number(n) || 0;
+  if (v >= 1073741824) return (v / 1073741824).toFixed(1) + " GB";
+  if (v >= 1048576) return (v / 1048576).toFixed(1) + " MB";
+  if (v >= 1024) return Math.round(v / 1024) + " KB";
+  return Math.round(v) + " B";
+}
+
 // Card packs (A5): the active pack, its counts, and the manual update/rollback actions. The update source
 // is the server's --pack-url; with no source the panel explains that updates are not configured yet.
 function packPanelHTML() {
   const p = (lobby && lobby.packs) || null;
   const url = (lobby && lobby.pack_update_url) || null;
   const state = p && p.state ? p.state : "stock";
+  const inDuel = !!(msg && msg.t === "state" && !msg.result);
   const count = (n, one, many) => n ? n + " " + (n === 1 ? one : many) : "";
   let body;
   if (state === "stock") {
@@ -2278,17 +2308,32 @@ function packPanelHTML() {
       (state === "rolled_back" ? '<p class="packnote warn">The newest pack was rejected; using the previous one.</p>' : "") +
       (p.restart_required ? '<p class="packnote warn">Restart the server to use this pack.</p>' : "");
   }
+  // A download reports bytes/total; before that the same panel says it is checking. Either way the screen
+  // never looks frozen (R19).
+  let progress = "";
+  if (packBusy && packProgress && packProgress.total > 0) {
+    const bytes = Math.max(0, Math.min(packProgress.bytes || 0, packProgress.total));
+    const pct = Math.min(100, Math.round((bytes / packProgress.total) * 100));
+    progress = '<div class="packprog" role="progressbar" aria-label="Card pack download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' +
+      pct + '"><i style="width:' + pct + '%"></i></div>' +
+      '<p class="packnote">' + esc(packBytes(bytes) + " of " + packBytes(packProgress.total) + " · " + pct + "%") + "</p>";
+  }
+  const blocked = packBusy || inDuel;
   const update = url
-    ? '<button class="pickbtn packrow" data-act="packupdate"' + (packBusy ? ' disabled aria-busy="true"' : "") +
-      '><span class="nm">Check for updates</span><span class="g">' + (packBusy ? "Checking…" : "Online") + "</span></button>"
+    ? '<button class="pickbtn packrow" data-act="packupdate"' + (blocked ? ' disabled aria-disabled="true"' : "") +
+      (packBusy ? ' aria-busy="true"' : "") +
+      '><span class="nm">Check for updates</span><span class="g">' +
+      (packBusy ? (packProgress && packProgress.total ? "Downloading…" : "Checking…") :
+        inDuel ? "Finish the duel first" : "Online") + "</span></button>" +
+      (inDuel && !packBusy ? '<p class="packnote">A card pack can be updated when the duel is over.</p>' : "")
     : '<p class="packnote">No update source is configured yet.</p>';
   const rollback = p && p.previous_id
-    ? '<button class="linkbtn packrollback" data-act="packrollback"' + (packBusy ? " disabled" : "") +
+    ? '<button class="linkbtn packrollback" data-act="packrollback"' + (blocked ? ' disabled aria-disabled="true"' : "") +
       ">Roll back to " + esc(p.previous_id) + "</button>"
     : "";
   return '<section class="field-group packpanel" aria-labelledby="lb-pack">' +
     '<h3 class="flabel" id="lb-pack">Card pack</h3>' +
-    '<div role="status" aria-live="polite">' + body + "</div>" + update + rollback +
+    '<div role="status" aria-live="polite">' + body + progress + "</div>" + update + rollback +
     '<div class="modelsub">New cards arrive as a versioned pack; images are fetched separately.</div></section>';
 }
 
@@ -2341,6 +2386,41 @@ function rpsHTML() {
   }
   return '<div id="rps" data-key="rps" role="dialog" aria-modal="true" aria-labelledby="rps-title" tabindex="-1">' +
     '<div class="rpsbox"><h2 id="rps-title">Rock, paper, scissors</h2>' + body + "</div></div>";
+}
+
+// ---- staged startup (client half) -------------------------------------------------------------------------------
+// `/__ready` says which stage is loaded; the client derives readiness per Bot strength. Legacy servers (404, or
+// `staged:false`) answer everything ready. `bot.done` marks the Bot stage's end: a blocked product mode can make
+// `ready` true while the raw policy is still loading, so polling continues until it is done.
+const BOT_MODES = ["product", "fast", "random"];
+function botStatus() { return (startupInfo && startupInfo.bot) || {}; }
+function stagedStartup() { return !!(startupInfo && startupInfo.staged); }
+function modeReady(mode) {
+  if (!startupKnown) return false;
+  if (!stagedStartup()) return true;
+  if (mode === "random") return true;
+  const b = botStatus();
+  return mode === "fast" ? !!b.raw : !!(b.nets && b.belief);
+}
+function modePending(mode) {
+  if (mode === "random") return false;
+  if (!startupKnown) return true;
+  if (!stagedStartup() || modeReady(mode)) return false;
+  return !botStatus().done;
+}
+function modeFailed(mode) { return mode !== "random" && startupKnown && stagedStartup() && !modeReady(mode) && !!botStatus().done; }
+function startMode() { return BOT_MODES.includes(lobbyPick.mode) ? lobbyPick.mode : "product"; }
+function botErrorText() {
+  const msg = String(botStatus().error || "").trim();
+  return (msg || "The bot could not start on this device.") + " Switch to Random in Options to play now.";
+}
+// The note under Start: the selected mode's state only (the global shell line lives in the header until `lobby`).
+function startNoteHTML() {
+  if (!lobby) return "";
+  const mode = startMode();
+  if (modePending(mode)) return '<p class="lstatus startnote" id="startnote" role="status">Preparing the bot…</p>';
+  if (modeFailed(mode)) return '<p class="lstatus startnote fail" id="startnote" role="alert">' + esc(botErrorText()) + "</p>";
+  return "";
 }
 
 function renderLobby() {
@@ -2412,10 +2492,13 @@ function renderLobby() {
       (lobbyTab === k ? ' class="sel" aria-current="page"' : "") + ">" + label + "</button>";
     h += '<nav class="lsub" aria-label="Play">' + sub("people", "Multiplayer") + sub("play", "Bot") + sub("games", "Games") + "</nav>";
   }
+  // Pre-lobby only (the Shell -> Library interval): the calm shell line. Once `lobby` arrives the bot's own note
+  // lives under Start, so the lobby never carries two bot messages.
   if (startupPending || startupFailed) {
-    h += '<p class="lstatus' + (startupFailed ? " fail" : "") + '" id="startnote" role="' +
-      (startupFailed ? "alert" : "status") + '">' +
-      esc(startupFailed || "Loading the bot…") + "</p>";
+    // The Shell -> Library interval is the app starting, not the bot: show the gate's own message when it has one.
+    const bootMsg = startupFailed || (startupInfo && startupInfo.msg) || "Starting…";
+    h += '<p class="lstatus' + (startupFailed ? " fail" : "") + '" id="bootnote" role="' +
+      (startupFailed ? "alert" : "status") + '">' + esc(bootMsg) + "</p>";
   }
   if (lobbyTab === "ask") {
     h = h.replace('<div id="lobby">', '<div id="lobby" class="askview">');
@@ -2483,9 +2566,12 @@ function renderLobby() {
   }
   h += "</section>";
   if (MOCK) h += '<div class="mocknav">mock ' + (mockIdx + 1) + "/" + MOCKS.length + " · ← → to step</div>";
-  const notReady = startupPending || !!startupFailed;
-  h += '</div><div id="startwrap"><button id="startbtn" data-act="start"' +
-    (notReady ? ' disabled aria-describedby="startnote"' : "") + '>Start duel</button></div></div>';
+  const note = startNoteHTML();
+  const notReady = startupPending || !!startupFailed || !modeReady(startMode());
+  const describedBy = note ? "startnote" : (startupPending || startupFailed ? "bootnote" : "");
+  h += '</div><div id="startwrap">' + note + '<button id="startbtn" data-act="start"' +
+    (notReady ? " disabled" : "") + (describedBy ? ' aria-describedby="' + describedBy + '"' : "") +
+    ">Start duel</button></div></div>";
   finishLobby(h);
 }
 
@@ -2513,8 +2599,10 @@ function finishLobby(h) {
   // Every lobby click re-renders: keep the scroll position, the pasted .ydk and its open state.
   const oldYdk = document.getElementById("ydk");
   const ydkVal = oldYdk ? oldYdk.value : "";
-  // The bottom bar (Play · Puzzles · Decks · Ask) closes every tab screen; not rooms, the deck editor or start-up.
-  if (!room && !(lobbyTab === "decks" && db.editing()) && h.startsWith('<div id="lobby"') && !h.includes('aria-busy="true"')) {
+  // The bottom bar (Play · Puzzles · Decks · Ask) is the app shell: every tab screen keeps it, whatever a control
+  // inside the tab is busy with (scanning rooms, hosting/joining, loading puzzles, saving a deck). Rooms, the deck
+  // editor and the start-up screen have their own shape and never reach here with the plain lobby marker.
+  if (!room && !(lobbyTab === "decks" && db.editing()) && h.startsWith('<div id="lobby"')) {
     h = h.slice(0, -"</div>".length) + bottomBarHTML() + "</div>";
   }
   // Ask: an answer streaming in keeps the thread at its end, unless the user scrolled up to read.
@@ -2545,10 +2633,17 @@ function finishLobby(h) {
 }
 
 // ---- deck browser sheet (render/decks.js) ----
+// The picker's card-name lookup: the lobby frame's saved-deck names plus the prebuilt index. The prebuilt names are
+// applied last, so a saved deck never masks one; the saved names cover codes the index does not know (Side included).
+function pickDeckIndex() {
+  if (!deckIndex) return deckIndex;
+  const saved = (lobby && lobby.names) || {};
+  return Object.assign({}, deckIndex, {names: Object.assign({}, saved, deckIndex.names || {})});
+}
 function deckSheet() {
   if (!deckBrowser) return "";
   const decks = (lobby && lobby.decks) || [];
-  return deckSheetHTML(deckBrowser, decks, deckIndex, lobbyPick[deckBrowser.side], {art: cardArt && !MOCK, forgeNote: forgeNoteHTML});
+  return deckSheetHTML(deckBrowser, decks, pickDeckIndex(), lobbyPick[deckBrowser.side], {art: cardArt && !MOCK, forgeNote: forgeNoteHTML});
 }
 function renderDeckSheet() {
   syncStage();
@@ -2972,6 +3067,7 @@ function beginDuel(first, fromStart) {
   canStudy = false;
   resetCues();
   starting = true;
+  passTurn = false;
   render();
   sendGame({t: "new_game", deck: ydk ? {ydk} : lobbyPick.you, bot_deck: lobbyPick.bot,
     first, mode: lobbyPick.mode, chain: chainMode,
@@ -2987,6 +3083,8 @@ function sendSettings() {
 
 function goLobby() {
   packBusy = false;
+  packProgress = null;
+  passTurn = false;
   msg = lobby || {t: "lobby", decks: []};
   detail = null;
   readCard = null;
@@ -3236,8 +3334,21 @@ function onAction(kind, el) {
   }
   else if (kind === "unfocus") { focusUid = null; readCard = null; }
   else if (kind === "detail") {
-    detail = findCard(el.getAttribute("data-uid"));
-    closeState("menu");
+    const uid = el.getAttribute("data-uid");
+    let c = uid ? findCard(uid) : null;
+    if (!c) {
+      // Option rows (and other thumbs) have no uid: carry the code and resolve it among the cards on screen.
+      const code = parseInt(el.getAttribute("data-code"), 10) || 0;
+      if (code) {
+        c = allCards().find((x) => x && x.code === code && !isHidden(x)) ||
+          {uid: "card:" + code, code, name: el.getAttribute("data-name") || "", faceup: true, pos: null,
+            atk: 0, def: 0, level: 0, rank: 0, link: 0, counters: 0, overlays: []};
+      }
+    }
+    if (c && !isHidden(c)) {
+      detail = c;
+      closeState("menu");
+    }
   }   else if (kind === "closedetail") { closeState("detail"); render(); closeOv("detail"); return; }
   else if (kind === "closereveal") { dismissReveal(); return; }
   else if (kind === "kw") { openKw(el.getAttribute("data-kw"), el); return; }
@@ -3323,6 +3434,7 @@ function onAction(kind, el) {
   } else if (kind === "packupdate") {
     if (!MOCK && ws && !packBusy) {
       packBusy = true;
+      packProgress = null;
       ws.send({t: "packs_update"});
       render();
     }
@@ -3330,6 +3442,7 @@ function onAction(kind, el) {
   } else if (kind === "packrollback") {
     if (!MOCK && ws && !packBusy) {
       packBusy = true;
+      packProgress = null;
       ws.send({t: "packs_rollback"});
       render();
     }
@@ -3382,6 +3495,14 @@ function onAction(kind, el) {
       try { localStorage.setItem("ygo-chain", v); } catch (e) { /* ignore */ }
       if (!MOCK && ws) sendSettings();
     }
+  } else if (kind === "passturn") {
+    passTurn = true;
+    if (!MOCK && ws) ws.send(passTurnMsg(true));
+    say("Passing until the end of the turn.");
+  } else if (kind === "passturnoff") {
+    passTurn = false;
+    if (!MOCK && ws) ws.send(passTurnMsg(false));
+    say("Asking you again for chain responses.");
   } else if (kind === "themeset") {
     const v = el.getAttribute("data-v");
     if (v === "dark" || v === "light" || v === "system") {
@@ -3394,8 +3515,8 @@ function onAction(kind, el) {
     saveSetting("ygo-winchance", winChance ? "1" : "0");
     if (!MOCK && ws) sendSettings();
   } else if (kind === "start" || kind === "rematch") {
-    // No duel before the bot is ready, and a second click sends no second new_game.
-    if (starting || startupPending || startupFailed) return;
+    // No duel before the selected bot strength is ready, and a second click sends no second new_game.
+    if (starting || startupPending || startupFailed || !modeReady(startMode())) return;
     if (kind === "start" && lobbyPick.first === "rps") {
       // Play rock-paper-scissors here first; the duel starts when it resolves.
       rpsGame = {phase: "pick", mine: null, theirs: null};
@@ -3467,7 +3588,7 @@ function onAction(kind, el) {
         setLogTab("review");
         render();
       }).catch(() => {
-        review = review || {decisions: [], counts: {}, accuracy: 0, missed: 0};
+        review = review || {decisions: [], counts: {}, winchance_kept: 0, missed: 0};
         render();
       });
       return;
@@ -3744,25 +3865,6 @@ function exitSolution() {
   render();
 }
 
-// Long-press opens the full card detail (board, hand and sheet cells).
-let pressTimer = 0;
-document.addEventListener("pointerdown", (ev) => {
-  const c = ev.target.closest && ev.target.closest(".card[data-uid]");
-  if (!c) return;
-  const uid = c.getAttribute("data-uid");
-  clearTimeout(pressTimer);
-  pressTimer = setTimeout(() => {
-    const card = findCard(uid);
-    if (card && !isHidden(card)) {
-      detail = card;
-      menuUid = null;
-      render();
-    }
-  }, 500);
-});
-for (const evt of ["pointerup", "pointercancel", "pointermove"]) {
-  document.addEventListener(evt, () => clearTimeout(pressTimer));
-}
 // Press-and-hold on the reveal keeps it open until release.
 ovReveal.addEventListener("pointerdown", () => {
   if (revealCur) { revealHold = true; clearTimeout(revealTimer); }
@@ -3875,6 +3977,8 @@ document.addEventListener("input", (ev) => {
     roomForm.password = t.value;
   } else if (t.id === "gsearch") {
     games.search(t.value);
+  } else if (t.id === "ganturn") {
+    games.chooseAnalysisTurn(t.value);
   } else if (t.id === "psearch") {
     puzzleQ = t.value;
     renderLobby();
@@ -4225,6 +4329,7 @@ function applyState(m, info) {
   }
   practiceMode = !!m.practice;
   canUndo = !!m.can_undo;
+  passTurn = !!m.pass_turn;
   if (m.model_label) gameModel = m.model_label;
   whatIf = m.what_if || null;
   puzzle = m.puzzle || null;
@@ -4495,9 +4600,16 @@ async function loadMock(i) {
     }
   }
   if (MOCK && msg.t === "state" && msg.mockPaused) paused = true;
-  // Screenshot hook for the app-startup state: ?loadingbot=1 shows the lobby with "Loading the bot…" and Start off.
-  startupPending = qs.get("loadingbot") === "1";
+  // Screenshot hook for the app-startup state: ?loadingbot=1 shows the lobby with "Preparing the bot…" under Start
+  // and Start off (the real path reads the same shape from /__ready). Any other mock is a legacy, all-ready server.
+  startupPending = false;
   startupFailed = null;
+  startupKnown = true;
+  startupCards = qs.get("loadingbot") !== "1";
+  startupInfo = qs.get("loadingbot") === "1"
+    ? {staged: true, ready: false, library: true, cards: false,
+      bot: {nets: false, belief: false, raw: false, done: false, blocked: false, error: null}}
+    : {staged: false};
   render();
   // A mock may carry a reveal that arrives after its prompt is up (the same
   // sequence as a live state frame whose log adds a bot activation).
@@ -4667,31 +4779,47 @@ function startReplay(frames) {
   };
 }
 
-// The app's gate reports when the bot is ready or has failed. Until the first lobby message arrives over the socket
-// the lobby stays up with "Loading the bot…"; a failed start shows the gate's message in its place.
+// The app's gate reports each startup stage. The pre-lobby shell line shows the gate's own message (unpacking/library)
+// until the first `lobby` frame; after that the only bot note is the selected mode's, under Start. A global failure
+// (`failed`) shows the gate's message and closes the socket; a bot error is per mode and never replaces the lobby.
 function watchReady() {
-  let done = false;
+  const gen = ++startupGen;
+  const paint = () => { if (!msg || msg.t === "lobby") render(); };
   const tick = () => {
-    if (done) return;
-    // The first lobby message already cleared the status (e.g. served by the plain server, which has no /__ready).
-    if (!startupPending && !startupFailed) { done = true; return; }
+    if (gen !== startupGen) return;
     fetch("/__ready", {cache: "no-store"})
-      .then((r) => r.json())
-      .then((j) => {
-        if (j.failed) {
-          done = true;
-          startupPending = false;
-          startupFailed = j.msg || "The bot could not start.";
-          // No server will answer the socket: stop the quiet retries (they would turn into a banner later).
-          try { if (ws) ws.close(); } catch (e) { /* ignore */ }
-          render();
+      .then((r) => {
+        // A server without the staged route (laptop `decklight-serve`, the Python test server): everything is ready.
+        if (!r.ok) {
+          startupKnown = true;
+          startupInfo = {staged: false};
+          paint();
           return;
         }
-        // Ready means the server is up; the first lobby message clears the status line.
-        if (j.ready) { done = true; return; }
-        setTimeout(tick, 400);
+        return r.json().then((j) => {
+          if (gen !== startupGen) return;
+          startupKnown = true;
+          startupInfo = j;
+          if (j.failed) {
+            startupPending = false;
+            startupFailed = j.msg || "The bot could not start.";
+            // No server will answer the socket: stop the quiet retries (they would turn into a banner later).
+            try { if (ws) ws.close(); } catch (e) { /* ignore */ }
+            render();
+            return;
+          }
+          // The Cards stage going true re-arms the deck builder's one-shot retries (a search or a card sheet asked
+          // for while the index was still loading).
+          const cards = !stagedStartup() || !!j.cards;
+          if (cards && !startupCards) db.cardsReady();
+          startupCards = cards;
+          paint();
+          // Keep polling while bot.done is false, even when `ready` is true: a blocked product mode can make the
+          // server ready before the raw policy loads. Legacy (non-staged) starts are synchronous: stop at once.
+          if (stagedStartup() && !botStatus().done) setTimeout(tick, 400);
+        });
       })
-      .catch(() => setTimeout(tick, 600));
+      .catch(() => { if (gen === startupGen) setTimeout(tick, 600); });
   };
   tick();
 }
@@ -4726,6 +4854,9 @@ async function boot() {
       // A request lost with the old socket never gets its answer: unlock Host/Join and the scan.
       roomForm.busy = null;
       scanning = false;
+      // A new connection: ask the gate again and allow one list prefetch on its first lobby.
+      prefetched = false;
+      watchReady();
       sendSettings();
       // The sync is idle until the client says which network it is on and whether art is on.
       sendArtNetwork();
@@ -4762,6 +4893,7 @@ async function boot() {
       } else if (m.t === "lobby_decks") {
         if (!lobby) return;
         lobby.decks = m.decks || [];
+        lobby.names = m.names || lobby.names || {};   // the saved decks' card names, for the picker's search
         // A saved or deleted deck may be the picked one: drop it and let renderLobby pick a default.
         const ids = new Set(lobby.decks.map((d) => d.id));
         if (lobbyPick.you && !ids.has(lobbyPick.you)) lobbyPick.you = null;
@@ -4784,6 +4916,15 @@ async function boot() {
         if (lobbyTab === "decks") db.enter();
         if (lobbyTab === "ask") ask.enter();
         if (lobbyTab === "games") games.enter();
+        // One-shot prefetch of the lists the other tabs need, without enter() (whose side effects clear requests).
+        // The active tab already asked in enter(); the features skip a list they already hold, so a list being viewed
+        // is never cleared. A reconnect resets the guard in onOpen and prefetches once again.
+        if (!prefetched) {
+          prefetched = true;
+          if (lobbyTab !== "decks") db.prefetch();
+          if (lobbyTab !== "ask") ask.prefetch();
+          if (lobbyTab !== "games") games.prefetch();
+        }
       } else if (m.t === "review_progress") {
         reviewLoading = true;
         reviewProgress = {done: m.done || 0, total: m.total || 0};
@@ -4840,10 +4981,13 @@ async function boot() {
         if (finished && primerOpen && primerHash && m.hash === primerHash) sendPrimerRequest();
         return;
       } else if (m.t === "packs") {
-        packBusy = !!m.busy;
+        // Progress frames carry bytes but not `busy`; keep the button disabled until the final frame.
+        packBusy = m.progress ? true : !!m.busy;
+        packProgress = m.progress || (m.busy ? packProgress : null);
         if (lobby) lobby.packs = m.packs || null;
         if (lobby && typeof m.update_url === "string") lobby.pack_update_url = m.update_url;
         const p = m.packs || {};
+        if (m.progress) { render(); return; }   // byte progress: the panel updates, no repeated announcement
         if (m.busy) say("Checking for a card pack update.");
         else say(m.installed ? "Card pack installed. Restart the server to use it."
           : m.rolled_back ? "Rolled back to the previous card pack."

@@ -1,0 +1,32 @@
+{
+ "canonical": {
+  "args": [
+   8,
+   0
+  ],
+  "fn": "command"
+ },
+ "canonical_hex": "08000000",
+ "form": "command",
+ "message": {
+  "activatable": [],
+  "can_battle_phase": false,
+  "can_end_phase": false,
+  "can_shuffle": true,
+  "class": "SelectIdleCmd",
+  "msetable": [],
+  "player": 0,
+  "repositionable": [],
+  "spsummonable": [],
+  "ssetable": [],
+  "summonable": []
+ },
+ "name": "IDLE_shuffle",
+ "native_hex": "08000000",
+ "native_len": 4,
+ "sources": [
+  "data/cache/mycard/src/core/playerop.cpp:156-173",
+  "data/cache/mycard/src/ygopro/gframe/event_handler.cpp:362-366"
+ ],
+ "why": "Idle hand shuffle (action 8) is legal natively but has no canonical Option today."
+}

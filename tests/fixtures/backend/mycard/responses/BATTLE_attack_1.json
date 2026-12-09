@@ -1,0 +1,46 @@
+{
+ "canonical": {
+  "args": [
+   1,
+   1
+  ],
+  "fn": "command"
+ },
+ "canonical_hex": "01000100",
+ "form": "command",
+ "message": {
+  "activatable": [],
+  "attackable": [
+   [
+    [
+     401,
+     0,
+     4,
+     0
+    ],
+    false
+   ],
+   [
+    [
+     402,
+     0,
+     4,
+     1
+    ],
+    true
+   ]
+  ],
+  "can_end_phase": true,
+  "can_main2": true,
+  "class": "SelectBattleCmd",
+  "player": 0
+ },
+ "name": "BATTLE_attack_1",
+ "native_hex": "01000100",
+ "native_len": 4,
+ "sources": [
+  "data/cache/mycard/src/core/playerop.cpp:69-77",
+  "data/cache/mycard/src/ygopro/gframe/event_handler.cpp:2442-2454"
+ ],
+ "why": "BATTLE action 1 = attack; index 1 is the second attackable card."
+}

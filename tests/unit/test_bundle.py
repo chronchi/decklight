@@ -30,7 +30,9 @@ def _write(path: Path, text: str) -> Path:
 
 
 def test_load_shipped_bundles():
-    catalog = discover_bundles()
+    # The bundles in git are `config/bots/`; `bots/` is the user's own (gitignored) dir, whose
+    # content varies per machine and may pin files that are not in git.
+    catalog = discover_bundles([ROOT / "config" / "bots"])
     assert {"random-snake-eye", "raw-blueeyes"} <= set(catalog)
     raw = catalog["raw-blueeyes"]
     assert raw.agent == "raw" and raw.deck.endswith("blue-eyes.ydk")
@@ -207,7 +209,7 @@ def test_finetune_write_bundle_round_trip(tmp_path):
     import torch
 
     mod = importlib.util.spec_from_file_location(
-        "finetune_deck_mod", ROOT / "scripts" / "finetune_deck.py")
+        "finetune_deck_mod", ROOT / "scripts/train/finetune_deck.py")
     ft = importlib.util.module_from_spec(mod)
     mod.loader.exec_module(ft)
     init_d, value_d = tmp_path / "P", tmp_path / "value_p2"

@@ -1,0 +1,2 @@
+{"commit": "ab4561074af915b2878cfec9fd84545179d521a8", "generator": "scripts/analysis/build_fixtures.py --only botgames", "origin": "bot", "path": "tests/fixtures/yrpx/bot-001.yrpx", "seed": 20001, "sha256": "27cb032b4e5d0950e4d4ebbb3c4531d56eac64ccecd1ac38afeb3c8c5e1c47f6"}
+{"commit": "ab45610", "evidence": "c604fb6", "generator": "provenance.py --adopt", "origin": "engine", "path": "tests/fixtures/yrpx/multirole-order10.yrpx", "sha256": "0a7c4a351ed12a171dc08a33dba79c7c6379fda88a9ef264374c8b162b3188ef"}

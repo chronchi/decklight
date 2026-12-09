@@ -1,0 +1,999 @@
+{
+ "version": "tools.v5",
+ "about": "Ask tab tools (v5: v4 with the glossary's metric ids in the game_metrics description) (docs/plans/ask-tab.md, docs/plans/ask-decklists-and-editing.md). Every tool except deck_save and deck_state is read-only; those two write the shared saved-deck store (decks/user/{id}.ydk + index.json) and are marked `writes: true`. Results are {summary, ref, block}: summary is compact JSON for the model (lists capped at limits.rows_per_result), ref points at the source (card codes, deck id and revision, tournament list ids and hashes, step ids (turn, seat, k)), block is what the app renders. A mutation's block is {kind: \"saved_deck\", id, rev, state, name, sections}; its id is exactly the deck id, never a link, a name or a message. Schemas follow the OpenAI function format.",
+ "limits": {
+  "tool_calls_per_answer": 32,
+  "rows_per_result": 20
+ },
+ "tools": [
+  {
+   "name": "search_cards",
+   "version": 1,
+   "cost": "fast",
+   "maps_to": "cards_search (docs/design/api/cards-and-decks.md)",
+   "description": "Find cards by name (fuzzy), effect text, or a plain description of what a card does. Use it before naming any card you are not sure of. Returns at most `limit` rows with code, name, one-line stats and the matching effect sentence.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "text": {
+      "type": "string",
+      "description": "Name, effect words, or a description such as \"a light tuner that searches\"."
+     },
+     "mode": {
+      "type": "string",
+      "enum": [
+       "names_text",
+       "describe"
+      ],
+      "description": "names_text (default) for names and effect words; describe for a description of what the card does."
+     },
+     "filters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "kind": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "enum": [
+          "monster",
+          "spell",
+          "trap"
+         ]
+        }
+       },
+       "attribute": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "enum": [
+          "EARTH",
+          "WATER",
+          "FIRE",
+          "WIND",
+          "LIGHT",
+          "DARK",
+          "DIVINE"
+         ]
+        }
+       },
+       "race": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "description": "Monster type, e.g. Dragon, Spellcaster, Beast-Warrior."
+       },
+       "level": {
+        "type": "array",
+        "items": {
+         "type": "integer"
+        },
+        "minItems": 2,
+        "maxItems": 2,
+        "description": "[min, max] Level/Rank/Link rating."
+       },
+       "atk": {
+        "type": "array",
+        "items": {
+         "type": "integer"
+        },
+        "minItems": 2,
+        "maxItems": 2
+       },
+       "def": {
+        "type": "array",
+        "items": {
+         "type": "integer"
+        },
+        "minItems": 2,
+        "maxItems": 2
+       },
+       "st_type": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "enum": [
+          "normal",
+          "quickplay",
+          "continuous",
+          "equip",
+          "field",
+          "ritual",
+          "counter"
+         ]
+        }
+       },
+       "frame": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "enum": [
+          "normal",
+          "effect",
+          "ritual",
+          "fusion",
+          "synchro",
+          "xyz",
+          "pendulum",
+          "link",
+          "token"
+         ]
+        }
+       },
+       "extra_only": {
+        "type": "boolean"
+       }
+      }
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20,
+      "default": 10
+     }
+    },
+    "required": [
+     "text"
+    ]
+   },
+   "result": {
+    "summary": "{total, rows: [{code, name, line, snippet}]}",
+    "ref": "{cards: [code, ...]}",
+    "block": "card_rows (tap opens the card sheet)"
+   }
+  },
+  {
+   "name": "card",
+   "version": 1,
+   "cost": "fast",
+   "maps_to": "card_get",
+   "description": "Full text and stats of one card by its code. Use it to quote or explain an effect; never paraphrase a card you have not read with this tool.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "code": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "code"
+    ]
+   },
+   "result": {
+    "summary": "{code, name, kind, line, text, archetypes}",
+    "ref": "{cards: [code]}",
+    "block": "card_sheet"
+   }
+  },
+  {
+   "name": "deck",
+   "version": 2,
+   "cost": "fast",
+   "maps_to": "deck_list / deck_get (legality included)",
+   "description": "The user's saved decks. Without `id`, lists them with id, name, counts, workflow state, revision and legal or not. With `id`, returns the list grouped by card with copies, its state (`draft` or `ready`), revision, `list_sha256`, counts, sections, unknown passcodes and the legality problems. Use the id from the last result: a name can become ambiguous after a copy.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "Deck id from the list. Omit to list all decks."
+     }
+    },
+    "required": []
+   },
+   "result": {
+    "summary": "list: {decks: [{id, name, main, extra, side, state, rev, legal}]}; one: {id, name, state, rev, updated, cover, counts: {main, extra, side}, main: [{code, name, n}], extra: [...], side: [...], sections: {main|extra|side: [{code, name, n}]}, list_sha256, unknown: [code], legal: {ok, problems: [text]}}",
+    "ref": "{deck: id, rev} or {decks: [id, ...]}",
+    "block": "null (the saved_deck block comes from deck_save and deck_state)"
+   }
+  },
+  {
+   "name": "deck_odds",
+   "version": 1,
+   "cost": "fast",
+   "maps_to": "new: exact multivariate hypergeometric",
+   "description": "Exact chance that an opening hand holds at least `min` cards from each group. Give `deck` to count copies from a saved deck, or `deck_size` and each group's `copies` for a hypothetical. Going first draws 5, going second 6.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "deck": {
+      "type": "string",
+      "description": "Saved deck id; copies come from its Main Deck."
+     },
+     "deck_size": {
+      "type": "integer",
+      "minimum": 40,
+      "maximum": 60,
+      "description": "Used when no deck is given."
+     },
+     "hand": {
+      "type": "integer",
+      "enum": [
+       5,
+       6
+      ],
+      "default": 5
+     },
+     "groups": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4,
+      "items": {
+       "type": "object",
+       "properties": {
+        "label": {
+         "type": "string",
+         "description": "Optional; defaults to \"group N\"."
+        },
+        "codes": {
+         "type": "array",
+         "items": {
+          "type": "integer"
+         },
+         "description": "Cards in this group (copies counted from `deck`). Required for every group when `deck` is given."
+        },
+        "copies": {
+         "type": "integer",
+         "minimum": 1,
+         "description": "Copies in the group when no deck is given.",
+         "maximum": 60
+        },
+        "min": {
+         "type": "integer",
+         "minimum": 1,
+         "default": 1
+        },
+        "exact": {
+         "type": "boolean",
+         "default": false,
+         "description": "true: exactly `min`, not at least."
+        }
+       },
+       "required": []
+      }
+     }
+    },
+    "required": [
+     "groups"
+    ]
+   },
+   "result": {
+    "summary": "{p, hand, deck_size, groups: [{label, copies, min, exact}], p_each: [..], unit: percent}",
+    "ref": "{deck: id}",
+    "block": "odds (p as a percentage plus each group's own chance)"
+   },
+   "errors": "a non-whole or out-of-range number, a code not in the deck, groups that share a code, `copies` with a saved deck, copies > deck_size, sum of mins > hand"
+  },
+  {
+   "name": "my_stats",
+   "version": 1,
+   "cost": "fast",
+   "maps_to": "new: queries over records/index.sqlite (columns me, first, won, my_deck, opp_deck, opp_type; games where no seat is ours (me = -1) are left out)",
+   "description": "The user's own game results: win rate and counts, optionally filtered and grouped (by deck, opponent deck, going first or second, mode, or month). Use for any question about how the user has been doing. Bot games only for now; say so when it matters.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "deck": {
+      "type": "string",
+      "description": "The user's deck name (as recorded)."
+     },
+     "opponent_deck": {
+      "type": "string"
+     },
+     "opponent": {
+      "type": "string",
+      "enum": [
+       "bot",
+       "remote"
+      ],
+      "description": "bot = our bot; remote = a person over the network (EDOPro rooms, LAN)."
+     },
+     "mode": {
+      "type": "string",
+      "description": "The bot's strength in bot games: product (full), fast, random."
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "duel",
+       "practice",
+       "puzzle",
+       "all"
+      ],
+      "description": "duel (the default: practice games and puzzles are not counted, as the app says), practice, puzzle, or all."
+     },
+     "since": {
+      "type": "string",
+      "description": "ISO date."
+     },
+     "group_by": {
+      "type": "string",
+      "enum": [
+       "deck",
+       "opponent_deck",
+       "first",
+       "mode",
+       "kind",
+       "month"
+      ]
+     }
+    },
+    "required": []
+   },
+   "result": {
+    "summary": "{games, wins, losses, unknown, win_rate (percent of decided games, null when none), opponents_counted, note, group_by?, groups?: [{key, games, wins, losses, unknown, win_rate}]}",
+    "ref": "{records: [id, ...] (newest first, at most 50)}",
+    "block": "stats_chart (bars per group, n shown on each bar)"
+   }
+  },
+  {
+   "name": "replay",
+   "version": 1,
+   "cost": "fast",
+   "maps_to": "new: the match record (ADR 0010) replayed through the engine; the user's view only",
+   "description": "Replay the game identified by `record`: use the attached record ID when the user selected a game, \"last\" for the latest saved game, or \"history\" to list saved and sample games. Add `turn` for its events or `decision` for the board at a replay decision. The opponent's hidden cards stay hidden.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "record": {
+      "type": "string",
+      "description": "Game id from the list (a sample game's id too), or \"last\" for the user's newest game."
+     },
+     "turn": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "One turn in full."
+     },
+     "decision": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "A decision number from the game's log: the board there."
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20,
+      "description": "How many games to list (default 10)."
+     }
+    },
+    "required": []
+   },
+   "result": {
+    "summary": "list: {games: [{id, when, mode, your_deck, opponent_deck, opponent, you_went, result, turns}], samples: [{id, sample, ...}]}; game: {id, ..., your_decisions, final_lp, log: [{turn, player, lp_at_start, events, your_decisions}]}; turn: {turn, player, lp_at_start, events, your_decisions: [{decision, phase, prompt, options, you_picked}]}; decision: {decision, of, turn, phase, your_turn, you: {lp, hand, monsters, spells_traps, graveyard, banished, deck, extra_deck}, opponent: {... hand as a count}, chain, options, you_picked}",
+    "ref": "{record: id}",
+    "block": "replay_board (later)"
+   }
+  },
+  {
+   "name": "bot_view",
+   "version": 1,
+   "cost": "slow",
+   "maps_to": "practice hint (Ask the bot) on a saved decision: policy top 3 + one-step-lookahead win chance",
+   "description": "What the bot would have done at one of the user's past decisions: its top 3 options with its probability and an estimated win chance for each, the user's own pick with the same numbers, and the win chance before the decision. Use it to judge a play (\"was this a mistake?\"); find the decision number with replay first. Takes a few seconds.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "record": {
+      "type": "string",
+      "description": "Game id from replay's list, or \"last\"."
+     },
+     "decision": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Decision number from replay."
+     }
+    },
+    "required": [
+     "record",
+     "decision"
+    ]
+   },
+   "result": {
+    "summary": "{id, decision, turn, phase, prompt, win_chance_now, bot_top: [{option, bot_prob, win_chance}], you_picked: {option, bot_prob, win_chance}, note}",
+    "ref": "{record: id, decision}",
+    "block": "bot_view (later)"
+   }
+  },
+  {
+   "name": "board",
+   "version": 1,
+   "cost": "fast",
+   "maps_to": "new: decklight_analysis::view::board (record contract docs/design/analysis-v1.md)",
+   "description": "The board at one step of a saved game, as the user saw it: both sides' monsters, spells and traps, graveyards, banished cards and deck counts, the user's hand, the opponent's hand as a count plus the cards the user knows, LP, the chain and face-up continuous effects with their text. Give `step` (the `k` of a step id from decisions or key_turns) or `turn` with `when` (start = before the user's first decision of that turn, end = after its last message). A card the user never saw is shown as hidden and never carries a code or name. At most 20 cards or lines per list.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "record": {
+      "type": "string",
+      "description": "Game id from replay's list (a sample game's id too), or \"last\"."
+     },
+     "step": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The k of a step id: the board where that decision was pending."
+     },
+     "turn": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "when": {
+      "type": "string",
+      "enum": [
+       "start",
+       "end"
+      ],
+      "default": "start",
+      "description": "With turn: start (before the user's first decision of it) or end."
+     }
+    },
+    "required": [
+     "record"
+    ]
+   },
+   "result": {
+    "summary": "{record, seat, step: {kind, k, turn, note}, turn, phase, turn_player, lp: [you, opponent], you: {monsters, spells, hand, grave, banished, deck, extra}, opponent: {monsters, spells, hand: {count, cards}, grave, banished, deck, extra}, chain: [{link, card}], continuous: [{seat, zone, sequence, card, text}]}",
+    "ref": "{record, seat, step: {turn, seat, k} or {turn, at}, steps: [(turn, seat, k), ...]}",
+    "block": "analysis_board (screen: none yet, step 3e-3)"
+   },
+   "errors": "no step (give step or turn), both step and turn, a step or turn out of range, a seat record read for the other seat, a MyCard record without views (each says what to do)"
+  },
+  {
+   "name": "belief",
+   "version": 1,
+   "cost": "fast",
+   "maps_to": "new: decklight_analysis::view::belief (HandMemory: known slots, floating, maybe)",
+   "description": "What the user knew of the opponent's hand at one step: the hand count, which slots are known (with the card), the cards seen floating (known to be in hand, slot unknown), the cards maybe in hand, and every opponent card the user has identified so far. Never the opponent's deck list. Give `step` or `turn` + `when`, as board. At most 20 entries per list.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "record": {
+      "type": "string"
+     },
+     "step": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "turn": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "when": {
+      "type": "string",
+      "enum": [
+       "start",
+       "end"
+      ],
+      "default": "start"
+     }
+    },
+    "required": [
+     "record"
+    ]
+   },
+   "result": {
+    "summary": "{record, seat, step, opponent_hand: {count, known_slots, unknown_slots, slots: [{sequence, knowledge, code, name}], floating: [{code, name}], maybe: [{code, name}]}, seen_so_far: [{code, name, count}], not_known}",
+    "ref": "{record, seat, step}",
+    "block": "analysis_belief (screen: none yet, step 3e-3)"
+   }
+  },
+  {
+   "name": "timeline",
+   "version": 1,
+   "cost": "fast",
+   "maps_to": "new: decklight_analysis::view::timeline",
+   "description": "What happened each turn of a saved game, as the user saw it: the turn player, LP at the start and end, and every phase change, public action, LP change and decision, each with its step id. Give `from_turn` and `to_turn` for a range (default the whole game). At most 20 turns per result and 20 lines per turn.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "record": {
+      "type": "string"
+     },
+     "from_turn": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "to_turn": {
+      "type": "integer",
+      "minimum": 1
+     }
+    },
+    "required": [
+     "record"
+    ]
+   },
+   "result": {
+    "summary": "{record, seat, from_turn, to_turn, turns: [{turn, turn_player, lp_start, lp_end, lines: [{kind, step, text, cards, player, amount, lp}]}]}",
+    "ref": "{record, seat, steps: [(turn, seat, k), ...]}",
+    "block": "analysis_timeline (screen: none yet, step 3e-3)"
+   },
+   "errors": "a range outside the game, from after to, a seat record read for the other seat"
+  },
+  {
+   "name": "decisions",
+   "version": 1,
+   "cost": "fast",
+   "maps_to": "new: decklight_analysis::view::decisions",
+   "description": "Decisions from the saved viewer's seat. Give step (the integer k from key_turns or timeline) to inspect one choice, or turn to read that turn. Returns the pick, offered options, window, chain length and whether the row is judgeable. At most 20 rows per result and 20 options per row.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "record": {
+      "type": "string"
+     },
+     "turn": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "step": {
+      "type": "integer",
+      "minimum": 0
+     }
+    },
+    "required": [
+     "record"
+    ]
+   },
+   "result": {
+    "summary": "{record, seat, turn, rows: [{k, step, turn, window, chain, lp, options: [{kind, name, code, loc, seen}], pick, forced, judgeable}]}",
+    "ref": "{record, seat, steps: [(turn, seat, k), ...]}",
+    "block": "analysis_decisions (screen: none yet, step 3e-3)"
+   }
+  },
+  {
+   "name": "game_metrics",
+   "version": 1,
+   "cost": "fast",
+   "maps_to": "new: decklight_analysis::metrics::all_metrics + view::t1_end_board, view::lp_lost_own_turn",
+   "description": "The game-fact metrics of a saved game, read from the user's seat: how it ended, turn-1 length and plays, the opponent's turn 2 (t2_interruptions, t2_handtraps, first_window_interruptions: distinct activations offered, count), windows offered and used, cards held unused, main phases ended with plays left, attacks offered, per-turn resources, kill turn, cards used, the board at the end of turn 1, and the LP the user lost on their own turn with its source. A row with any valid false is shown, never judged. Lists are capped at 20 entries. Report these counts with the names the glossary gives them; win chance is in points 0-100 and a change is in pp.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "record": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "record"
+    ]
+   },
+   "result": {
+    "summary": "{record, seat, metrics: {termination, t1_length, t1_plays, t2_interaction, interaction, held_unused, ended_with_plays, attack_when_able, resources, kill_turn, cards_used, key_turns, invalid_steps}, t1_end_board, lp_lost_own_turn, note}",
+    "ref": "{record, seat, steps: [(turn, seat, k), ...]}",
+    "block": "analysis_metrics (screen: none yet, step 3e-3)"
+   }
+  },
+  {
+   "name": "key_turns",
+   "version": 1,
+   "cost": "fast",
+   "maps_to": "new: decklight_analysis::metrics::key_turns (criteria chosen before the outcome is read)",
+   "description": "The key turns of a saved game for the user's seat, each hit with its step ids: (1) every activation window on the opponent's turn was used, (2) the user's last activation of an opponent's turn was followed by a chain window that offered no activation, (3) the first LP the user lost on their own turn, (4) a main phase ended while a summon or a hand activation was legal, (5) a decision that cannot be judged. Use the step ids with board or decisions. At most 20 hits.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "record": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "record"
+    ]
+   },
+   "result": {
+    "summary": "{record, seat, hits: [{criterion, turn, steps: [(turn, seat, k)], note}], invalid_steps, note}",
+    "ref": "{record, seat, steps: [(turn, seat, k), ...]}",
+    "block": "analysis_key_turns (screen: none yet, step 3e-3)"
+   }
+  },
+  {
+   "name": "tournament_decks",
+   "version": 2,
+   "cost": "fast",
+   "maps_to": "decklight_catalog::live::search / live::show (fixed https://ygoprodeck.com/api/decks/getDecks.php category request; one process-wide limiter)",
+   "description": "Search live tournament decklists on YGOPRODeck's Tournament Meta Decks category, or show one list by id. This is not the user's saved decks (`deck` is) and there is no compiled snapshot: a search reads the newest bounded window of the provider right now and reports exactly what it covered. A name is matched as a term against the returned deck name, so `Toon` can include a Tri-Brigade Toon list; `archetype_match: \"exact\"` tightens that to the whole name. `format` (tcg/ocg) is parsed from the provider's category line and filtered locally; `null` means the provider did not record it, never TCG or OCG. `rank_max` is a placement ceiling: apply Top 4/Top 8 only when the user asks for it, otherwise omit it. `from`/`to` filter the event date parsed from the description, never the upload or fetch date. The result carries `source`, `fetched_at`, the pages and rows scanned, `oldest_event_date`, `complete`/`truncated` and per-field exclusions: a thin page is the provider's returns, not a meta ranking, so never derive a percentage, tier, win rate or \\\"most played\\\" claim from it. Show fetches one list by its canonical `ygoprodeck:<number>` id and returns every named Main/Extra/Side card row, its provenance, `list_sha256` and any passcodes the app's card data does not name.",
+   "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "mode": {
+      "type": "string",
+      "enum": [
+       "search",
+       "show"
+      ],
+      "description": "search for lists; show for one record by id."
+     },
+     "id": {
+      "type": "string",
+      "description": "show only: the list id from a search row (`ygoprodeck:<number>`). One optional `live:` prefix is accepted; no URL or path."
+     },
+     "archetype": {
+      "type": "string",
+      "description": "Deck name term, e.g. Toon or Sky Striker. Matched against the returned deck name (the provider ignores its own archetype parameter)."
+     },
+     "archetype_match": {
+      "type": "string",
+      "enum": [
+       "exact",
+       "prefix"
+      ],
+      "description": "Optional stricter match on the deck name: `prefix` lets the last term word complete a name word; `exact` keeps each term word whole. Omit for the default token match, which already finds Tri-Brigade Toon for Toon."
+     },
+     "format": {
+      "type": "string",
+      "enum": [
+       "tcg",
+       "ocg"
+      ],
+      "description": "Format tag parsed from the provider's category line (tcg or ocg). Untagged rows are excluded and counted; null is never OCG."
+     },
+     "from": {
+      "type": "string",
+      "description": "Earliest event date parsed from the provider description, YYYY-MM-DD. Not the fetch or upload date."
+     },
+     "to": {
+      "type": "string",
+      "description": "Latest event date parsed from the provider description, YYYY-MM-DD."
+     },
+     "rank_max": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Highest placement rank to include (8 = Top 8). Omit unless the user asked for a top-N; rows without a rank are counted separately."
+     },
+     "event": {
+      "type": "string",
+      "description": "Event name substring, case-insensitive (e.g. YCS Orlando)."
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20,
+      "default": 5,
+      "description": "Rows to return; the result reports rows scanned and whether the window was complete."
+     }
+    },
+    "required": [
+     "mode"
+    ]
+   },
+   "result": {
+    "summary": "search: {source: \"live\", provider, category, fetched_at, query: {archetype, archetype_match, format, from, to, rank_max, event, limit}, pages_scanned, rows_seen, oldest_event_date, complete, truncated, returned, excluded: {...}, records: [{id, name, event, event_date, date_source, format, format_source, placement, placement_rank, player, url, counts, list_sha256}], note?}; show: {source, record: {id, name, url, event, event_date, date_source, format, format_source, placement, placement_rank, player, player_source, fetched_at, counts, list_sha256}, sections: {main|extra|side: {state, count, unique, cards: [{code, name, n}]}}, unresolved: [code], unresolved_total}",
+    "ref": "{records: [id, ...]}",
+    "block": "show: tournament_deck {list_id, list_sha256, name, event, placement, player, event_date, url, sections: {main|extra|side: [{code, name, n}]}} (the chat draws this list as its deck card; do not write the list in the text unless asked); search: null (text rows only)"
+   },
+   "errors": "a missing or unknown mode, a search filter given to show, `id` given to search, a malformed provider id or URL, a non-exact/prefix match, an unknown format, a malformed or reversed date, a rank or limit outside its range, longer text than the tool accepts, no network or a provider error (with the action to take), and a provider body that is not a JSON list (never treated as an empty result)"
+  },
+  {
+   "name": "deck_draft",
+   "version": 2,
+   "cost": "fast",
+   "maps_to": "decklight_catalog::draft (the same operation as `decklight deck draft`) over BaseIdentity empty/saved/live",
+   "description": "Preview a deck change without saving anything. Starts from an empty list, one of the user's saved decks, or a live tournament list, applies every change in this one call, and returns the exact net diff, the base and draft `list_sha256`, section counts, the structural validation with its coverage, any passcodes the app's card data does not name, and the cited lists. Put all changes for one draft in one call: every call starts from `base`, so one call per swap gives separate drafts, not one. A saved base takes a saved deck id or its exact name from `deck`; file paths are not accepted. A live base needs the list id and `expect_list_sha256` from a search/show result: the list is fetched and a different hash is refused as stale. `references` are up to three live lists the draft came from, each with the id and `list_sha256` a result showed; they are cited, not re-fetched. An empty or saved base makes no network request. Validation is structural only (Main 40-60, Extra/Side 0-15, 3 copies): no banlist, card database, alias or card-type check, so never call a result legal. This tool never writes a deck.",
+   "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "base": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The list the draft starts from.",
+      "properties": {
+       "kind": {
+        "type": "string",
+        "enum": [
+         "empty",
+         "saved",
+         "live"
+        ]
+       },
+       "id": {
+        "type": "string",
+        "description": "saved: a saved deck id or exact name from deck. live: a tournament list id from tournament_decks (`ygoprodeck:<number>`, one optional `live:` prefix). Omit for empty."
+       }
+      },
+      "required": [
+       "kind"
+      ]
+     },
+     "changes": {
+      "type": "array",
+      "description": "Every add, remove and move for this draft, in order. May be empty to read the base as a draft.",
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "properties": {
+        "op": {
+         "type": "string",
+         "enum": [
+          "add",
+          "remove",
+          "move"
+         ]
+        },
+        "code": {
+         "type": "integer",
+         "minimum": 1,
+         "description": "Card passcode."
+        },
+        "count": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 200,
+         "default": 1,
+         "description": "Copies; 1 when omitted."
+        },
+        "section": {
+         "type": "string",
+         "enum": [
+          "main",
+          "extra",
+          "side"
+         ],
+         "description": "add and remove: the section to change."
+        },
+        "from": {
+         "type": "string",
+         "enum": [
+          "main",
+          "extra",
+          "side"
+         ],
+         "description": "move: the section the copies leave."
+        },
+        "to": {
+         "type": "string",
+         "enum": [
+          "main",
+          "extra",
+          "side"
+         ],
+         "description": "move: the section the copies enter."
+        }
+       },
+       "required": [
+        "op",
+        "code"
+       ]
+      }
+     },
+     "expect_list_sha256": {
+      "type": "string",
+      "description": "Optional for empty/saved; required for live. The 64-character hex `list_sha256` a previous result showed for this base. A mismatch is refused as stale."
+     },
+     "references": {
+      "type": "array",
+      "maxItems": 3,
+      "description": "Up to three live lists these changes came from; each id and list_sha256 must be copied from a search or show result. The base's own id is checked against its fetched hash.",
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "list_sha256": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "id",
+        "list_sha256"
+       ]
+      }
+     }
+    },
+    "required": [
+     "base",
+     "changes"
+    ]
+   },
+   "result": {
+    "summary": "{base: {kind, id?, name?, url?, list_sha256, source_sha256?, presence?}, base_list_sha256, list_sha256, counts: {main, extra, side}, sections: {main|extra|side: {state, cards: [[code, count]]}}, diff: {cards: [{section, code, name, from, to}], total, sections: [{section, from, to}]}, validation: {ruleset, ok, label, problems, coverage}, unresolved: [code], unresolved_total, references: [{id, list_sha256}], note}",
+    "ref": "{base: {kind, id?, name?, url?, list_sha256}, base_list_sha256, list_sha256, ydk_sha256}",
+    "block": "null (text only in this slice)"
+   },
+   "errors": "a missing base/changes, an unknown base kind or op, a path-shaped base id, a live base without or with a stale expect_list_sha256, a malformed or duplicate reference, more than three references, a non-whole/out-of-range count or code, an unknown section, a same-section move, a remove of more copies than are present, an edit to a section absent in the base, more than 200 cards, a stale base, and a provider error on a live base"
+  },
+  {
+   "name": "deck_save",
+   "version": 1,
+   "writes": true,
+   "cost": "fast",
+   "maps_to": "the shared saved-deck store (decklight_deck::store), the same records and rules as `deck save` over the Decklight CLI and the deck_save/deck_state messages (docs/design/api/cards-and-decks.md)",
+   "description": "Save a deck. `kind: \"create\"` starts a new deck from an empty list (`base.kind: \"empty\"`) or from a live tournament list (`base.kind: \"live\"` with the list id and `expect_list_sha256` from a search/show result); `kind: \"copy\"` starts a new deck from one of the user's saved decks (`base.kind: \"saved\"` with its id or exact name); `kind: \"update\"` changes an existing saved deck and needs its `id` and the `expect_rev` from the result you read. A create never takes `id`; an update never takes `base`. Put every change for one save in one `changes` array: they are applied in order with the deck_draft rules (add/remove/move, 200 cards in total), keeping the stored card order. A create and a copy are Drafts. An update keeps the deck's state, name and cover unless you send them (a Ready deck that still passes the structural check stays Ready, one that fails drops to Draft). A stale `expect_rev` is refused with `stale_deck` naming the current revision, and nothing is written: read the deck again with `deck`, tell the user what changed, and repeat the change only if they still want it. Save only when the user asked to create, copy, save or change a deck; a preview request uses `deck_draft`, which never writes. A live base is fetched once and must match the pinned `list_sha256`; a changed or cancelled fetch saves nothing. The saved record does not store the tournament source yet: the result's `base` is the citation to report.",
+   "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "kind": {
+      "type": "string",
+      "enum": [
+       "create",
+       "copy",
+       "update"
+      ],
+      "description": "create: a new deck from an empty or live list. copy: a new deck from a saved deck. update: an existing saved deck, by id and expect_rev."
+     },
+     "name": {
+      "type": "string",
+      "description": "The deck name. Required for create and copy; for update omit it to keep the current name."
+     },
+     "base": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "create and copy only. Must be omitted for update.",
+      "properties": {
+       "kind": {
+        "type": "string",
+        "enum": [
+         "empty",
+         "saved",
+         "live"
+        ]
+       },
+       "id": {
+        "type": "string",
+        "description": "saved: a saved deck id or its exact name from deck. live: a tournament list id from tournament_decks (`ygoprodeck:<number>`, one optional `live:` prefix). Omit for empty."
+       }
+      },
+      "required": [
+       "kind"
+      ]
+     },
+     "id": {
+      "type": "string",
+      "description": "update only: the saved deck id from deck (a unique exact name resolves too, but use the id). Never a path or link."
+     },
+     "expect_rev": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "update only and required: the deck's `rev` from the deck or save result this change is based on. A different current revision is refused and nothing is written."
+     },
+     "changes": {
+      "type": "array",
+      "description": "Every add, remove and move for this one save, in order; may be empty for a copy or an update that only renames or sets a cover.",
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "properties": {
+        "op": {
+         "type": "string",
+         "enum": [
+          "add",
+          "remove",
+          "move"
+         ]
+        },
+        "code": {
+         "type": "integer",
+         "minimum": 1,
+         "description": "Card passcode."
+        },
+        "count": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 200,
+         "default": 1,
+         "description": "Copies; 1 when omitted."
+        },
+        "section": {
+         "type": "string",
+         "enum": [
+          "main",
+          "extra",
+          "side"
+         ],
+         "description": "add and remove: the section to change."
+        },
+        "from": {
+         "type": "string",
+         "enum": [
+          "main",
+          "extra",
+          "side"
+         ],
+         "description": "move: the section the copies leave."
+        },
+        "to": {
+         "type": "string",
+         "enum": [
+          "main",
+          "extra",
+          "side"
+         ],
+         "description": "move: the section the copies enter."
+        }
+       },
+       "required": [
+        "op",
+        "code"
+       ]
+      }
+     },
+     "expect_list_sha256": {
+      "type": "string",
+      "description": "Required for a live base: the 64-character hex list_sha256 a search or show result gave for that list; a different fetched hash is refused and nothing is saved. Optional pin for a saved base (a different current hash is refused); an empty base takes none."
+     },
+     "references": {
+      "type": "array",
+      "maxItems": 3,
+      "description": "Up to three live lists the requested changes came from, each with the id and list_sha256 a result showed; cited, not re-fetched (the base's own hash is checked).",
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "list_sha256": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "id",
+        "list_sha256"
+       ]
+      }
+     },
+     "cover": {
+      "description": "Optional cover card code (a positive passcode). Omit to keep the stored cover; send null to clear it.",
+      "type": "integer",
+      "minimum": 1
+     }
+    },
+    "required": [
+     "kind"
+    ]
+   },
+   "result": {
+    "summary": "{id, name, state, rev, updated, counts: {main, extra, side}, list_sha256, created (create/copy only), requested, base? (create/copy: {kind, id?, name?, rev?, url?, list_sha256, event?, event_date?, placement?, format?}, live bases carry source_stored: true and persist the source on the record), edit: {applied, replayed, changes, diff?: {cards: [{section, code, from, to}], total, sections: [{section, from, to}]}}, validation: {ruleset, ok, label, problems: [text], coverage}, unknown: [code], editor: {tab: \"decks\", deck: id}, note?}",
+    "ref": "{deck: id, rev, state, list_sha256, base?, references: [{id, list_sha256}], editor: {tab: \"decks\", deck: id}}",
+    "block": "{kind: \"saved_deck\", id, rev, state, name, sections: {main: [{code, name, count}], extra: [...], side: [...]}} — durable in the stored tool row; the chat renders it and Open in Decks opens by id"
+   },
+   "errors": "a missing kind or changes, a create/copy with `id`, an update without `id` or `expect_rev`, an update with `base`, base.kind that does not match the kind, a missing name or base id, a path-shaped saved id, an unknown change field, op or section, a same-section move, removing more copies than are present, more than 200 cards, a live base without or with a stale `expect_list_sha256` (nothing is saved), the same request already applied earlier in the question (it replays the saved deck and writes nothing), a stale `expect_rev` (`stale_deck`, nothing is written), a cancelled fetch, and a store failure with the message to show the user"
+  },
+  {
+   "name": "deck_state",
+   "version": 1,
+   "writes": true,
+   "cost": "fast",
+   "maps_to": "the shared saved-deck store's set_state with the app's structural check, the same operation as `deck_state` over the socket and `deck state` in the Decklight CLI",
+   "description": "Change a saved deck's workflow state: \"ready\" marks it Ready, \"draft\" moves it back to Draft. Call it only when the user asks for that transition, with the deck `id` and the `expect_rev` from the last deck or save result. Ready runs the structural check on the saved list (Main 40-60, Extra/Side 0-15, 3 copies, the app's alias data): a failure answers `deck_not_ready` with the problems and changes nothing; `draft` always succeeds. Ready is the user's own marker, not a banlist or tournament legality claim, and legality is still reported separately. A stale revision is refused with `stale_deck` naming the current revision, and nothing is written.",
+   "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The saved deck id from deck."
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "ready",
+       "draft"
+      ],
+      "description": "ready marks it Ready; draft moves it back to Draft."
+     },
+     "expect_rev": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The deck's `rev` from the deck or save result this transition is based on; a different current revision is refused."
+     }
+    },
+    "required": [
+     "id",
+     "state",
+     "expect_rev"
+    ]
+   },
+   "result": {
+    "summary": "{id, name, state, rev, updated, counts: {main, extra, side}, list_sha256, requested, changed, replayed?, validation: {ruleset, ok, label, problems: [text], coverage}, unknown: [code], editor: {tab: \"decks\", deck: id}, note?}",
+    "ref": "{deck: id, rev, state, list_sha256, editor: {tab: \"decks\", deck: id}}",
+    "block": "{kind: \"saved_deck\", id, rev, state, name, sections: {main: [{code, name, count}], extra: [...], side: [...]}} — durable in the stored tool row"
+   },
+   "errors": "a missing id, state or expect_rev, an unknown state, a reference to a deck that no longer exists, a stale `expect_rev` (`stale_deck`, nothing is written), a failed Ready check (`deck_not_ready` with the problems, nothing is written), a repeated transition (returns the same record), and a store failure"
+  }
+ ]
+}

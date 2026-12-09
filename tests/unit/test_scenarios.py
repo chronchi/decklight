@@ -1,4 +1,4 @@
-"""Scenario puzzles (scripts/scenarios.py): validation, failure reasons, exact replay, turn-2 skip."""
+"""Scenario puzzles (scripts/train/scenarios.py): validation, failure reasons, exact replay, turn-2 skip."""
 
 import copy
 import importlib.util
@@ -11,7 +11,7 @@ FIXTURES = ROOT / "tests" / "fixtures" / "scenarios"
 
 
 def _load():
-    spec = importlib.util.spec_from_file_location("scenarios", ROOT / "scripts" / "scenarios.py")
+    spec = importlib.util.spec_from_file_location("scenarios", ROOT / "scripts/train/scenarios.py")
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     sys.modules["scenarios"] = mod

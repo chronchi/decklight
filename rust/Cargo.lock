@@ -652,8 +652,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06"
 
 [[package]]
+name = "decklight-analysis"
+version = "0.4.0"
+dependencies = [
+ "decklight-cards",
+ "decklight-core",
+ "decklight-edopro",
+ "decklight-record",
+ "decklight-view",
+ "flate2",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "ygoenv-sys",
+]
+
+[[package]]
 name = "decklight-cards"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "flate2",
  "rusqlite",
@@ -665,16 +681,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "decklight-catalog"
+version = "0.4.0"
+dependencies = [
+ "decklight-analysis",
+ "decklight-deck",
+ "flate2",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "ureq",
+]
+
+[[package]]
 name = "decklight-core"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
-name = "decklight-edopro"
-version = "0.1.0"
+name = "decklight-deck"
+version = "0.4.0"
 dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "decklight-edopro"
+version = "0.4.0"
+dependencies = [
+ "decklight-analysis",
  "decklight-cards",
  "decklight-core",
  "decklight-record",
@@ -689,7 +731,7 @@ dependencies = [
 
 [[package]]
 name = "decklight-onnx"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "decklight-cards",
  "ndarray",
@@ -702,7 +744,7 @@ dependencies = [
 
 [[package]]
 name = "decklight-record"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "flate2",
@@ -714,12 +756,15 @@ dependencies = [
 
 [[package]]
 name = "decklight-search"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "decklight-cards",
  "decklight-core",
+ "decklight-edopro",
  "decklight-onnx",
+ "decklight-view",
  "flate2",
+ "libloading 0.8.9",
  "serde_json",
  "sha2 0.10.9",
  "ygoenv-sys",
@@ -727,15 +772,18 @@ dependencies = [
 
 [[package]]
 name = "decklight-server"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "android-native-keyring-store",
  "apple-native-keyring-store",
  "axum",
  "base64 0.22.1",
  "chrono",
+ "decklight-analysis",
  "decklight-cards",
+ "decklight-catalog",
  "decklight-core",
+ "decklight-deck",
  "decklight-edopro",
  "decklight-onnx",
  "decklight-record",
@@ -763,8 +811,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "decklight-tools"
+version = "0.4.0"
+dependencies = [
+ "decklight-analysis",
+ "decklight-cards",
+ "decklight-core",
+ "decklight-edopro",
+ "decklight-onnx",
+ "decklight-record",
+ "decklight-search",
+ "decklight-view",
+ "serde_json",
+ "ygoenv-sys",
+]
+
+[[package]]
 name = "decklight-view"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "decklight-cards",
  "decklight-core",
@@ -838,7 +902,7 @@ dependencies = [
 
 [[package]]
 name = "duel-cli"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "decklight-cards",
  "sha2 0.10.9",
@@ -3272,9 +3336,11 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "ygoenv-sys"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "cc",
+ "decklight-cards",
+ "libloading 0.8.9",
 ]
 
 [[package]]

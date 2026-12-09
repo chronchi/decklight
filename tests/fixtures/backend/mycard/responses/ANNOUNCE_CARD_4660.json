@@ -1,0 +1,24 @@
+{
+ "canonical": {
+  "args": [
+   4660
+  ],
+  "fn": "int32"
+ },
+ "canonical_hex": "34120000",
+ "form": "int32",
+ "message": {
+  "class": "AnnounceCard",
+  "opcodes": [
+   0
+  ],
+  "player": 0
+ },
+ "name": "ANNOUNCE_CARD_4660",
+ "native_hex": "34120000",
+ "native_len": 4,
+ "sources": [
+  "data/cache/mycard/src/core/playerop.cpp:1006-1048"
+ ],
+ "why": "ANNOUNCE_CARD reads ivalue[0] as the declared card code (0x1234)."
+}

@@ -24,7 +24,7 @@ G = _load()
 def test_constants_rs_is_current():
     want = G.render(G.constants())
     got = G.RS_OUT.read_text(encoding="utf-8")
-    assert got == want, "rust/decklight-core/src/constants.rs is stale: run scripts/app/gen_constants_rs.py"
+    assert got == want, "rust/crates/decklight-core/src/constants.rs is stale: run scripts/app/gen_constants_rs.py"
 
 
 def test_every_python_constant_is_rendered_with_its_value():

@@ -28,7 +28,7 @@ import org.json.JSONObject
 // The one background path for downloads (AGENTS.md "Downloads keep going without the app"). The download itself runs
 // in the app's Rust server; this user-initiated data transfer job keeps the process alive while it does, with the app
 // closed, and shows it in one notification. The server writes what it is doing to <root>/downloads/status.json
-// (rust/decklight-server/src/bgjob.rs) and removes the file when it ends; the job reads it every second and finishes
+// (rust/crates/decklight-server/src/bgjob.rs) and removes the file when it ends; the job reads it every second and finishes
 // once it is gone. The job also writes <root>/downloads/network from the network callback, so Wi-Fi only still
 // holds when the screen (and with it the web client) is gone.
 //

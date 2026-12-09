@@ -153,13 +153,31 @@ def _blank_turn(turn: int, turn_player: int) -> dict:
     }
 
 
+def check_record_core(rec: dict, replay_core: str) -> None:
+    """Raise when a game record was played on a core other than the one replaying it.
+
+    `rec["core"]` is written by search_match.py ("cpp" or "rust"); records from before the field
+    replay as before. The two cores can offer different option lists at the same response, so a
+    cross-core replay otherwise fails deep inside the env with an IndexError.
+    """
+    core = rec.get("core")
+    if core is None or core == replay_core:
+        return
+    raise ValueError(
+        f"game {rec.get('game_idx')} was played on the {core} core and this replay runs the "
+        f"{replay_core} core: replay it with YGO_CORE={core}, or re-record it"
+    )
+
+
 def events(rec: dict, engine: Engine) -> dict:
     """Replay one stored game record and return its per-turn event summary.
 
     ``rec`` needs ``decks`` (ydk names resolved under ``decks/`` or deck-like
-    objects), ``seed``, ``choices`` and ``winner``. Raises on a truncated record,
-    a replay whose winner differs from the record, or an LP accounting mismatch.
+    objects), ``seed``, ``choices`` and ``winner``. Raises when the record was played on a
+    different core (``rec["core"]``; ``PyEnv`` always replays the C++ core), on a truncated
+    record, a replay whose winner differs from the record, or an LP accounting mismatch.
     """
+    check_record_core(rec, "cpp")  # PyEnv (decklight.engine.env) always runs the C++ core
     if rec.get("truncated"):
         raise ValueError(f"game {rec.get('game_idx')}: truncated record has no full trace")
     from decklight.decks import load_ydk

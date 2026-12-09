@@ -1,0 +1,15 @@
+diff --git a/ygo-arbiter/src/game.rs b/ygo-arbiter/src/game.rs
+index f2c4171..ba8d15c 100644
+--- a/ygo-arbiter/src/game.rs
++++ b/ygo-arbiter/src/game.rs
+@@ -390,7 +390,9 @@ pub trait Observer {
+ }
+ 
+ /// One item of a player's observation stream.
+-#[derive(Debug, Clone, PartialEq, Serialize)]
++// ygo-zero (2026-11-21): Deserialize added so the belief-replay bridge can take a player's
++// observation stream as JSON (the export spike passes only the viewer's stream).
++#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+ pub enum ObsItem {
+     Msg(Msg),
+     Prompt(Msg, Option<Snapshot>),

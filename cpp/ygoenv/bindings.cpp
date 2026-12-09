@@ -5,6 +5,15 @@
 
 #include "ygoenv.h"
 
+#ifdef YGOENV_RUST
+// ocgshim (rust/ocgshim): the in-process belief reconstruction (wsp: adopt its duel).
+extern "C" char* OCG_ExtBeliefAdopt(const char* req, size_t len);
+extern "C" char* OCG_ExtBeliefItems(const char* req, size_t len);
+extern "C" char* OCG_ExtBeliefSeatItems(const char* req, size_t len);
+extern "C" void OCG_ExtBeliefFreeStr(char* p);
+extern "C" void OCG_ExtBeliefFreeDuel(void* duel);
+#endif
+
 namespace py = pybind11;
 using namespace ygo;
 
@@ -61,7 +70,63 @@ py::array view(py::object owner, std::vector<Obs>& obs, const T* first, std::vec
 PYBIND11_MODULE(YGOENV_MODULE, m) {
   m.attr("OBS_VERSION") = OBS_VERSION;
 
-  py::class_<Engine>(m, "Engine")
+#ifdef YGOENV_BELIEF
+  // tsoj's belief reconstruction, in-process (wsp: adopt). `request` is the world request JSON
+  // (viewer's stream + init + completion); the answer carries `handle` on success.
+  m.def("belief_adopt",
+        [](const std::string& request) -> std::string {
+          std::string out;
+          {
+            py::gil_scoped_release nogil;
+            char* p = OCG_ExtBeliefAdopt(request.data(), request.size());
+            if (p) {
+              out.assign(p);
+              OCG_ExtBeliefFreeStr(p);
+            }
+          }
+          return out;
+        },
+        py::arg("request"), "the belief reconstruction on the viewer's stream; JSON in, JSON out");
+  m.def("belief_items",
+        [](const std::string& request) -> std::string {
+          std::string out;
+          {
+            py::gil_scoped_release nogil;
+            char* p = OCG_ExtBeliefItems(request.data(), request.size());
+            if (p) {
+              out.assign(p);
+              OCG_ExtBeliefFreeStr(p);
+            }
+          }
+          return out;
+        },
+        py::arg("request"), "the viewer's observation stream of a game record (the reconstruction's input)");
+  m.def("belief_seat_items",
+        [](const std::string& request) -> std::string {
+          std::string out;
+          {
+            py::gil_scoped_release nogil;
+            char* p = OCG_ExtBeliefSeatItems(request.data(), request.size());
+            if (p) {
+              out.assign(p);
+              OCG_ExtBeliefFreeStr(p);
+            }
+          }
+          return out;
+        },
+        py::arg("request"), "the viewer's observation stream rebuilt from one seat's stream (no record)");
+  m.def("belief_free_duel",
+        [](uint64_t handle) {
+          if (handle) OCG_ExtBeliefFreeDuel(reinterpret_cast<void*>(static_cast<uintptr_t>(handle)));
+        },
+        py::arg("handle"), "drop a reconstructed duel no env took");
+#endif
+
+  // Every bound type is module-local: `_ygoenv` (C++ core) and `_ygoenv_rs` (Rust core) bind the same C++
+  // types in one process (shared-engine plan step 2), and pybind11 otherwise refuses the second registration
+  // ("generic_type: type Engine is already registered"). Instance methods only cross the boundary inside one
+  // module (python holds one Env per module); nothing passes a type between the modules.
+  py::class_<Engine>(m, "Engine", py::module_local())
       .def(py::init<>())
       .def("add_card",
            [](Engine& e, uint32_t code, uint32_t alias, std::vector<uint16_t> setcodes, uint32_t type, uint32_t level,
@@ -75,20 +140,81 @@ PYBIND11_MODULE(YGOENV_MODULE, m) {
       .def_readwrite("precompile", &Engine::precompile)
       .def_property_readonly("num_cards", [](Engine& e) { return e.cards.size(); });
 
-  py::class_<DuelConfig>(m, "DuelConfig")
+  py::class_<DuelConfig>(m, "DuelConfig", py::module_local())
       .def(py::init([](std::vector<uint32_t> main0, std::vector<uint32_t> extra0, std::vector<uint32_t> main1,
                        std::vector<uint32_t> extra1, uint64_t seed, uint64_t flags, uint32_t lp, uint32_t hand,
-                       uint32_t draw, std::vector<std::tuple<uint8_t, uint32_t, uint32_t, uint32_t, uint32_t>> setup) {
+                       uint32_t draw, std::vector<std::tuple<uint8_t, uint32_t, uint32_t, uint32_t, uint32_t>> setup,
+                       std::vector<std::tuple<uint32_t, uint32_t, uint32_t>> creation,
+                       std::vector<std::vector<uint32_t>> order_ids,
+                       std::vector<std::tuple<uint32_t, uint32_t, std::vector<uint32_t>>> forced_shuffles,
+                       std::vector<std::vector<uint32_t>> forced_set_shuffles, std::vector<int32_t> forced_coins,
+                       std::vector<int32_t> forced_dice, std::vector<std::array<uint32_t, 4>> forced_random_selects,
+                       std::vector<uint64_t> seed_state) {
              DuelConfig c{std::move(main0), std::move(extra0), std::move(main1), std::move(extra1), seed, flags, lp, hand, draw, {}};
              for (auto& [team, code, loc, seq, pos] : setup) c.setup.push_back({team, code, loc, seq, pos});
+             for (auto& [team, loc, code] : creation) c.creation.push_back({team, loc, code});
+             for (size_t k = 0; k < 4 && k < order_ids.size(); ++k) c.order_ids[k] = std::move(order_ids[k]);
+             for (auto& [p, loc, codes] : forced_shuffles) c.forced_shuffles.push_back({p, loc, std::move(codes)});
+             c.forced_set_shuffles = std::move(forced_set_shuffles);
+             c.forced_coins = std::move(forced_coins);
+             c.forced_dice = std::move(forced_dice);
+             c.forced_random_selects = std::move(forced_random_selects);
+             if (seed_state.size() == 4) {
+               c.seed_state_set = true;
+               std::copy(seed_state.begin(), seed_state.end(), c.seed_state);
+             }
              return c;
            }),
            py::arg("main0"), py::arg("extra0"), py::arg("main1"), py::arg("extra1"), py::arg("seed"), py::arg("flags"),
-           py::arg("lp"), py::arg("hand"), py::arg("draw"), py::arg("setup") = std::vector<std::tuple<uint8_t, uint32_t, uint32_t, uint32_t, uint32_t>>{});
+           py::arg("lp"), py::arg("hand"), py::arg("draw"),
+           py::arg("setup") = std::vector<std::tuple<uint8_t, uint32_t, uint32_t, uint32_t, uint32_t>>{},
+           py::arg("creation") = std::vector<std::tuple<uint32_t, uint32_t, uint32_t>>{},
+           py::arg("order_ids") = std::vector<std::vector<uint32_t>>{},
+           py::arg("forced_shuffles") = std::vector<std::tuple<uint32_t, uint32_t, std::vector<uint32_t>>>{},
+           py::arg("forced_set_shuffles") = std::vector<std::vector<uint32_t>>{},
+           py::arg("forced_coins") = std::vector<int32_t>{}, py::arg("forced_dice") = std::vector<int32_t>{},
+           py::arg("forced_random_selects") = std::vector<std::array<uint32_t, 4>>{},
+           py::arg("seed_state") = std::vector<uint64_t>{});
 
-  py::class_<Env>(m, "Env")
+  py::class_<Env>(m, "Env", py::module_local())
       .def(py::init<Engine&, DuelConfig, bool>(), py::keep_alive<1, 2>(), py::arg("engine"), py::arg("config"),
            py::arg("auto_single") = true)
+      .def_static("adopted",
+           [](Engine& engine, DuelConfig config, py::object source, uint64_t handle, std::string pending_hex,
+              int viewer, bool auto_single) -> std::unique_ptr<Env> {
+             // `source` is this module's Env (the viewer's real env) or its viewer book (bytes): a
+             // world adopted from an env on the OTHER core's extension (the two modules' types
+             // cannot be passed to each other), `CppEnv.viewer_book()`.
+             Bytes book;
+             if (py::isinstance<Env>(source)) {
+               book = source.cast<const Env&>().viewer_book();
+             } else if (py::isinstance<py::bytes>(source) || py::isinstance<py::bytearray>(source)) {
+               const py::buffer_info info = py::reinterpret_borrow<py::buffer>(source).request();
+               if (info.itemsize != 1) throw py::type_error("Env.adopted: the viewer book is not a byte buffer");
+               const auto* p = static_cast<const uint8_t*>(info.ptr);
+               book.assign(p, p + info.size * info.itemsize);
+             } else {
+               throw py::type_error("Env.adopted: source must be this module's Env or a viewer book (bytes)");
+             }
+             Obs obs;
+             std::unique_ptr<Env> env;
+             {
+               py::gil_scoped_release nogil;
+               env = Env::adopt(engine, std::move(config), book, viewer, handle, pending_hex, auto_single, obs);
+             }
+             return env;
+           },
+           py::arg("engine"), py::arg("config"), py::arg("source"), py::arg("handle"), py::arg("pending"),
+           py::arg("viewer"), py::arg("auto_single") = true, py::keep_alive<0, 1>(),
+           "Adopt the in-process belief reconstruction's duel (wsp) for `viewer`, with `source`'s "
+           "bookkeeping (the source Env, or its `viewer_book()` bytes)")
+      .def("viewer_book",
+           [](const Env& env) {
+             // Keep the NUL bytes: py::bytes from the whole vector, not a C string.
+             const Bytes book = env.viewer_book();
+             return py::bytes(reinterpret_cast<const char*>(book.data()), book.size());
+           },
+           "the sync fields an adopted world takes from this env, serialized (see ygoenv.h ViewerBook)")
       .def("reset",
            [](Env& env) -> py::object {
              Obs obs;
@@ -106,6 +232,16 @@ PYBIND11_MODULE(YGOENV_MODULE, m) {
               {
                 py::gil_scoped_release nogil;
                 ok = env.step(index, obs);
+              }
+              return ok ? to_dict(obs) : py::none();
+            })
+      .def("replay_raw",
+           [](Env& env, std::vector<std::string> responses) -> py::object {
+              Obs obs;
+              bool ok;
+              {
+                py::gil_scoped_release nogil;
+                ok = env.replay_raw(responses, obs);
               }
               return ok ? to_dict(obs) : py::none();
             })
@@ -145,6 +281,8 @@ PYBIND11_MODULE(YGOENV_MODULE, m) {
                   r.reason.empty() ? py::none() : py::object(py::str(r.reason));
               return py::make_tuple(std::move(o), std::move(r.resolved), std::move(reason));
             })
+      .def("shuffle_decks", &Env::shuffle_decks, py::arg("seed"), py::call_guard<py::gil_scoped_release>())
+      .def("reseed", &Env::reseed, py::arg("seed"), py::call_guard<py::gil_scoped_release>())
       .def_property_readonly("done", &Env::done)
       .def_property_readonly("winner", [](const Env& e) -> py::object {
         if (e.winner() < 0) return py::none();
@@ -161,9 +299,24 @@ PYBIND11_MODULE(YGOENV_MODULE, m) {
       })
       .def_property_readonly("select_hint", [](const Env& e) { return e.duel().select_hint; })
       .def_property_readonly("knowledge_resyncs", &Env::knowledge_resyncs)
+      .def("hand_floating", &Env::hand_floating, "codes the other player knows are in p's hand, slot unknown")
+      .def("hand_maybe", &Env::hand_maybe, "floating codes of p's hand after an unseen exit (may have left)")
       .def_property_readonly("errors", [](const Env& e) { return e.duel().errors; })
       .def_readonly("choices", &Env::choices)
       .def_readonly("decisions", &Env::decisions)
+      .def_property_readonly("core_responses", &Env::core_responses)
+      .def_property_readonly("core_responses_hex", &Env::core_responses_hex)
+      .def("obs_now", [](Env& env) -> py::object {
+        Obs obs;
+        bool ok;
+        { py::gil_scoped_release nogil; ok = env.current_obs(obs); }
+        return ok ? to_dict(obs) : py::none();
+      })
+      .def("observe_as", [](Env& env, int viewer) -> py::object {
+        Obs obs;
+        { py::gil_scoped_release nogil; env.fill_obs_as(obs, viewer); }
+        return to_dict(obs);
+      }, py::arg("viewer"), "the observation from `viewer`'s side at the current position (debug/audit)")
       .def_readonly("truncated", &Env::truncated)
       .def("cards", [](Env& e) {
         py::gil_scoped_release nogil;
@@ -171,7 +324,7 @@ PYBIND11_MODULE(YGOENV_MODULE, m) {
       })
       .def("clone", [](Env& env) { return env.clone(); }, py::keep_alive<0, 1>());
 
-  py::class_<DebugCard>(m, "DebugCard")
+  py::class_<DebugCard>(m, "DebugCard", py::module_local())
       .def_readonly("controller", &DebugCard::controller)
       .def_readonly("location", &DebugCard::location)
       .def_readonly("sequence", &DebugCard::sequence)
@@ -181,7 +334,7 @@ PYBIND11_MODULE(YGOENV_MODULE, m) {
       .def_readonly("is_public", &DebugCard::is_public)
       .def_readonly("known", &DebugCard::known);
 
-  py::class_<Episode>(m, "Episode")
+  py::class_<Episode>(m, "Episode", py::module_local())
       .def_readonly("deck0", &Episode::deck0)
       .def_readonly("deck1", &Episode::deck1)
       .def_readonly("seed", &Episode::seed)
@@ -191,7 +344,7 @@ PYBIND11_MODULE(YGOENV_MODULE, m) {
       .def_readonly("dags", &Episode::dags)
       .def_readonly("choices", &Episode::choices);
 
-  py::class_<VecEnv>(m, "VecEnv")
+  py::class_<VecEnv>(m, "VecEnv", py::module_local())
       .def(py::init([](Engine& engine, std::vector<std::pair<std::vector<uint32_t>, std::vector<uint32_t>>> decks,
                        int num_envs, int num_threads, uint64_t seed, bool auto_single) {
              std::vector<Deck> ds;
@@ -270,6 +423,12 @@ PYBIND11_MODULE(YGOENV_MODULE, m) {
            py::arg("starts"), py::arg("p"), py::arg("seed"))
       .def("set_max_decisions", &VecEnv::set_max_decisions)
       .def("set_start_weights", [](VecEnv& v, std::vector<double> w) { v.set_start_weights(std::move(w)); })
+      .def("set_start_plan",
+           [](VecEnv& v, std::vector<int32_t> indices, int group_size) {
+             v.set_start_plan(std::move(indices), group_size);
+           },
+           py::arg("start_indices"), py::arg("group_size"),
+           "grouped starts: each new episode consumes the next start index; group = base + cursor/group_size")
       .def("set_ga_share", &VecEnv::set_ga_share, py::arg("p"), py::arg("start"), py::arg("count"),
            py::arg("mixed") = false)
       .def("set_pool_count", &VecEnv::set_pool_count, py::arg("n"))
@@ -309,6 +468,7 @@ PYBIND11_MODULE(YGOENV_MODULE, m) {
         d["dags"] = py::array(py::dtype("bool"), {v.num_envs}, {1}, v.dags.data(), self);
         d["dags_last"] = py::array(py::dtype("bool"), {v.num_envs}, {1}, v.dags_last.data(), self);
         d["start"] = py::array(py::dtype("int32"), {v.num_envs}, {4}, v.start.data(), self);
+        d["group"] = py::array(py::dtype("int32"), {v.num_envs}, {4}, v.group.data(), self);
         return d;
       });
 }

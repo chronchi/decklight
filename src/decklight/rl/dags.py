@@ -1,6 +1,6 @@
 """DAGS (Data-Augmented Game Starts, RL v2 step 3): mid-game starts for RL episodes.
 
-A start is one line of the starts file (written by scripts/build_dags_starts.py):
+A start is one line of the starts file (written by scripts/train/build_dags_starts.py):
 final (shuffled) deck orders + duel seed/hand/draw/lp/setup plus the prefix of option
 indices replayed inside VecEnv.start_episode. `load_starts` returns them as the tuples
 `VecEnv.set_starts` takes; `cut_points` / `build_config` share the builder's logic so tests
@@ -16,6 +16,22 @@ from types import SimpleNamespace
 from typing import Any
 
 from decklight.engine.duel import DuelConfig
+
+START_KINDS = ("s1", "s2")
+
+
+def start_kind(line: dict) -> str:
+    """Kind of one MyCard starts line: its `kind` field when it names s1/s2, else from an empty prefix."""
+    k = line.get("kind")
+    return k if k in START_KINDS else ("s1" if not line.get("prefix") else "s2")
+
+
+def start_team(line: dict) -> int:
+    """The seat a start's win is read from: the file's `learner_team`, else the kind's (s1 = 0, s2 = 1)."""
+    t = line.get("learner_team")
+    if t in (0, 1):
+        return int(t)
+    return 0 if start_kind(line) == "s1" else 1
 
 
 def deck_key(main, extra) -> tuple[tuple, tuple]:

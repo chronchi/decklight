@@ -1,8 +1,8 @@
 """Pre-registered sequential paired test (Wald SPRT on discordant deals).
 
-Pure functions shared by ``scripts/audit/seq_test.py``. No engine, no torch.
+Pure functions shared by ``scripts/eval/audit/seq_test.py``. No engine, no torch.
 
-Pairing mirrors ``scripts/audit/paired_sm.py``: a deal is a
+Pairing mirrors ``scripts/eval/audit/paired_sm.py``: a deal is a
 ``(tuple(decks), seed, s_seat)`` key, each side scores 1 win / 0 loss /
 0.5 truncated from the scored side's perspective, and the paired value is
 the B-minus-A diff in ``{-1, -0.5, 0, +0.5, +1}``.

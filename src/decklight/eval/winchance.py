@@ -3,7 +3,7 @@
 The value net's raw output ``v`` in [-1, 1] (actor's view) is poorly calibrated
 early in the game, so the display maps ``p_raw = (v + 1) / 2`` through one
 isotonic (PAV) map per turn bucket, fit on scored games
-(``scripts/fit_winchance.py``). Outputs are clipped to [0.03, 0.97]: the client
+(``scripts/train/fit_winchance.py``). Outputs are clipped to [0.03, 0.97]: the client
 never prints 0% or 100%.
 """
 

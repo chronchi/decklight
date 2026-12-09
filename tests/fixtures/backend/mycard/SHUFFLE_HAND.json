@@ -1,0 +1,23 @@
+{
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "edopro_fields": {
+  "codes": [
+   423706
+  ],
+  "count": 1,
+  "player": 1
+ },
+ "expected_hex": "2101010000001a770600",
+ "mycard_fields": {
+  "codes": [
+   423706
+  ],
+  "count": 1,
+  "player": 1
+ },
+ "mycard_length": 7,
+ "name": "SHUFFLE_HAND",
+ "type": 33,
+ "writer": "field.cpp:972-977",
+ "writer_note": "Duel.ShuffleHand(1) of the opponent hand: player u8, count u8, codes; canonical count u32."
+}

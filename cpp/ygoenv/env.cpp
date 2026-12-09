@@ -272,7 +272,7 @@ void Board::fill(Obs& obs, const Duel& duel, int msg_type, const std::vector<Car
     if (c.sequence >= hk.size() || !hk[c.sequence]) continue;
     if (static_cast<int>(c.controller) == me) {
       obs.card_known[i] = 2;  // my own hand is visible to me; the flag is about the opponent
-    } else if (!rows[i].visible) {
+    } else if (!rows[i].visible && duel.hand_slot_[c.controller][c.sequence]) {  // floating codes name no row
       obs.card_known[i] = 1;
       obs.known_code[i] = static_cast<int32_t>(c.code);
     }
@@ -438,10 +438,26 @@ void write_history_row(int32_t* o, const HistoryEntry& e, int me, int turn) {
   o[12] = e.phase;
 }
 
+namespace {
+// The columns write_history_row blanks for a row the viewer's seat did not author and did not see
+// (code, description high/low word). The same columns carry the codes of a private decision.
+void blank_private_columns(std::array<int32_t, ACTION_COLS>& row) { row[2] = row[3] = row[4] = 0; }
+
+// An adopted world takes the viewer's bookkeeping from the real env, but one thing in it is only
+// the real opponent's PRIVATE view: the entries its own decisions created (the card it Set, the
+// option codes it chose from). Those must not reach the world's other seat (a simulated opponent
+// in a rollout would read the true hidden card). Blank them for every seat, for good: each seat's
+// write_history_row would show the viewer's own rows and blank the rest, exactly as before.
+void blank_foreign_private_rows(std::vector<HistoryEntry>& rows, int viewer) {
+  for (auto& e : rows)
+    if (e.actor != viewer && !e.is_public) blank_private_columns(e.row);
+}
+}  // namespace
+
 // ---------------------------------------------------------------- public events
 
 // src/decklight/engine/events.py public_events, line for line (the live client's history_from_message keeps the
-// opponent's events; parity: scripts/audit/obs_parity.py, tests/engine/test_cpp_env.py).
+// opponent's events; parity: the internal obs-parity audit, tests/engine/test_cpp_env.py).
 void Duel::emit_events(const uint8_t* m, uint32_t size) {
   auto u32 = [m](uint32_t off) { uint32_t v; std::memcpy(&v, m + off, 4); return v; };
   auto push = [this](int32_t kind, uint32_t con, uint32_t loc, uint32_t code, uint64_t desc, int32_t arg, int actor,
@@ -530,6 +546,20 @@ bool Env::step(int index, Obs& obs) {
   return settle(obs);
 }
 
+void Env::shuffle_decks(uint64_t seed) {
+  if (!duel_) throw std::runtime_error("shuffle_decks: no duel");
+  if (!dec_) throw std::runtime_error("shuffle_decks: no pending decision");
+  // Two independent streams (a world shuffles both seats), fixed salts so the order is reproducible.
+  duel_->shuffle_main(0, seed ^ 0x243F6A8885A308D3ull);
+  duel_->shuffle_main(1, seed ^ 0x13198A2E03707344ull);
+}
+
+void Env::reseed(uint64_t seed) {
+  if (!duel_) throw std::runtime_error("reseed: no duel");
+  if (!dec_) throw std::runtime_error("reseed: no pending decision");
+  duel_->reseed_rng(seed ^ 0xA4093822299F31D0ull);
+}
+
 std::unique_ptr<Env> Env::clone() const {
   auto out = std::make_unique<Env>(engine_, config_, auto_single_);
   out->record_trace_ = record_trace_;
@@ -545,6 +575,7 @@ std::unique_ptr<Env> Env::clone() const {
   out->decisions = decisions;
   out->truncated = truncated;
   out->dec_seq_ = dec_seq_;
+  out->viewer_ = viewer_;
   return out;
 }
 
@@ -702,6 +733,393 @@ void Env::fill_obs_as(Obs& obs, int viewer) {
     }
   }
   fill_history(obs, viewer);
+}
+
+bool Env::current_obs(Obs& obs) {
+  if (!dec_ || !board_) return false;
+  fill_obs(obs);
+  return true;
+}
+
+std::vector<std::string> Env::core_responses_hex() const {
+  std::vector<std::string> out;
+  if (!duel_) return out;
+  static const char* kHex = "0123456789abcdef";
+  for (const auto& b : duel_->responses) {
+    std::string s;
+    s.reserve(b.size() * 2);
+    for (uint8_t c : b) {
+      s.push_back(kHex[c >> 4]);
+      s.push_back(kHex[c & 15]);
+    }
+    out.push_back(std::move(s));
+  }
+  return out;
+}
+
+namespace {
+int hexval(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return -1;
+}
+
+Bytes from_hex(const std::string& h, int i) {
+  if (h.size() % 2) throw std::runtime_error("replay_raw: odd hex in response " + std::to_string(i));
+  Bytes out(h.size() / 2);
+  for (size_t k = 0; k < out.size(); ++k) {
+    int hi = hexval(h[2 * k]), lo = hexval(h[2 * k + 1]);
+    if (hi < 0 || lo < 0) throw std::runtime_error("replay_raw: bad hex in response " + std::to_string(i));
+    out[k] = static_cast<uint8_t>(hi * 16 + lo);
+  }
+  return out;
+}
+
+// A sequence of step indices whose combined core response equals `want` (multi-pick selections are
+// several steps in our env). Bounded depth: a selection longer than that is rejected loudly.
+bool raw_sequence(Decision& d, const Bytes& want, std::vector<int>& out, int depth) {
+  if (depth > 4) return false;
+  auto opts = d.options();
+  for (int i = 0; i < static_cast<int>(opts.size()); ++i) {
+    auto c = d.clone();
+    Bytes resp;
+    bool done = c->choose(i, resp);
+    out.push_back(i);
+    if (done) {
+      if (resp == want) return true;
+    } else if (raw_sequence(*c, want, out, depth + 1)) {
+      return true;
+    }
+    out.pop_back();
+  }
+  return false;
+}
+}  // namespace
+
+bool Env::adopt_pending() {
+  if (!duel_) return false;
+  const Bytes* msg = duel_->pending_msg();
+  if (!msg || msg->empty()) return false;
+  const int p = static_cast<int>((*msg)[1]);
+  dec_ = make_decision(*msg, engine_, [this, p] { return known_codes(p); });
+  ++dec_seq_;
+  return true;
+}
+
+std::unique_ptr<Env> Env::adopt(Engine& engine, DuelConfig config, const Env& source, int viewer, uint64_t handle,
+                                const std::string& pending_hex, bool auto_single, Obs& obs) {
+  // One implementation: the source env is encoded into its viewer book and adopted from that.
+  return adopt(engine, std::move(config), source.viewer_book(), viewer, handle, pending_hex, auto_single, obs);
+}
+
+namespace {
+
+// ---- viewer book: the serialized fields Env::adopt and the adopting Duel copy from the source ----
+// Layout: magic (8) | version u32 | Duel fields | Env fields. Every container stores its length, so a
+// truncated or over-long input is detected at the field that runs out, not by reading past the end.
+constexpr uint8_t BOOK_MAGIC[8] = {'Y', 'G', 'O', 'V', 'B', 'K', '0', '1'};
+constexpr uint32_t BOOK_VERSION = 1;
+constexpr size_t BOOK_HEADER = 8 + 4;
+
+struct BookWriter {
+  Bytes out;
+  void u8(uint8_t v) { out.push_back(v); }
+  void u32(uint32_t v) {
+    for (int i = 0; i < 4; ++i) out.push_back(static_cast<uint8_t>(v >> (8 * i)));
+  }
+  void i32(int32_t v) { u32(static_cast<uint32_t>(v)); }
+  void u64(uint64_t v) {
+    for (int i = 0; i < 8; ++i) out.push_back(static_cast<uint8_t>(v >> (8 * i)));
+  }
+  void i64(int64_t v) { u64(static_cast<uint64_t>(v)); }
+  void bytes(const std::vector<uint8_t>& v) {
+    u32(static_cast<uint32_t>(v.size()));
+    out.insert(out.end(), v.begin(), v.end());
+  }
+  void codes(const std::vector<uint32_t>& v) {
+    u32(static_cast<uint32_t>(v.size()));
+    for (uint32_t x : v) u32(x);
+  }
+};
+
+struct BookReader {
+  const Bytes& in;
+  size_t pos;
+  [[noreturn]] void truncated(size_t need, const char* what) const {
+    throw std::runtime_error(std::string("viewer_book: truncated at ") + what + " (need " + std::to_string(need) +
+                             " bytes, " + std::to_string(in.size() - pos) + " left)");
+  }
+  void need(size_t n, const char* what) const {
+    if (in.size() - pos < n) truncated(n, what);
+  }
+  uint8_t u8(const char* what) {
+    need(1, what);
+    return in[pos++];
+  }
+  uint32_t u32(const char* what) {
+    need(4, what);
+    uint32_t v = 0;
+    for (int i = 0; i < 4; ++i) v |= static_cast<uint32_t>(in[pos++]) << (8 * i);
+    return v;
+  }
+  int32_t i32(const char* what) { return static_cast<int32_t>(u32(what)); }
+  uint64_t u64(const char* what) {
+    need(8, what);
+    uint64_t v = 0;
+    for (int i = 0; i < 8; ++i) v |= static_cast<uint64_t>(in[pos++]) << (8 * i);
+    return v;
+  }
+  int64_t i64(const char* what) { return static_cast<int64_t>(u64(what)); }
+  std::vector<uint8_t> bytes(const char* what) {
+    const uint32_t n = u32(what);
+    need(n, what);
+    std::vector<uint8_t> v(in.begin() + static_cast<std::ptrdiff_t>(pos),
+                           in.begin() + static_cast<std::ptrdiff_t>(pos + n));
+    pos += n;
+    return v;
+  }
+  std::vector<uint32_t> codes(const char* what) {
+    const uint32_t n = u32(what);
+    need(static_cast<size_t>(n) * 4, what);
+    std::vector<uint32_t> v(n);
+    for (auto& x : v) x = u32(what);
+    return v;
+  }
+};
+
+void put_entry(BookWriter& w, const HistoryEntry& e) {
+  for (int32_t v : e.row) w.i32(v);
+  w.i32(e.actor);
+  w.i32(e.turn);
+  w.i32(e.phase);
+  w.u8(e.is_public ? 1 : 0);
+}
+
+HistoryEntry get_entry(BookReader& r, const char* what) {
+  HistoryEntry e;
+  for (auto& v : e.row) v = r.i32(what);
+  e.actor = r.i32(what);
+  e.turn = r.i32(what);
+  e.phase = r.i32(what);
+  e.is_public = r.u8(what) != 0;
+  return e;
+}
+
+}  // namespace
+
+Bytes encode_viewer_book(const ViewerBook& b) {
+  BookWriter w;
+  w.out.insert(w.out.end(), BOOK_MAGIC, BOOK_MAGIC + sizeof(BOOK_MAGIC));
+  w.u32(BOOK_VERSION);
+  w.i32(b.turn);
+  w.i32(b.turn_player);
+  w.i32(b.first_player);
+  w.i32(b.phase);
+  w.i32(b.chain_len);
+  w.i32(b.knowledge_resyncs);
+  w.u32(static_cast<uint32_t>(b.events.size()));
+  for (const auto& e : b.events)
+    for (int32_t v : e) w.i32(v);
+  for (int p = 0; p < 2; ++p) {
+    w.bytes(b.hand_known[p]);
+    w.bytes(b.hand_slot[p]);
+    w.codes(b.hand_codes[p]);
+    w.u32(static_cast<uint32_t>(b.hand_maybe[p].size()));
+    for (const auto& [code, n] : b.hand_maybe[p]) {
+      w.u32(code);
+      w.i32(n);
+    }
+  }
+  w.u32(static_cast<uint32_t>(b.history.size()));
+  for (const auto& e : b.history) put_entry(w, e);
+  w.u32(static_cast<uint32_t>(b.ohist.size()));
+  for (const auto& e : b.ohist) put_entry(w, e);
+  w.bytes(b.ohist_event);
+  w.u64(b.events_seen);
+  w.i64(b.dec_seq);
+  return std::move(w.out);
+}
+
+ViewerBook decode_viewer_book(const Bytes& bytes) {
+  if (bytes.size() < BOOK_HEADER)
+    throw std::runtime_error("viewer_book: " + std::to_string(bytes.size()) +
+                             " bytes is too short to be a viewer book (header needs " +
+                             std::to_string(BOOK_HEADER) + ")");
+  if (std::memcmp(bytes.data(), BOOK_MAGIC, sizeof(BOOK_MAGIC)) != 0)
+    throw std::runtime_error("viewer_book: wrong magic: this is not a viewer book (Env.viewer_book() makes one)");
+  BookReader r{bytes, sizeof(BOOK_MAGIC)};
+  const uint32_t version = r.u32("version");
+  if (version != BOOK_VERSION)
+    throw std::runtime_error("viewer_book: version " + std::to_string(version) + ", this build reads " +
+                             std::to_string(BOOK_VERSION) + ": rebuild both extensions (scripts/dev/build_ext.sh "
+                             "and YGO_CORE=rust scripts/dev/build_ext.sh)");
+  ViewerBook b;
+  b.turn = r.i32("turn");
+  b.turn_player = r.i32("turn_player");
+  b.first_player = r.i32("first_player");
+  b.phase = r.i32("phase");
+  b.chain_len = r.i32("chain_len");
+  b.knowledge_resyncs = r.i32("knowledge_resyncs");
+  const uint32_t n_events = r.u32("events");
+  r.need(static_cast<size_t>(n_events) * HLOG_COLS * 4, "events");
+  b.events.resize(n_events);
+  for (auto& e : b.events)
+    for (auto& v : e) v = r.i32("events");
+  for (int p = 0; p < 2; ++p) {
+    b.hand_known[p] = r.bytes("hand_known");
+    b.hand_slot[p] = r.bytes("hand_slot");
+    b.hand_codes[p] = r.codes("hand_codes");
+    const uint32_t n_maybe = r.u32("hand_maybe");
+    r.need(static_cast<size_t>(n_maybe) * 8, "hand_maybe");
+    b.hand_maybe[p].clear();
+    for (uint32_t i = 0; i < n_maybe; ++i) {
+      const uint32_t code = r.u32("hand_maybe");
+      b.hand_maybe[p][code] = r.i32("hand_maybe");
+    }
+  }
+  const uint32_t n_history = r.u32("history");
+  r.need(static_cast<size_t>(n_history) * (ACTION_COLS * 4 + 13), "history");
+  b.history.resize(n_history);
+  for (auto& e : b.history) e = get_entry(r, "history");
+  const uint32_t n_ohist = r.u32("ohist");
+  r.need(static_cast<size_t>(n_ohist) * (ACTION_COLS * 4 + 13), "ohist");
+  b.ohist.resize(n_ohist);
+  for (auto& e : b.ohist) e = get_entry(r, "ohist");
+  b.ohist_event = r.bytes("ohist_event");
+  b.events_seen = r.u64("events_seen");
+  b.dec_seq = r.i64("dec_seq");
+  if (r.pos != bytes.size())
+    throw std::runtime_error("viewer_book: " + std::to_string(bytes.size() - r.pos) +
+                             " trailing bytes after dec_seq (wrong version or a bug in the encoder)");
+  return b;
+}
+
+std::unique_ptr<Env> Env::adopt(Engine& engine, DuelConfig config, const Bytes& book_bytes, int viewer,
+                                uint64_t handle, const std::string& pending_hex, bool auto_single, Obs& obs) {
+  ViewerBook book = decode_viewer_book(book_bytes);
+  if (viewer != 0 && viewer != 1) throw std::runtime_error("adopt: viewer must be 0 or 1");
+  if (handle == 0) throw std::runtime_error("adopt: null duel handle");
+  Bytes pending = from_hex(pending_hex, 0);
+  if (pending.empty()) throw std::runtime_error("adopt: the reconstruction has no pending message");
+  if (pending.size() < 2 || static_cast<int>(pending[1]) != viewer)
+    throw std::runtime_error("adopt: the reconstruction's pending message is not the viewer's decision");
+#ifdef YGOENV_RUST
+  OCG_Duel adopted = reinterpret_cast<OCG_Duel>(static_cast<uintptr_t>(handle));
+  if (!adopted) throw std::runtime_error("adopt: null reconstruction duel handle");
+#else
+  throw std::runtime_error("adopt needs the Rust core (YGO_CORE=rust)");
+  OCG_Duel adopted = nullptr;  // unreachable; keeps the C++-core build compiling (G2's first box died here)
+#endif
+  // What the viewer did not see is not the world's to know (once, on the decoded book): the other
+  // seat's private decisions lose their code columns (history, the long window and obs_history all
+  // read these entries), the other seat's public events keep theirs, and a hand card's code the
+  // viewer never learned is dropped (the world's own stream supplies identities from here on).
+  blank_foreign_private_rows(book.history, viewer);
+  blank_foreign_private_rows(book.ohist, viewer);
+  for (auto& e : book.events)
+    if (e[10] != viewer && e[13] == 0) e[2] = e[3] = e[4] = 0;
+  for (int p = 0; p < 2; ++p) {
+    auto& codes = book.hand_codes[p];
+    const auto& known = book.hand_known[p];
+    for (size_t i = 0; i < codes.size(); ++i)
+      if (i >= known.size() || !known[i]) codes[i] = 0;
+  }
+  auto out = std::unique_ptr<Env>(new Env(engine, std::move(config), auto_single));
+  out->duel_ = std::make_unique<Duel>(engine, out->config_, adopted, book);
+  out->duel_->set_pending(pending);
+  // The viewer's real env is the bookkeeping: what it saw is identical in every consistent world.
+  out->history_ = std::move(book.history);
+  out->ohist_ = std::move(book.ohist);
+  out->ohist_event_ = std::move(book.ohist_event);
+  out->events_seen_ = book.events_seen;
+  out->viewer_ = viewer;
+  out->choices.clear();  // the reconstruction answered core responses, not our step indices
+  out->decisions = out->truncated = 0;
+  out->dec_seq_ = book.dec_seq;
+  if (!out->adopt_pending()) throw std::runtime_error("adopt: the adopted duel has no pending decision");
+  out->settle(obs);
+  return out;
+}
+
+Bytes Env::viewer_book() const {
+  if (!duel_) throw std::runtime_error("viewer_book: the env has no duel (nothing to adopt from)");
+  ViewerBook b;
+  b.turn = duel_->turn;
+  b.turn_player = duel_->turn_player;
+  b.first_player = duel_->first_player;
+  b.phase = duel_->phase;
+  b.chain_len = duel_->chain_len;
+  b.knowledge_resyncs = duel_->knowledge_resyncs_;
+  b.events = duel_->events;
+  for (int p = 0; p < 2; ++p) {
+    b.hand_known[p] = duel_->hand_known_[p];
+    b.hand_slot[p] = duel_->hand_slot_[p];
+    b.hand_codes[p] = duel_->hand_codes_[p];
+    b.hand_maybe[p] = duel_->hand_maybe_[p];
+  }
+  b.history = history_;
+  b.ohist = ohist_;
+  b.ohist_event = ohist_event_;
+  b.events_seen = events_seen_;
+  b.dec_seq = dec_seq_;
+  return encode_viewer_book(b);
+}
+
+int Env::player() const {
+  if (!dec_) throw std::runtime_error("player: no pending decision (the duel is over or not started)");
+  return dec_->player;
+}
+
+bool Env::replay_raw(const std::vector<std::string>& responses_hex, Obs& obs) {
+  prof_on_ = prof_on();
+  prof_.clear();
+  LightScope light(this);
+  board_.reset();
+  dec_.reset();
+  duel_ = std::make_unique<Duel>(engine_, config_);
+  duel_->record_trace = record_trace_;
+  duel_->trace.clear();
+  history_.clear();
+  clear_ohist();
+  choices.clear();
+  decisions = truncated = 0;
+  next_decision();
+  size_t i = 0;
+  while (dec_ && i < responses_hex.size()) {
+    Bytes raw = from_hex(responses_hex[i], static_cast<int>(i));
+    auto opts = dec_->options();
+    if (opts.size() == 1) {
+      Bytes b;
+      auto c = dec_->clone();
+      c->choose(0, b);
+      if (b != raw) {
+        throw std::runtime_error("replay_raw: response " + std::to_string(i) +
+                                 " does not match the single legal option (" + std::to_string(dec_->msg_type) + ")");
+      }
+      ++i;
+      opts_ = std::move(opts);
+      take(0, false);
+      continue;
+    }
+    std::vector<int> seq;
+    if (!raw_sequence(*dec_, raw, seq, 0)) {
+      throw std::runtime_error("replay_raw: response " + std::to_string(i) + " is not offered at the current decision (" +
+                               std::to_string(opts.size()) + " options)");
+    }
+    for (int s : seq) {
+      opts_ = dec_->options();  // the option list shrinks after each pick of a multi-select
+      choices.push_back(s);
+      take(s, true);
+    }
+    ++i;
+  }
+  if (i != responses_hex.size()) {
+    throw std::runtime_error("replay_raw: the duel ended after " + std::to_string(i) + " of " +
+                             std::to_string(responses_hex.size()) + " responses");
+  }
+  light.stop();
+  return settle(obs);
 }
 
 bool Env::settle(Obs& obs) {

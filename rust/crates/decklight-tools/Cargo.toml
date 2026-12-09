@@ -1,0 +1,46 @@
+[package]
+name = "decklight-tools"
+description = "Standalone duel tools (EDOPro LAN host/join, product host/join): the bins whose records are finished to v2 by decklight-analysis before they are written"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+# The tools live apart from `decklight-edopro`/`decklight-search` because `decklight-analysis` depends on the
+# former two (never the other way round), and every saved record must go through its `complete_v2` gate.
+
+[[bin]]
+name = "edopro-host"
+path = "src/bin/edopro_host.rs"
+
+[[bin]]
+name = "edopro-join"
+path = "src/bin/edopro_join.rs"
+
+[[bin]]
+name = "product_host"
+path = "src/bin/product_host.rs"
+# The product seat's belief worlds are Rust-core duels (see the feature below).
+required-features = ["dyn-rust-core"]
+
+[[bin]]
+name = "product_join"
+path = "src/bin/product_join.rs"
+required-features = ["dyn-rust-core"]
+
+[dependencies]
+ygoenv-sys = { path = "../../ygoenv-sys" }
+decklight-core = { path = "../decklight-core" }
+decklight-cards = { path = "../decklight-cards" }
+decklight-view = { path = "../decklight-view" }
+decklight-record = { path = "../decklight-record" }
+decklight-edopro = { path = "../decklight-edopro" }
+decklight-search = { path = "../decklight-search" }
+decklight-analysis = { path = "../decklight-analysis" }
+decklight-onnx = { path = "../decklight-onnx" }
+serde_json = "1"
+
+[features]
+# Drive the Rust-core env beside the static C++ one in the same binary (the product seat's belief worlds).
+# Forwarded exactly as `decklight-search`'s own feature: `cargo build -p decklight-tools --features dyn-rust-core \
+# --bin product_host`.
+dyn-rust-core = ["decklight-search/dyn-rust-core", "ygoenv-sys/dyn-rust-core"]

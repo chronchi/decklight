@@ -23,6 +23,7 @@ surrender at its 6th prompt and reviewed too.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import gzip
 import json
 import secrets
@@ -186,7 +187,17 @@ async def record(args) -> int:
                 write(None, json.loads(await ws.recv()))
                 write(None, {"close": await bad_token(port, token)})
                 await ws.send(json.dumps({"t": "bogus"}))
-                write(None, json.loads(await ws.recv()))
+                # The probe's error can be preceded by a timer ticker (the old one-frame read then handed the
+                # error to the game loop and failed on it). Wait for the error itself, skip tickers.
+                for _ in range(10):
+                    frame = json.loads(await asyncio.wait_for(ws.recv(), 10))
+                    if frame.get("thinking") is not None:
+                        continue
+                    write(None, frame)
+                    if frame.get("t") == "error":
+                        break
+                else:
+                    raise RuntimeError("no error for the bogus probe")
 
                 if args.puzzles:
                     await puzzle_round(ws, write)

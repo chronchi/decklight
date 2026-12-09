@@ -1,0 +1,35 @@
+{
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "edopro_fields": {
+  "cards": [
+   {
+    "code": 423706,
+    "controller": 1,
+    "location": 2,
+    "sequence": 0
+   }
+  ],
+  "count": 1,
+  "skip_panel": 0,
+  "viewer": 0
+ },
+ "expected_hex": "1f00010000001a770600010200000000",
+ "mycard_fields": {
+  "cards": [
+   {
+    "code": 423706,
+    "controller": 1,
+    "location": 2,
+    "sequence": 0
+   }
+  ],
+  "count": 1,
+  "skip_panel": 0,
+  "viewer": 0
+ },
+ "mycard_length": 11,
+ "name": "CONFIRM_CARDS",
+ "type": 31,
+ "writer": "libduel.cpp:1063-1074; operations.cpp:405-412",
+ "writer_note": "Duel.ConfirmCards(0, opponent hand): viewer u8, skip_panel u8, count u8, 7-byte rows (code, con, loc, seq u8); canonical count u32 and seq u32."
+}

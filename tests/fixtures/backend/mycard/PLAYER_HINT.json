@@ -1,0 +1,19 @@
+{
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "edopro_fields": {
+  "desc": 1001,
+  "kind": 6,
+  "player": 0
+ },
+ "expected_hex": "a50006e903000000000000",
+ "mycard_fields": {
+  "desc": 1001,
+  "kind": 6,
+  "player": 0
+ },
+ "mycard_length": 7,
+ "name": "PLAYER_HINT",
+ "type": 165,
+ "writer": "field.cpp:1238,1244,1299,1305",
+ "writer_note": "Player client-hint ADD from a player-targeted EFFECT_FLAG_CLIENT_HINT effect: player u8, kind u8, description u32 -> u64."
+}

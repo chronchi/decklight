@@ -1,0 +1,22 @@
+{
+  "decision_changes": [
+    {"current": 0.2, "actor": 0, "next": -0.4, "next_actor": 1, "expected_pp": 10.0},
+    {"current": 0.2, "actor": 1, "next": 0.4, "next_actor": 1, "expected_pp": 10.0},
+    {"current": -0.2, "actor": 1, "next": 0.4, "next_actor": 0, "expected_pp": -10.0},
+    {"current": -0.2, "actor": 0, "next": -0.4, "next_actor": 0, "expected_pp": -10.0}
+  ],
+  "turn_two_levels": [
+    {"first": 0, "rows": [[1,0,0.9],[2,1,-0.4],[2,0,0.2]], "expected_points": 60.0},
+    {"first": 0, "rows": [[1,0,0.9],[2,1,-0.4]], "expected_points": 70.0},
+    {"first": 1, "rows": [[2,0,0.4]], "expected_points": 30.0},
+    {"first": 1, "rows": [[2,0,-0.4],[2,1,null]], "expected_points": null},
+    {"first": 0, "rows": [[1,0,0.2]], "expected_points": null}
+  ],
+  "unequal_arms": {
+    "n_a": 40,
+    "n_b": 2,
+    "difference": -0.5,
+    "se": 0.3535533905932738,
+    "se_legacy": 0.01767766952966369
+  }
+}

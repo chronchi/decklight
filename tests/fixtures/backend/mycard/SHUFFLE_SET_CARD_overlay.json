@@ -1,0 +1,63 @@
+{
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "edopro_fields": {
+  "count": 2,
+  "location": 4,
+  "old": [
+   {
+    "controller": 0,
+    "location": 4,
+    "position": 8,
+    "sequence": 1
+   },
+   {
+    "controller": 0,
+    "location": 4,
+    "position": 8,
+    "sequence": 0
+   }
+  ],
+  "overlay_hosts": [
+   null,
+   {
+    "controller": 0,
+    "location": 4,
+    "position": 8,
+    "sequence": 1
+   }
+  ]
+ },
+ "expected_hex": "24040200040100000008000000000400000000080000000000000000000000000000040100000008000000",
+ "mycard_fields": {
+  "count": 2,
+  "location": 4,
+  "old": [
+   {
+    "controller": 0,
+    "location": 4,
+    "position": 8,
+    "sequence": 1
+   },
+   {
+    "controller": 0,
+    "location": 4,
+    "position": 8,
+    "sequence": 0
+   }
+  ],
+  "overlay_hosts": [
+   null,
+   {
+    "controller": 0,
+    "location": 4,
+    "position": 8,
+    "sequence": 1
+   }
+  ]
+ },
+ "mycard_length": 19,
+ "name": "SHUFFLE_SET_CARD",
+ "type": 36,
+ "writer": "operations.cpp:2649-2674 (Duel.SSet, all-zero overlay sentinels); libduel.cpp:1612-1633 (overlay host)",
+ "writer_note": "ShuffleSetCard over a face-down Xyz (seq 1, has a material) and a plain face-down monster (seq 0): the Xyz's second-list entry is its overlay host location, the plain card's is the zero sentinel (libduel.cpp duel_shuffle_setcard)."
+}

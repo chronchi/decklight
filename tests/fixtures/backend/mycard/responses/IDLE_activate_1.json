@@ -1,0 +1,53 @@
+{
+ "canonical": {
+  "args": [
+   5,
+   1
+  ],
+  "fn": "command"
+ },
+ "canonical_hex": "05000100",
+ "form": "command",
+ "message": {
+  "activatable": [
+   [
+    [
+     202,
+     0,
+     4,
+     1
+    ],
+    3,
+    0
+   ],
+   [
+    [
+     303,
+     0,
+     8,
+     2
+    ],
+    4,
+    0
+   ]
+  ],
+  "can_battle_phase": true,
+  "can_end_phase": true,
+  "can_shuffle": false,
+  "class": "SelectIdleCmd",
+  "msetable": [],
+  "player": 0,
+  "repositionable": [],
+  "spsummonable": [],
+  "ssetable": [],
+  "summonable": []
+ },
+ "name": "IDLE_activate_1",
+ "native_hex": "05000100",
+ "native_len": 4,
+ "sources": [
+  "data/cache/mycard/src/core/playerop.cpp:156-173",
+  "data/cache/mycard/src/ygopro/gframe/event_handler.cpp:2447-2451"
+ ],
+ "why": "IDLE action 5 = activate; index 1 lives in the high 16 bits."
+}

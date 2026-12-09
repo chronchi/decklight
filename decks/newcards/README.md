@@ -3,7 +3,7 @@
 Evaluation-only decks built from archetypes with **zero** cards in any training
 data. Never train on these; the report card's "new cards" test uses them to
 measure generalization to unseen cards. All non-staple cards verified unseen
-via `training_cards()` (`scripts/card_holdout.py newcards`).
+via `training_cards()` (`scripts/eval/card_holdout.py newcards`).
 
 - `infernity.ydk` — Infernity, combo. Empty the hand, then loop Launcher/Necromancer/Mirage into Doom Dragon synchros behind Barrier. List from knowledge of classic Infernity combo builds (DuelingNexus/DB Grinder era). 21 non-staple cards, all unseen.
 - `dragunity.ydk` — Dragunity, combo. Senatus/Remus tutor small dragons as equips, climb through Gae Dearg/Ascalon synchros with Divine Lance/Whirlwind extension. List from knowledge of modern Dragunity combo builds (Master Duel meta sites). 24 non-staple cards, all unseen.

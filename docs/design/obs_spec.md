@@ -117,8 +117,13 @@ shard's `hlog`), `me` (acting seat) and `turn`; the trainer rebuilds any window 
 ## card knowledge (v2, ADR 0005 §2)
 
 `card_known` uint8 [MAX_CARDS=160], `known_code` int32 [160], aligned with the `cards` rows. For each
-card row: 1 if it is an opponent's hidden card whose identity the viewer remembers (an opponent's hand
-card known to the viewer), 2 if it is the viewer's own hidden card known to the opponent, else 0.
+card row: 1 if it is an opponent's hidden hand card the viewer can point at (its identity was revealed and no hand
+shuffle came since), 2 if it is the viewer's own hidden card of a code the opponent knows the viewer holds, else 0.
+Client-faithful since 2026-11-21 (wsp): the EDOPro client zeroes the opponent's hand codes on every
+MSG_SHUFFLE_HAND, and the core shuffles a hand after every non-draw add, so a searched or bounced card is almost always
+"known to be in the hand, slot unknown" by the opponent's next decision. That knowledge (floating codes) and "was in
+the hand, may have left" (maybe codes) are not obs keys; they are read with `env.hand_floating(p)` /
+`env.hand_maybe(p)` (search worlds, belief labels). The policy sees the reveal in its history.
 `known_code` holds the remembered passcode for rows with `card_known == 1`, else 0 (the viewer's own
 codes are already in `cards`). `card_known == 1` is only emitted on currently-hidden rows: an opponent
 hand card that is public right now (revealed in the hand by an effect) shows its code in `cards`
@@ -131,16 +136,23 @@ Tracking rules (per card instance in each player's hand, "known to the other pla
 - A card entering a hand is known when its source was public to the other player: face-up field,
   GY, face-up banished, face-up Extra Deck, an overlay unit (always public), or the hand card arriving
   face-up (e.g. a public draw). Moves from the Deck or from face-down cards are unknown.
-- A card leaving a hand drops its flag; later hand sequences shift down with the core's resequence.
+- A card leaving a hand drops its flag; later hand sequences shift down with the core's resequence. Three
+  layers per hand card, all from the other player's view: `slot` (can point at it), `known` (knows a copy of this
+  code is held; `known and not slot` = floating), and per-player maybe counts. A card leaving from an unknown slot to
+  a public place reveals its code: one floating copy of it (else one maybe copy) is dropped. Leaving from an unknown
+  slot to a hidden place (Set, Deck, face-down banish) turns every floating code into a maybe code, one copy per code
+  (one card left, so a code with two floating copies still gains one maybe copy). A face-down field card moving to a
+  public place, or a face-down -> face-up flip / Set S/T activation (MSG_POS_CHANGE), drops one maybe copy of its code.
 - A MSG_CONFIRM_CARDS entry showing a player's hand card to the other player marks that sequence
   known (confirm-to-self does not count). A searched card (Deck → hand, then confirmed) becomes
   known through this message, not the move.
-- MSG_SHUFFLE_HAND re-aligns flags by code (identical copies are interchangeable: per code, the
-  number of known instances is kept and assigned to the first positions holding it).
+- MSG_SHUFFLE_HAND re-aligns `known` by code (identical copies are interchangeable: per code, the
+  number of known instances is kept and assigned to the first positions holding it) and clears every `slot` of
+  that hand (before 2026-11-21 the slots followed the true codes: an over-claim, NOTEBOOK 2026-11-21).
 - Resync guard: at every decision the tracked lengths must equal the queried hand sizes, else they
   are rebuilt as all-unknown and `knowledge_resyncs` counts up (exposed on both duels; 0 on clean
   replays). MSG_SWAP_GRAVE_DECK never touches hands; MSG_TAG_SWAP only exists in tag duels.
-- Not tracked: face-down Set cards on the field whose identity was public before being Set
-  (returned to hand while known, then Set) — setting a known hand card drops the flag, and the
-  field card itself carries no memory. A searched card that is Set straight from the search
-  (Deck → field) is likewise unknown: it never sat known in the hand.
+- Not tracked (under-claims, never over-claims): a face-down Set card whose slot was known when it was Set (the
+  client keeps that code; we drop it), and a maybe code is not cleared by every later reveal (only the cases above: a
+  face-down card moving to a public place and a MSG_POS_CHANGE face-down -> face-up reveal). A searched card that is
+  Set straight from the search (Deck → field) is unknown: it never sat in the hand.

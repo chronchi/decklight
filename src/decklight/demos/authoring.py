@@ -1,14 +1,14 @@
 """Hand-authoring combo lines (Claude / Sonnet agents, ADR 0003 second source).
 
 A line is a list of step dicts built with the helpers below plus the expected end board, keyed by the index of a
-sampled hand (`plan.sample_hands(deck, n, seed)`, the same hands `scripts/deck_sheet.py` prints):
+sampled hand (`plan.sample_hands(deck, n, seed)`, the same hands `scripts/data/deck_sheet.py` prints):
 
     from decklight.demos.authoring import *
     L = {0: ([ns("Ash Blossom & Joyous Spring"), sset("Infinite Impermanence")], ["Ash Blossom & Joyous Spring", ...])}
     write_lines("snake-eye", L, seed=0, source="sonnet")   # -> data/demos/sonnet/lines/snake-eye.jsonl
 
 Card names must be exact card-DB names; `write_lines` reports unresolved names. Verify with
-`scripts/verify_lines.py --lines <file> --out <verified> [--remote]`.
+`scripts/train/verify_lines.py --lines <file> --out <verified> [--remote]`.
 """
 
 from __future__ import annotations

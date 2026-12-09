@@ -1,0 +1,37 @@
+{
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "edopro_fields": {
+  "attacker": {
+   "controller": 0,
+   "location": 4,
+   "position": 1,
+   "sequence": 0
+  },
+  "target": {
+   "controller": 1,
+   "location": 4,
+   "position": 1,
+   "sequence": 1
+  }
+ },
+ "expected_hex": "6e0004000000000100000001040100000001000000",
+ "mycard_fields": {
+  "attacker": {
+   "controller": 0,
+   "location": 4,
+   "position": 1,
+   "sequence": 0
+  },
+  "target": {
+   "controller": 1,
+   "location": 4,
+   "position": 1,
+   "sequence": 1
+  }
+ },
+ "mycard_length": 9,
+ "name": "ATTACK_redirect",
+ "type": 110,
+ "writer": "libduel.cpp:1691-1699",
+ "writer_note": "The set normal Trap resolves Duel.ChangeAttackTarget to the defender's alternate monster at sequence 1 in the same battle; libduel.cpp:1691-1699 writes a second ATTACK with the same attacker and the new target. EDOPro writes the same bytes at the same decision."
+}

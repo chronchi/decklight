@@ -7,8 +7,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PREP = ROOT / "scripts" / "forge_round_prep.py"
-RELEASE_CARD = ROOT / "scripts" / "audit" / "forge_release_card.py"
+PREP = ROOT / "scripts/data/forge_round_prep.py"
+RELEASE_CARD = ROOT / "scripts/eval/audit/forge_release_card.py"
 
 
 def _run(*args):

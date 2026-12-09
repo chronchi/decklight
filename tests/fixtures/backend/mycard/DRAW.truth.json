@@ -1,0 +1,15 @@
+{
+ "consumer": "knowledge.HandMemory.note(DRAW) appends the code to player 0's hand and leaves the opponent's slot unknown",
+ "direct_query": "capture.json checkpoint 0:2 after the message; player 1 has not drawn yet",
+ "hand": {
+  "0": [
+   {
+    "code": 55144522,
+    "position": 10
+   }
+  ],
+  "1_size": 0
+ },
+ "negative_control": "patching the canonical count to 2 in a later test must stop the fold matching this truth",
+ "type": "DRAW"
+}

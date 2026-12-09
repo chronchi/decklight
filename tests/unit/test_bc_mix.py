@@ -10,10 +10,19 @@ from decklight.demos.dataset import sample_kind
 from decklight.model.bc_data import load_shards, split_masks
 
 ROOT = Path(__file__).resolve().parents[2]
+def _script(name: str):
+    """Locate a script after the layout split (scripts/<group>/<name>.py)."""
+    for _group in ("", "train", "eval", "data", "app", "dev", "release"):
+        _p = ROOT / "scripts" / _group / f"{name}.py"
+        if _p.is_file():
+            return _p
+    raise FileNotFoundError(f"scripts/*/{name}.py: no such script")
+
+
 
 
 def _load(name: str):
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / f"{name}.py")
+    spec = importlib.util.spec_from_file_location(name, _script(name))
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     sys.modules[name] = mod

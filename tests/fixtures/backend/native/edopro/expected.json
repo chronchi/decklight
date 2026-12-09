@@ -1,0 +1,9 @@
+{
+ "required_classes": [
+  "START",
+  "DRAW",
+  "UPDATE_DATA"
+ ],
+ "identity_pairs_min": 2,
+ "both_directions": true
+}

@@ -990,8 +990,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "decklight-analysis"
+version = "0.4.0"
+dependencies = [
+ "decklight-cards",
+ "decklight-core",
+ "decklight-edopro",
+ "decklight-record",
+ "decklight-view",
+ "flate2",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "ygoenv-sys",
+]
+
+[[package]]
 name = "decklight-app"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "android_logger",
  "axum",
@@ -1011,7 +1027,7 @@ dependencies = [
 
 [[package]]
 name = "decklight-cards"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "flate2",
  "rusqlite",
@@ -1023,15 +1039,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "decklight-catalog"
+version = "0.4.0"
+dependencies = [
+ "decklight-analysis",
+ "decklight-deck",
+ "flate2",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "ureq",
+]
+
+[[package]]
 name = "decklight-core"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
+name = "decklight-deck"
+version = "0.4.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "decklight-edopro"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "decklight-cards",
  "decklight-core",
@@ -1047,7 +1088,7 @@ dependencies = [
 
 [[package]]
 name = "decklight-onnx"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "decklight-cards",
  "ndarray",
@@ -1060,7 +1101,7 @@ dependencies = [
 
 [[package]]
 name = "decklight-record"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "flate2",
@@ -1072,12 +1113,15 @@ dependencies = [
 
 [[package]]
 name = "decklight-search"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "decklight-cards",
  "decklight-core",
+ "decklight-edopro",
  "decklight-onnx",
+ "decklight-view",
  "flate2",
+ "libloading 0.8.9",
  "serde_json",
  "sha2 0.10.9",
  "ygoenv-sys",
@@ -1085,15 +1129,18 @@ dependencies = [
 
 [[package]]
 name = "decklight-server"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "android-native-keyring-store",
  "apple-native-keyring-store",
  "axum",
  "base64 0.22.1",
  "chrono",
+ "decklight-analysis",
  "decklight-cards",
+ "decklight-catalog",
  "decklight-core",
+ "decklight-deck",
  "decklight-edopro",
  "decklight-onnx",
  "decklight-record",
@@ -1122,7 +1169,7 @@ dependencies = [
 
 [[package]]
 name = "decklight-view"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "decklight-cards",
  "decklight-core",
@@ -6086,9 +6133,10 @@ dependencies = [
 
 [[package]]
 name = "ygoenv-sys"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "cc",
+ "libloading 0.8.9",
 ]
 
 [[package]]

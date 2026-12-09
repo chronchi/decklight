@@ -39,7 +39,7 @@ Rules:
 **1. EDOPro host** (you join the bot from EDOPro):
 
 ```bash
-uv run python scripts/edopro_host.py --bot wiccan-mine --port 7911
+uv run python scripts/app/edopro_host.py --bot wiccan-mine --port 7911
 ```
 
 `--bot` takes a bundle name or path. Deck, agent, checkpoints and engine
@@ -51,7 +51,7 @@ search runs; with `raw` the policy plays through the host engine; with
 **2. Web lobby** (phone or desktop browser):
 
 ```bash
-uv run python scripts/web_play.py    # prints http://127.0.0.1:8765/?t=<token>; --bind tailscale to reach it from a phone
+uv run python scripts/app/web_play.py    # prints http://127.0.0.1:8765/?t=<token>; --bind tailscale to reach it from a phone
 ```
 
 Bundles in `bots/` and `config/bots/` appear in the lobby next to the base
@@ -62,9 +62,9 @@ bundle's card set and embeddings.
 **3. Network client / WindBot serve** (the bot joins a Multirole room):
 
 ```bash
-uv run python scripts/edopro_join.py Name=bot Deck=wiccan-mine Host=127.0.0.1 Port=7911
-uv run python scripts/edopro_join.py --bot path/to/bot --host 127.0.0.1 --port 7911
-uv run python scripts/edopro_join.py --list-bots
+uv run python scripts/app/edopro_join.py Name=bot Deck=wiccan-mine Host=127.0.0.1 Port=7911
+uv run python scripts/app/edopro_join.py --bot path/to/bot --host 127.0.0.1 --port 7911
+uv run python scripts/app/edopro_join.py --list-bots
 ```
 
 `Deck=` is a bundle name, a bundle path, or a `.ydk` path (a bare deck gets an
@@ -77,10 +77,10 @@ so a bundle dropped into `bots/` works without restart.
 
 On Multirole a room is joined by its id (`RoomId=`), which the server's room listing shows (`http://<host>:7922/`,
 JSON: `roomid`, `roomnotes`, `users`); `HostInfo=` is the room password, empty for an open room.
-`scripts/audit/multirole_check.py` plays full duels against a running Multirole (a room host and a joining bot) and
+`scripts/eval/audit/multirole_check.py` plays full duels against a running Multirole (a room host and a joining bot) and
 fails on any retry or winner mismatch. The client sees less than the policy saw in training (the opponent's passes and
 declined chains, which hand card is which after a shuffle), so it picks the same move as with full information on
-94.5% of decisions (`scripts/audit/client_parity.py`).
+94.5% of decisions (`scripts/eval/audit/client_parity.py`).
 
 `--bot <name|path>` in `edopro_host.py`, `Deck=<name>` in `edopro_join.py`, and
 lobby models in `web_play.py` all resolve the same bundle dirs: `bots/` (your
@@ -107,10 +107,10 @@ the official cards; custom cards need a merged npz that appends them:
 
 ```bash
 # 1. check the custom cards play (script errors, activations, summons):
-YGO_EXTRA_CARDS=data/cache/custom/zedja uv run python scripts/check_custom.py \
+YGO_EXTRA_CARDS=data/cache/custom/zedja uv run python scripts/data/check_custom.py \
     --deck decks/custom/wiccanthrope.ydk --games 20
 # 2. embed what is missing from the stock npz and write the merged file:
-uv run python scripts/embed_cards.py --only-missing \
+uv run python scripts/data/embed_cards.py --only-missing \
     --base data/cards/emb/qwen3-0.6b-d512.npz --out /tmp/merged.npz
 ```
 

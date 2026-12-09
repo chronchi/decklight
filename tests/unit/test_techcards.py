@@ -23,11 +23,11 @@ from decklight.eval.techcards import (
 )
 
 FIX = ROOT / "tests" / "fixtures" / "decks"
-QFILE = ROOT / "docs" / "techcards" / "questions-2026-10-16.json"
+QFILE = ROOT / "docs/reference/techcards/questions-2026-10-16.json"
 
 
 def _tech_ab():
-    spec = importlib.util.spec_from_file_location("tech_ab_mod", ROOT / "scripts" / "tech_ab.py")
+    spec = importlib.util.spec_from_file_location("tech_ab_mod", ROOT / "scripts/eval/tech_ab.py")
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     sys.modules["tech_ab_mod"] = mod

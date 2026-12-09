@@ -29,7 +29,7 @@ VecEnv::VecEnv(Engine& engine, std::vector<Deck> decks, int num_envs, int num_th
     : num_envs(num_envs), obs(num_envs), player(num_envs, 0), winner(num_envs, -1), done(num_envs, 0), game(num_envs, -1),
       dags(num_envs, 0), dags_last(num_envs, 0), ga(num_envs, 0), deck0(num_envs, -1), deck1(num_envs, -1),
       deal_seed(num_envs, 0),
-      start(num_envs, -1),
+      start(num_envs, -1), group(num_envs, -1),
       engine_(engine), decks_(std::move(decks)), auto_single_(auto_single), envs_(num_envs), rng_(num_envs),
       dags_rng_(num_envs),
       current_(num_envs), idle_(num_envs, 0), errors_(num_envs), slot_(num_envs, Slot::HELD),
@@ -124,18 +124,28 @@ void VecEnv::set_starts(std::vector<DagsStart> starts, double p, uint64_t seed) 
 // begins at the first live decision. A duel that ends, or a choice out of range, during the prefix
 // discards the start (counts dags_bad) and the caller falls back to a normal start. With p = 0
 // (or no starts) this consumes no random numbers: behaviour stays bit-identical.
-bool VecEnv::try_dags(int i, Episode& ep) {
-  if (dags_p_ <= 0.0 || starts_.empty()) return false;
-  double u = static_cast<double>(splitmix(dags_rng_[i]) >> 11) * (1.0 / 9007199254740992.0);
-  if (u >= dags_p_) return false;
-  size_t idx;
-  if (!start_cum_.empty() && start_cum_.size() == starts_.size()) {
-    double w = static_cast<double>(splitmix(dags_rng_[i]) >> 11) * (1.0 / 9007199254740992.0) * start_total_;
-    idx = static_cast<size_t>(std::upper_bound(start_cum_.begin(), start_cum_.end(), w) - start_cum_.begin());
-    if (idx >= starts_.size()) idx = starts_.size() - 1;
-  } else {
-    idx = splitmix(dags_rng_[i]) % starts_.size();
-  }
+// Grouped starts (GRPO): install the next planned start (an index into `starts_`). The cursor is
+// shared by all envs and protected by `plan_mu_`, so consecutive episode starts consume consecutive
+// plan entries: every `group_size` entries are one group, with a fresh id per plan push. When the
+// plan is exhausted (or no plan was pushed) the caller falls back to the ordinary path and the
+// episode's group stays -1.
+void VecEnv::set_start_plan(std::vector<int32_t> start_indices, int group_size) {
+  if (group_size <= 0) throw std::invalid_argument("start plan group size must be > 0");
+  for (int32_t idx : start_indices)
+    if (idx < 0 || idx >= static_cast<int32_t>(starts_.size()))
+      throw std::out_of_range("start plan index out of range of the starts list");
+  std::lock_guard lock(plan_mu_);
+  plan_indices_ = std::move(start_indices);
+  plan_cursor_ = 0;
+  plan_group_size_ = group_size;
+  plan_base_ = group_next_;
+  plan_active_ = true;
+  group_next_ += static_cast<int64_t>((plan_indices_.size() + group_size - 1) / group_size);
+}
+
+// Build the Env for starts_[idx] and replay its prefix. The caller owns the fallback on false
+// (a duel that ended, or a choice out of range, during the replay).
+bool VecEnv::install_start(int i, size_t idx, Episode& ep) {
   const DagsStart& s = starts_[idx];
   DuelConfig cfg;
   cfg.main0 = s.main0;
@@ -157,12 +167,7 @@ bool VecEnv::try_dags(int i, Episode& ep) {
     }
     if (!env->step(c, obs[i])) bad = true;  // the duel ended during the prefix: no live decision
   }
-  if (bad) {
-    ++dags_bad_;
-    envs_[i].reset();
-    obs[i].clear();
-    return false;
-  }
+  if (bad) return false;
   ep.deck0 = ep.deck1 = -1;
   ep.seed = s.seed;
   ep.index = -1;
@@ -177,8 +182,50 @@ bool VecEnv::try_dags(int i, Episode& ep) {
   return true;
 }
 
+bool VecEnv::try_plan_start(int i, Episode& ep) {
+  size_t sidx = 0;
+  int64_t gid = -1;
+  {
+    std::lock_guard lock(plan_mu_);
+    if (!plan_active_ || plan_cursor_ >= plan_indices_.size()) return false;
+    const size_t pos = plan_cursor_++;
+    sidx = static_cast<size_t>(plan_indices_[pos]);
+    gid = plan_base_ + static_cast<int64_t>(pos / static_cast<size_t>(plan_group_size_));
+  }
+  if (!install_start(i, sidx, ep)) {
+    ++dags_bad_;
+    envs_[i].reset();
+    obs[i].clear();
+    return false;
+  }
+  group[i] = static_cast<int32_t>(gid);
+  return true;
+}
+
+bool VecEnv::try_dags(int i, Episode& ep) {
+  if (dags_p_ <= 0.0 || starts_.empty()) return false;
+  double u = static_cast<double>(splitmix(dags_rng_[i]) >> 11) * (1.0 / 9007199254740992.0);
+  if (u >= dags_p_) return false;
+  size_t idx;
+  if (!start_cum_.empty() && start_cum_.size() == starts_.size()) {
+    double w = static_cast<double>(splitmix(dags_rng_[i]) >> 11) * (1.0 / 9007199254740992.0) * start_total_;
+    idx = static_cast<size_t>(std::upper_bound(start_cum_.begin(), start_cum_.end(), w) - start_cum_.begin());
+    if (idx >= starts_.size()) idx = starts_.size() - 1;
+  } else {
+    idx = splitmix(dags_rng_[i]) % starts_.size();
+  }
+  if (!install_start(i, idx, ep)) {
+    ++dags_bad_;
+    envs_[i].reset();
+    obs[i].clear();
+    return false;
+  }
+  return true;
+}
+
 void VecEnv::start_episode(int i) {
   Episode& ep = current_[i];
+  group[i] = -1;  // set_start_plan overrides it when a planned start is installed
   if (scheduled_) {
     {
       std::lock_guard lock(mu_);
@@ -201,6 +248,8 @@ void VecEnv::start_episode(int i) {
     deck1[i] = static_cast<int32_t>(ep.deck1);
     deal_seed[i] = ep.seed;
     start[i] = -1;
+  } else if (try_plan_start(i, ep)) {
+    return;
   } else if (try_dags(i, ep)) {
     return;
   } else if (ga_p_ > 0.0 && ga_count_ > 0 &&

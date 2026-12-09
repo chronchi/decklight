@@ -1,3 +1,4 @@
+import java.io.File
 import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -14,6 +15,20 @@ val tauriProperties = Properties().apply {
     }
 }
 
+// Release signing (T7): the keystore is the user's, outside the repo (plan §6.3.3). The file is
+// gen/android/keystore.properties (gitignored, `gen/android/.gitignore:17`), so `../keystore.properties` from this
+// module. Debug builds never read it; a release build without it fails loud below instead of emitting -unsigned.
+val keystorePropsFile = file("../keystore.properties")
+val hasReleaseKeystore = keystorePropsFile.isFile
+val keystoreProps = Properties().apply {
+    if (hasReleaseKeystore) {
+        keystorePropsFile.inputStream().use { load(it) }
+    }
+}
+fun keystoreValue(key: String): String =
+    keystoreProps.getProperty(key)?.takeIf { it.isNotBlank() }
+        ?: throw GradleException("ALERT: $keystorePropsFile has no $key (storeFile/storePassword/keyAlias/keyPassword)")
+
 android {
     compileSdk = 36
     namespace = "com.decklight.app"
@@ -24,6 +39,24 @@ android {
         targetSdk = 36
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+    }
+    // The release certificate: one keystore, absolute storeFile (the keystore lives outside the module and the repo).
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                val store = File(keystoreValue("storeFile"))
+                if (!store.isAbsolute) {
+                    throw GradleException("ALERT: storeFile in $keystorePropsFile must be an absolute path, got \"${store.path}\"")
+                }
+                if (!store.isFile) {
+                    throw GradleException("ALERT: the release keystore ${store.path} does not exist")
+                }
+                storeFile = store
+                storePassword = keystoreValue("storePassword")
+                keyAlias = keystoreValue("keyAlias")
+                keyPassword = keystoreValue("keyPassword")
+            }
+        }
     }
     // decklight: native libs extracted to disk, so ort can dlopen libonnxruntime.so by path (rust/app lib.rs).
     packaging {
@@ -46,6 +79,9 @@ android {
         getByName("release") {
             optimization {
                enable = true
+            }
+            if (hasReleaseKeystore) {
+                signingConfig = signingConfigs.getByName("release")
             }
             proguardFiles(
                 *fileTree(".") {
@@ -72,6 +108,18 @@ kotlin {
 
 rust {
     rootDirRel = "../../../"
+}
+
+// A release build without the keystore must fail with this message, not emit an -unsigned APK (T7). Runs when the
+// task graph is ready, so debug builds and IDE sync are unaffected.
+gradle.taskGraph.whenReady {
+    if (!hasReleaseKeystore && allTasks.any { it.name.contains("Release") }) {
+        throw GradleException(
+            "ALERT: this release build needs $keystorePropsFile with storeFile (absolute path), storePassword, " +
+            "keyAlias and keyPassword. The release APK must be signed; create the keystore outside the repo " +
+            "(plan §6.3.3). Debug builds do not need it."
+        )
+    }
 }
 
 dependencies {

@@ -141,13 +141,13 @@ def _synthetic_dir(tmp_path: Path) -> Path:
 def test_reports_on_synthetic(tmp_path):
     """prof_report.py and latency_report.py print their tables on a synthetic arm."""
     d = _synthetic_dir(tmp_path)
-    r = subprocess.run([sys.executable, str(ROOT / "scripts/audit/prof_report.py"), str(d)],
+    r = subprocess.run([sys.executable, str(ROOT / "scripts/eval/audit/prof_report.py"), str(d)],
                        capture_output=True, text=True, timeout=120, check=False)
     assert r.returncode == 0, r.stderr
     for token in ("t_det", "t_setup", "t_env", "t_py", "t_wait", "t_value", "t_wall",
                   "unattributed", "box-minute", "forwards"):
         assert token in r.stdout, token
-    r = subprocess.run([sys.executable, str(ROOT / "scripts/audit/latency_report.py"), str(d)],
+    r = subprocess.run([sys.executable, str(ROOT / "scripts/eval/audit/latency_report.py"), str(d)],
                        capture_output=True, text=True, timeout=120, check=False)
     assert r.returncode == 0, r.stderr
     for token in ("lat_raw", "lat_search", "lat_turn"):

@@ -1,7 +1,7 @@
 """Python reference side of the A2b-2 network gates, with packet logs.
 
 Host mode wraps `DuelHost`/`Session` (the oracle host), join mode wraps `ClientSession`/`DecisionOnlyView`.
-A StreamBot (splitmix64) plays the bot seat / the client, matching `rust/decklight-edopro`'s `StreamBot`, so a
+A StreamBot (splitmix64) plays the bot seat / the client, matching `rust/crates/decklight-edopro`'s `StreamBot`, so a
 Python and a Rust process make the same choices for the same seed.
 
     uv run python scripts/app/edopro_net_py.py host --deck decks/pool/snake-eye.ydk --port 8791 \

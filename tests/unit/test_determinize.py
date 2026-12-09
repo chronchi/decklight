@@ -12,8 +12,14 @@ from decklight.engine import constants as C
 from decklight.engine.cpp_env import CppEnv
 from decklight.engine.duel import DuelConfig
 from decklight.search.determinize import (
-    Determinizer, SeenTracker, _Deck, find_by_key_rank, key_rank_of_choice,
-    obs_equal, prefix_keys_for, root_obs_equal,
+    Determinizer,
+    SeenTracker,
+    _Deck,
+    find_by_key_rank,
+    key_rank_of_choice,
+    obs_equal,
+    prefix_keys_for,
+    root_obs_equal,
 )
 
 LOCATIONS = (C.LOCATION_DECK, C.LOCATION_HAND, C.LOCATION_MZONE, C.LOCATION_SZONE,
@@ -268,7 +274,7 @@ def test_rollouts_worlds_none_unchanged_and_true_world_matches(engine, decks):
         branches = [(prefix + [a], j, a, s) for j, a in enumerate(legal) for s in range(samples)]
         gen = ws.rollouts_gen(cfg, True, branches, me, turn_start=turn, game_seed=0,
                               decision_k=0, worlds=worlds)
-        fwd = lambda obs_list: np.zeros((len(obs_list), 64))  # noqa: E731
+        fwd = lambda obs_list: np.zeros((len(obs_list), 64))
         return dict(drive_many([(0, gen)], fwd, 2))[0]
 
     base = run(None, 1)
@@ -318,3 +324,49 @@ def test_search_game_honest_ends_with_det_counters(engine, decks):
     assert not res.truncated and res.winner in (0, 1)
     assert res.n_searched >= 1
     assert res.det_proposals > 0 and (res.det_accepted + res.det_fallbacks) > 0
+
+
+def test_floating_codes_go_to_random_hidden_hand_cards(engine, decks):
+    """SeenTracker recomputes what `me` can point at now and lists the opponent's floating hand codes (known to be in
+    the hand, slot unknown since a shuffle); every accepted world holds them in the opponent's hand,
+    and no once-known card stays pinned (wsp 2026-11-21, determinizer pin audit)."""
+    from collections import Counter
+
+    found = 0
+    for g in range(12):
+        cfg = _cfg(decks, 500 + g)
+        rng = random.Random(g)
+        env = CppEnv(engine, cfg, True)
+        obs = env.reset()
+        trs = {0: SeenTracker(0), 1: SeenTracker(1)}
+        for t in trs.values():
+            t.update(env)
+        keys = []
+        while obs is not None and len(env.choices) < 300:
+            me = int(env.player)
+            tr = trs[me]
+            if tr.floating and int(obs["action_mask"].sum()) >= 2:
+                opp = 1 - me
+                cs = env.cards()
+                assert not any(int(cs["cardid"][i]) in tr.seen for i in range(len(cs["code"]))
+                               if int(cs["player"][i]) == opp and int(cs["location"][i]) == C.LOCATION_HAND
+                               and not bool(cs["known"][i])), "an opponent hand card nobody can point at is pinned"
+                det = Determinizer(engine, cfg, True, me, list(env.choices), set(tr.seen), obs, random.Random(g),
+                                   prefix_keys=list(keys), tries=16, keep_env=True, public_replay=True,
+                                   opp_floating=tr.floating)
+                got = [w for w in det.sample_many(4) if w is not None]
+                for _, _, wenv in got:
+                    wc = wenv.cards()
+                    hand = Counter(int(wc["code"][i]) for i in range(len(wc["code"]))
+                                   if int(wc["player"][i]) == opp and int(wc["location"][i]) == C.LOCATION_HAND)
+                    assert not Counter(tr.floating) - hand, f"floating {tr.floating} not all in the world hand"
+                found += bool(got)
+                if found >= 3:
+                    return
+                break
+            c = rng.choice(np.flatnonzero(obs["action_mask"]).tolist())
+            keys.append(key_rank_of_choice(obs, c))
+            obs = env.step(c)
+            for t in trs.values():
+                t.update(env)
+    assert found, "no decision with floating codes and an accepted world in 12 random games"

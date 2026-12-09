@@ -39,10 +39,11 @@ import time
 from collections import defaultdict
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from room_gate import SplitMix  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from scripts.app.room_gate import SplitMix  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
 BOT_DECK = "sky-striker-meta1"
 DECKS = ["mitsurugi", "blue-eyes"]
 

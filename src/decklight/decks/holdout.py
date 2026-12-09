@@ -6,7 +6,7 @@ gauntlet, but their cards can still leak into training through other decks
 leakage so a few archetypes can be held out at the *card* level for the
 report card's truly-unseen-cards measurement (ADR 0007).
 
-Training sources (mirrors `scripts/build_bc_shards.py::SOURCES` intent):
+Training sources (mirrors `scripts/train/build_bc_shards.py::SOURCES` intent):
   - every record under the given `data/demos/<dir>` roots (both decks of
     each record `config`),
   - `decks/gauntlet/*.ydk`,

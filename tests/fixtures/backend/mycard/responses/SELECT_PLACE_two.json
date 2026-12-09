@@ -1,0 +1,36 @@
+{
+ "canonical": {
+  "args": [
+   [
+    [
+     0,
+     4,
+     2
+    ],
+    [
+     1,
+     8,
+     3
+    ]
+   ]
+  ],
+  "fn": "place"
+ },
+ "canonical_hex": "000402010803",
+ "form": "place",
+ "message": {
+  "class": "SelectPlace",
+  "count": 2,
+  "flag": 0,
+  "player": 0,
+  "raw_count": 2
+ },
+ "name": "SELECT_PLACE_two",
+ "native_hex": "000402010803",
+ "native_len": 6,
+ "sources": [
+  "data/cache/mycard/src/core/playerop.cpp:443-476",
+  "data/cache/mycard/src/ygopro/gframe/event_handler.cpp:1247-1288"
+ ],
+ "why": "Two triples, order preserved; player 1 is absolute for an opponent zone."
+}

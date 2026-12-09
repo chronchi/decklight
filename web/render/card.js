@@ -117,6 +117,9 @@ export function cardHTML(card, opts) {
   if (opts.hint) cls.push("hinted");
   const uid = card.uid ? ' data-uid="' + esc(card.uid) + '"' : "";
   const key = card.uid ? ' data-key="' + esc(card.uid + ":" + (card.code || 0)) + '"' : "";
+  // Long press = the card's details. On the card's own root (where data-uid lives) and only for a
+  // visible card: a hidden card has nothing to show.
+  const hold = !hidden && card.uid ? ' data-hold="detail"' : "";
   const inner = hidden ? "" : faceHTML(card, opts.mock);
   const pick = opts.pick ? '<div class="pick" aria-hidden="true">' + opts.pick + "</div>" : "";
   const hb = opts.hint
@@ -126,15 +129,19 @@ export function cardHTML(card, opts) {
   const a11y = opts.kb && (opts.actionable || !hidden)
     ? ' role="button" tabindex="0" aria-label="' + esc(cardLabel(card, opts)) + '"' + (opts.actionable ? ' aria-haspopup="menu"' : "")
     : opts.kb ? ' role="img" aria-label="' + esc(cardLabel(card, opts)) + '"' : "";
-  return '<div class="' + cls.join(" ") + '"' + uid + key + a11y + ">" + inner + hb + "</div>" +
+  return '<div class="' + cls.join(" ") + '"' + uid + key + hold + a11y + ">" + inner + hb + "</div>" +
     (opts.stat ? statHTML(card) : "") + badges(card) + pick;
 }
 
 // Small fixed-size thumbnail (prompt rows, log, chain, info panel).
-export function thumbHTML(card, mock, cls) {
+// opts.hold: the option row's card has no uid of its own; carry its code so the shared hold can open details.
+export function thumbHTML(card, mock, cls, opts) {
   cls = "thumb" + (cls ? " " + cls : "");
   // Always beside its name in words: hidden from screen readers.
   if (!card) return '<div class="' + cls + ' none" aria-hidden="true"></div>';
   if (isHidden(card)) return '<div class="' + cls + ' back" aria-hidden="true"></div>';
-  return '<div class="' + cls + '" aria-hidden="true">' + faceHTML(card, mock) + "</div>";
+  const hold = opts && opts.hold && card.code
+    ? ' data-hold="detail" data-code="' + esc(String(card.code)) + '" data-name="' + esc(card.name || "") + '"'
+    : "";
+  return '<div class="' + cls + '"' + hold + ' aria-hidden="true">' + faceHTML(card, mock) + "</div>";
 }

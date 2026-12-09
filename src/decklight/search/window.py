@@ -34,7 +34,7 @@ from decklight.engine.actions import Kind
 from decklight.engine.cpp_env import CppEnv
 from decklight.engine.duel import DuelConfig, Engine
 from decklight.eval.loopguard import LoopGuard
-from decklight.search.determinize import Determinizer, SeenTracker, key_rank_of_choice
+from decklight.search.determinize import Determinizer, SeenTracker, apply_root_seed, key_rank_of_choice
 from decklight.search.turn1 import _batch, _masked, drive_many
 
 LogitsFn = Callable[[dict[str, np.ndarray]], np.ndarray]
@@ -134,7 +134,7 @@ class WindowSearch:
         self.prof = prof  # --prof 1: rollouts_gen times each phase into self.last_prof (play is bit-identical)
         self.last_prof: dict = {}
         # Speed plan E6: a ThreadPoolExecutor for the branch-setup replays (None = today's
-        # sequential loop, bit-identical). Set by scripts/search_match.py --replay-threads.
+        # sequential loop, bit-identical). Set by scripts/eval/search_match.py --replay-threads.
         self.pool = pool
 
     def _hs(self) -> tuple[int, ...]:
@@ -147,16 +147,24 @@ class WindowSearch:
         return f"value@h{h0}" if self.value is not None else f"board@h{h0}"
 
     def _branch_envs(self, config: DuelConfig, auto_single: bool, branches,
-                     worlds: list[DuelConfig | tuple[DuelConfig, list[int]]] | None):
+                     worlds: list[DuelConfig | tuple] | None):
         """Branch envs + root obs, in branch order (E6: with `self.pool`, the prefix
         replays run in parallel via `pool.map`, which keeps order, so the result is
-        identical to the sequential loop). With the Rust core (`cpp_env.SEARCH_CLONE`, R1)
-        each distinct (config, prefix minus the candidate) is replayed once, or taken from
-        the world's root env (a 3-tuple `(cfg, prefix, env)` from the Determinizer), and
-        every branch is a clone of that root stepped by its candidate."""
+        identical to the sequential loop). With a root env that can clone (R1: the
+        Rust core, `cpp_env.search_clone(env.core)`) each distinct (config, prefix minus
+        the candidate) is replayed once, or taken from the world's root env (a 3-tuple
+        `(cfg, prefix, env)` from the Determinizer), and every branch is a clone of that
+        root stepped by its candidate. A Determinizer world with `root_reshuffle` is a
+        4-tuple `(cfg, prefix, env|None, seed)`: the root seed is re-applied after the
+        prefix replay and before the candidate step, so every branch of that world starts
+        from the world's own deck order and RNG state.
+
+        The clone decision is per env: an adopted belief world runs on the Rust core even
+        when the process default (the real duel) is the C++ core, which cannot clone; a
+        branch with no root env is created on the default core, whose global decides."""
         specs, roots = [], []
         for p, _, _, s in branches:
-            root = None
+            root, sh = None, None
             if worlds is None:
                 cfg, pp = config, p
             else:
@@ -164,44 +172,65 @@ class WindowSearch:
                 if isinstance(w, tuple):
                     cfg, wprefix = w[0], w[1]
                     root = w[2] if len(w) > 2 else None
-                    pp = list(wprefix) + [p[-1]]
+                    sh = w[3] if len(w) > 3 else None
+                    # A belief world may list the seat's options in another order: index 4 is the
+                    # seat->world map from the adoption check (`root_obs_equal_public_unordered`).
+                    wmap = w[4] if len(w) > 4 else None
+                    cand = p[-1] if wmap is None else wmap[p[-1]]
+                    pp = list(wprefix) + [cand]
                 else:  # plain DuelConfig (tests): today's replay of p
                     cfg, pp = w, p
-            specs.append((cfg, list(pp)))
+            specs.append((cfg, list(pp), sh))
             roots.append(root)
-        if _cpp_env.SEARCH_CLONE and all(pp for _, pp in specs):
+        clone = all(_cpp_env.search_clone(getattr(r, "core", None) if r is not None else None) for r in roots)
+        if clone and all(pp for _, pp, _ in specs):
             return self._branch_clones(auto_single, specs, roots)
         if self.pool is None:
             envs, obs = [], []
-            for cfg, pp in specs:
+            for cfg, pp, sh in specs:
                 e = CppEnv(self.engine, cfg, auto_single)
-                o = e.replay_from_reset(pp)
+                if sh is None:
+                    o = e.replay_from_reset(pp)
+                else:
+                    if e.replay_from_reset(pp[:-1]) is None:
+                        raise RuntimeError("ALERT window: branch root replay ended the duel")
+                    apply_root_seed(e, sh)
+                    o = e.step(pp[-1])
                 envs.append(e)
                 obs.append(o)
             return envs, obs
 
         def _one(spec):
-            cfg, pp = spec
+            cfg, pp, sh = spec
             e = CppEnv(self.engine, cfg, auto_single)
+            if sh is not None:
+                if e.replay_from_reset(pp[:-1]) is None:
+                    raise RuntimeError("ALERT window: branch root replay ended the duel")
+                apply_root_seed(e, sh)
+                return e, e.step(pp[-1])
             return e, e.replay_from_reset(pp)
 
         pairs = list(self.pool.map(_one, specs))
         return [e for e, _ in pairs], [o for _, o in pairs]
 
     def _branch_clones(self, auto_single: bool, specs, roots):
-        """R1: one root per distinct (config, prefix[:-1]) (a given world root env, else one
-        replay), then clone + step(candidate) per branch. Same envs and obs as replaying each
-        prefix (tests/unit/test_search_clone.py)."""
+        """R1: one root per distinct (config, prefix[:-1], root seed) (a given world root env,
+        else one replay), then clone + step(candidate) per branch. Same envs and obs as
+        replaying each prefix (tests/unit/test_search_clone.py). The root seed must be part of
+        the cache key: the shared `det_fallback="true"` config makes two samples share one
+        (config, prefix) but not their deck order."""
         cache: dict = {}
         envs, obs = [], []
-        for (cfg, pp), root in zip(specs, roots, strict=True):
+        for (cfg, pp, sh), root in zip(specs, roots, strict=True):
             if root is None:
-                key = (id(cfg), tuple(pp[:-1]))
+                key = (id(cfg), tuple(pp[:-1]), sh)
                 root = cache.get(key)
                 if root is None:
                     root = CppEnv(self.engine, cfg, auto_single)
                     if root.replay_from_reset(pp[:-1]) is None:
                         raise RuntimeError("ALERT window: branch root replay ended the duel")
+                    if sh is not None:
+                        apply_root_seed(root, sh)
                     cache[key] = root
             e = root.clone()
             obs.append(e.step(pp[-1]))
@@ -243,9 +272,10 @@ class WindowSearch:
         look as good as the position it froze in (round 1 learned such loops, NOTEBOOK 2026-10-06).
         With `worlds` (honest search), a list of `(world_config, world_prefix)` tuples, branch
         `(p, j, cand, s)` is built from `worlds[s % len(worlds)]` as `world_prefix + [p[-1]]`
-        (p[-1] is the candidate; the root options are identical by the determinizer's obs check),
-        so all candidates of sample s share one world (common random worlds). `None` = today's
-        behaviour (bit-identical).
+        (p[-1] is the candidate), so all candidates of sample s share one world (common random
+        worlds). An adopted belief world may carry a seat->world map at index 4 (its option list
+        was the same multiset in another order): the branch then appends `map[p[-1]]`.
+        `None` = today's behaviour (bit-identical).
         """
         hs = self._hs()
         # Legacy call: list of prefixes -> one argmax branch each, single horizon ending at end_turn.
@@ -512,6 +542,7 @@ class WindowSearch:
                             trackers[me].seen, obs,
                             random.Random(f"{self.seed}:{game_seed}:{k}:det"),
                             prefix_keys=choice_keys[:k], tries=det_tries,
+                            opp_floating=trackers[me].floating,
                         )
                         worlds = []
                         for _ in range(self.samples):
@@ -591,7 +622,8 @@ class WindowSearch:
                 if det is None:
                     det = Determinizer(self.engine, config, auto_single, me, choices[:k], trackers[me].seen, obs,
                                        random.Random(f"{self.seed}:{game_seed}:{k}:det"),
-                                       prefix_keys=choice_keys[:k], tries=det_tries)  # fmt: skip
+                                       prefix_keys=choice_keys[:k], tries=det_tries,
+                                       opp_floating=trackers[me].floating)  # fmt: skip
                 new = []
                 for _ in range(n_round):
                     got = det.sample()

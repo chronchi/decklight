@@ -1,0 +1,45 @@
+{
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "edopro_fields": {
+  "cards": [
+   {
+    "code": 5318639,
+    "controller": 0,
+    "location": 1,
+    "sequence": 1
+   },
+   {
+    "code": 5318639,
+    "controller": 0,
+    "location": 1,
+    "sequence": 0
+   }
+  ],
+  "count": 2,
+  "player": 0
+ },
+ "expected_hex": "190002000000ef275100000100000001000000ef275100000100000000000000",
+ "mycard_fields": {
+  "cards": [
+   {
+    "code": 5318639,
+    "controller": 0,
+    "location": 1,
+    "sequence": 1
+   },
+   {
+    "code": 5318639,
+    "controller": 0,
+    "location": 1,
+    "sequence": 0
+   }
+  ],
+  "count": 2,
+  "player": 0
+ },
+ "mycard_length": 17,
+ "name": "SORT_CARD",
+ "type": 25,
+ "writer": "playerop.cpp:765-777",
+ "writer_note": "Duel.SortDecktop(0, 0, 2) over the two remaining deck cards: MyCard writes player u8, count u8, then each code u32, controller u8, location u8, sequence u8 (playerop.cpp:765-777). third_party/ygopro-core/playerop.cpp:887-894 writes count u32 and each code u32, controller u8, location u32, sequence u32. The three-card deck draws one, so the top is sequence 1 and the next is sequence 0; both codes are the activating card."
+}

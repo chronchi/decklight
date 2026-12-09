@@ -1,4 +1,4 @@
-"""Python oracle for the A2a view frame (mirrors rust/decklight-view/src/bin/view_dump.rs).
+"""Python oracle for the A2a view frame (mirrors rust/crates/decklight-view/src/bin/view_dump.rs).
 
     uv run python scripts/app/view_dump.py --pairs A:B C:D --games N --seed S --choice-seed C --out FILE
 

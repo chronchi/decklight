@@ -1,0 +1,11 @@
+{
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "edopro_fields": {},
+ "expected_hex": "25",
+ "mycard_fields": {},
+ "mycard_length": 1,
+ "name": "REVERSE_DECK",
+ "type": 37,
+ "writer": "processor.cpp:5069-5071",
+ "writer_note": "No payload in either core."
+}

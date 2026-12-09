@@ -1,0 +1,26 @@
+{
+ "canonical": {
+  "args": [
+   2,
+   0
+  ],
+  "fn": "command"
+ },
+ "canonical_hex": "02000000",
+ "form": "command",
+ "message": {
+  "activatable": [],
+  "attackable": [],
+  "can_end_phase": true,
+  "can_main2": true,
+  "class": "SelectBattleCmd",
+  "player": 0
+ },
+ "name": "BATTLE_main2",
+ "native_hex": "02000000",
+ "native_len": 4,
+ "sources": [
+  "data/cache/mycard/src/core/playerop.cpp:69-77"
+ ],
+ "why": "BATTLE action 2 = main phase 2."
+}

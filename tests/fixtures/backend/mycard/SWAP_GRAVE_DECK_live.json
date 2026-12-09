@@ -1,0 +1,70 @@
+{
+ "cards_cdb_sha256": "fab5deeb43447f80c11e5dea16b87fedd6d0f9a220c427d3a70ebb8eb0d74cfa",
+ "case": "live:swap",
+ "core": {
+  "edopro": {
+   "path": "build/core/libocgcore.so",
+   "sha256": "e738d31556cb66673a3e2aef59194a12f520fd03ac7d4dad959df7b8cfe0e408"
+  },
+  "metadata": {
+   "path": "data/cache/mycard/src/build-metadata-a6bf0e8f/libocgcore.so",
+   "sha256": "f91f0fcabdb880239d02d1569610bb9d068d2099696d316dd69395faea146705"
+  },
+  "oracle": {
+   "path": "data/cache/mycard/src/build/libocgcore.so",
+   "sha256": "1b949fe5885820e2861fc6fdc31aece74187378360b71e19549f948b8845cf65"
+  }
+ },
+ "cpp": {
+  "0": {
+   "comparable": false,
+   "file": "SWAP_live",
+   "reason": "EDOPro appends its native extra-deck mask (mask_size 1, mask 01) after the same six comparable bytes; the documented consumer contract projects an empty canonical mask (ADR 0013 2b.2), so only type/player/extra_count are compared",
+   "sha256": "a1d7db91cf25137dc7f5dd75648cfd9d2bf3589f86f6544d477afe5d61d5d625",
+   "shared_prefix": 6
+  }
+ },
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "fixture": "SWAP_GRAVE_DECK_live",
+ "frames": [
+  {
+   "edopro_fields": {
+    "extra_count": 1,
+    "mask": "",
+    "player": 0
+   },
+   "expected_hex": "23000100000000000000",
+   "mycard_length": 2,
+   "offset": 0,
+   "type": 35,
+   "why": "field.cpp:1101-1107 computes list_extra.size() - extra_p_count before list_extra.insert(...): one face-down Extra monster is present, the face-up Pendulum is excluded via extra_p_count=1, and the incoming grave monster is not inserted yet, so 2-1=1",
+   "writer": "field.cpp:1105-1107"
+  }
+ ],
+ "meta_hex": "000000002301000000",
+ "mycard_length": 2,
+ "provenance": {
+  "case": "swap",
+  "edopro_frames": "metadata.synthetic.json result.edopro.swap hex; the same decks/scripts/policy on the pinned EDOPro core e738d315...; the committed cpp .bin files are those exact bytes",
+  "kind": "retained-synthetic-receipt",
+  "note": "raw batch, metadata rows and hand table copied from the frozen paired-drain receipt; the bounded A/B/C capture on 2026-11-27 (disk check 49337 MB, warning only) reproduced all three batches byte-for-byte and the rows, and capture.json records the three arm hashes; the hand table was not regenerated",
+  "raw_sha256": "9def996cb1ea87e596b6cadccca3839a352e99d9ce07e635cdb239f38ca294f8",
+  "receipt": "data/cache/briefs/adr13-metadata-v1/metadata.synthetic.json",
+  "receipt_sha256": "8720b825c01644cc37037fbeebaa749307c52f13e3ff65c6826ae5daa9c41a1e"
+ },
+ "raw_sha256": "9def996cb1ea87e596b6cadccca3839a352e99d9ce07e635cdb239f38ca294f8",
+ "rows": [
+  [
+   0,
+   35,
+   1
+  ]
+ ],
+ "scenario": "swap",
+ "scripts": {
+  "metadata_lua/c55144522.lua": "2985d2d565af27b3e6a40c3a9a766e03193db4d0ca11f847577e4221ea5a970f"
+ },
+ "type": 35,
+ "why": "the SWAP frame is the whole two-byte batch; the row is the pre-insert face-down Extra count (1), not the post-insert 2, and the canonical mask is the documented empty projection",
+ "writer": "field.cpp:1105-1107 (SwapDeckAndGrave)"
+}

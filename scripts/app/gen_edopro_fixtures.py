@@ -1,4 +1,4 @@
-"""Generate `rust/decklight-edopro/tests/fixtures/protocol.json` from the Python oracle.
+"""Generate `rust/crates/decklight-edopro/tests/fixtures/protocol.json` from the Python oracle.
 
     uv run python scripts/app/gen_edopro_fixtures.py
 
@@ -14,9 +14,9 @@ from pathlib import Path
 from decklight.edopro import protocol as P
 
 OUT = (
-    Path(__file__).resolve().parents[2] / "rust" / "decklight-edopro" / "tests" / "fixtures" / "protocol.json"
+    Path(__file__).resolve().parents[2] / "rust/crates/decklight-edopro/tests/fixtures/protocol.json"
 )
-YRPX_OUT = OUT.with_name("yrpx.json")
+YRPX_OUT = OUT.parents[0] / "yrpx.json"
 
 
 def hx(b: bytes) -> str:

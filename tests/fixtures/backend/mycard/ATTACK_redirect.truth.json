@@ -1,0 +1,42 @@
+{
+ "consumer": "engine.events.public_events (ATTACK, redirected monster target arg = 0)",
+ "direct_query": "capture.json ATTACK_redirect checkpoint: 1:4 seq 1 is the face-up attack monster the Trap redirected to; the attacker stayed 0:4 seq 0",
+ "events": [
+  [
+   7,
+   -1,
+   0,
+   0,
+   0,
+   0,
+   10,
+   3,
+   0,
+   0
+  ]
+ ],
+ "field": {
+  "1:4": [
+   {
+    "code": 423706,
+    "position": 1,
+    "sequence": 0
+   },
+   {
+    "code": 423706,
+    "position": 1,
+    "sequence": 1
+   },
+   null,
+   null,
+   null,
+   null,
+   null
+  ]
+ },
+ "negative_control": "changing the canonical target sequence byte from 1 to 0 must stop the redirected row matching",
+ "public": [
+  true
+ ],
+ "type": 110
+}

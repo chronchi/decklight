@@ -24,7 +24,7 @@ _BUILDER = None
 def _builder_mod():
     global _BUILDER
     if _BUILDER is None:
-        p = ROOT / "scripts" / "build_dags_starts.py"
+        p = ROOT / "scripts/train/build_dags_starts.py"
         spec = importlib.util.spec_from_file_location("build_dags_starts_mod", p)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)

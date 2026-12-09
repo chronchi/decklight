@@ -1,0 +1,136 @@
+--- a/common.h
++++ b/common.h
+@@ -249,6 +249,10 @@
+ #define QUERY_LSCALE		0x200000
+ #define QUERY_RSCALE		0x400000
+ #define QUERY_LINK			0x800000
++// Instrumentation extension (ADR 0013 stage 1a.0.0). MyCard leaves these bits unused.
++// Payload order after every legacy field: card ID (u64), raw status (u32), little-endian.
++#define QUERY_CARDID			0x4000000
++#define QUERY_STATUS_FULL		0x10000000
+ 
+ //Link markers
+ #define LINK_MARKER_BOTTOM_LEFT		0x001
+--- a/card.cpp
++++ b/card.cpp
+@@ -382,6 +382,17 @@
+ 				query_flag &= ~QUERY_LINK;
+ 		}
+ 	}
++	// ADR 0013 stage 1a.0 instrumentation: append the extension fields after every
++	// legacy field. They never read or write q_cache, so a cached legacy answer is
++	// unchanged and the requested extension fields are written on every call.
++	if (query_flag & QUERY_CARDID) {
++		uint64_t tdata = cardid;
++		buffer_write<uint64_t>(p, tdata);
++	}
++	if (query_flag & QUERY_STATUS_FULL) {
++		uint32_t tdata = status;
++		buffer_write<uint32_t>(p, tdata);
++	}
+ 	uint8_t* finalize = buf;
+ 	buffer_write<int32_t>(finalize, (int32_t)(p - buf));
+ 	buffer_write<uint32_t>(finalize, query_flag);
+--- a/ocgapi.h
++++ b/ocgapi.h
+@@ -56,6 +56,16 @@
+ OCGCORE_API void set_responseb(intptr_t pduel, uint8_t* buf);
+ OCGCORE_API int32_t preload_script(intptr_t pduel, const char* script_name);
+ OCGCORE_API uint8_t* default_script_reader(const char* script_name, int* len);
++/* ADR 0013 stage 1a.0 instrumentation: the only new exported symbol.
++   Call after process() returned a WAITING select message and before its response.
++   Writes, packed little-endian with no padding:
++     u8 msg_type, u8 n_select, n_select * row,
++     u8 n_unselect, n_unselect * row, u8 n_must, n_must * row
++   row = u64 cardid, u32 true_info_location, u32 position (16 bytes).
++   Returns the written length; 0 when no supported card select is pending; -1 on
++   invalid arguments; -2 when bufsize is smaller than the complete record (nothing
++   is written); -3 on an impossible list size (> 255). */
++OCGCORE_API int32_t query_select_info(intptr_t pduel, uint8_t* buf, int32_t bufsize);
+ 
+ #ifdef __cplusplus
+ } /* end of the 'extern "C"' block */
+--- a/ocgapi.cpp
++++ b/ocgapi.cpp
+@@ -307,6 +307,81 @@
+ 	}
+ 	return (int32_t)(p - buf);
+ }
++static void write_select_info_row(uint8_t*& p, card* pcard) {
++	uint64_t cardid = pcard->cardid;
++	uint32_t location = pcard->get_info_location();
++	uint32_t position = pcard->current.position;
++	buffer_write<uint64_t>(p, cardid);
++	buffer_write<uint32_t>(p, location);
++	buffer_write<uint32_t>(p, position);
++}
++int32_t query_select_info(intptr_t pduel, uint8_t* buf, int32_t bufsize) {
++	if(!pduel || !buf || bufsize < 0)
++		return -1;
++	duel* ptduel = (duel*)pduel;
++	processor& core = ptduel->game_field->core;
++	if(core.units.empty())
++		return 0;
++	processor_unit& active = core.units.front();
++	if(active.step != 1)
++		return 0;
++	uint8_t msg_type;
++	const card_vector* select = nullptr;
++	const card_vector* unselect = nullptr;
++	const card_vector* must = nullptr;
++	switch(active.type) {
++	case PROCESSOR_SELECT_CARD:
++		msg_type = MSG_SELECT_CARD;
++		select = &core.select_cards;
++		break;
++	case PROCESSOR_SELECT_UNSELECT_CARD:
++		msg_type = MSG_SELECT_UNSELECT_CARD;
++		select = &core.select_cards;
++		unselect = &core.unselect_cards;
++		break;
++	case PROCESSOR_SELECT_TRIBUTE_P:
++		// MSG_SELECT_TRIBUTE is written by select_tribute(), which runs under
++		// PROCESSOR_SELECT_TRIBUTE_P (20); PROCESSOR_SELECT_TRIBUTE (27) writes no message.
++		msg_type = MSG_SELECT_TRIBUTE;
++		select = &core.select_cards;
++		break;
++	case PROCESSOR_SELECT_COUNTER:
++		msg_type = MSG_SELECT_COUNTER;
++		select = &core.select_cards;
++		break;
++	case PROCESSOR_SELECT_SUM:
++		msg_type = MSG_SELECT_SUM;
++		select = &core.select_cards;
++		must = &core.must_select_cards;
++		break;
++	default:
++		return 0;
++	}
++	size_t n_select = select ? select->size() : 0;
++	size_t n_unselect = unselect ? unselect->size() : 0;
++	size_t n_must = must ? must->size() : 0;
++	if(n_select > UINT8_MAX || n_unselect > UINT8_MAX || n_must > UINT8_MAX)
++		return -3;
++	size_t need = 4 + 16 * (n_select + n_unselect + n_must);
++	if((size_t)bufsize < need)
++		return -2;
++	uint8_t* p = buf;
++	*p++ = msg_type;
++	*p++ = (uint8_t)n_select;
++	for(auto& pcard : *select)
++		write_select_info_row(p, pcard);
++	*p++ = (uint8_t)n_unselect;
++	if(unselect) {
++		for(auto& pcard : *unselect)
++			write_select_info_row(p, pcard);
++	}
++	*p++ = (uint8_t)n_must;
++	if(must) {
++		for(auto& pcard : *must)
++			write_select_info_row(p, pcard);
++	}
++	return (int32_t)(p - buf);
++}
+ int32_t query_field_info(intptr_t pduel, uint8_t* buf) {
+ 	duel* ptduel = (duel*)pduel;
+ 	uint8_t* p = buf;

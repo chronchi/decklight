@@ -1,11 +1,12 @@
 """vast.ai job launcher: rent → ship code → run under a hard time cap → pull results → always destroy.
 
 Rules (AGENTS.md): every job has a time cap, results land on the laptop, the instance is destroyed even on
-error, and every spend is logged (data/vast_ledger.jsonl here; the total goes into STATUS.md by hand).
+error, and every spend is logged (data/vast_ledger.jsonl here; the total goes into the private status notes by hand).
 Uses the `vastai` CLI (`uvx vastai`, key in ~/.config/vastai) through subprocess with --raw JSON output.
 """
 
 import json
+import os
 import shlex
 import subprocess
 import time
@@ -19,8 +20,15 @@ LABEL_PREFIX = "ygo-zero-"
 REMOTE_DIR = "/workspace/ygo-zero"
 SSH_OPTS = ["-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR",
             "-o", "ConnectTimeout=20", "-o", "ServerAliveInterval=30"]  # fmt: skip
-# Shipped to the instance: tracked files + submodules, minus anything large or derived.
-EXCLUDES = [".git", ".venv", "data", "runs", "build", "target", "__pycache__", "*.so", ".pytest_cache", ".ruff_cache"]  # target: rust/target (GBs)
+# Shipped to the instance: tracked files + submodules, minus anything large or derived. The private tree is not shipped
+# by default: like `data`/`runs` it is a checkout-root artifact dir, so only the root tree is skipped; a job that names
+# a path inside it ships it by push_code (see code_excludes).
+# ROOT_EXCLUDES are the repo's own huge artifact dirs: only at the checkout root (a nested `data` dir is ordinary
+# code -- layout 1b put the public MyCard tools in `scripts/data`, which these jobs must ship; after 1d a nested
+# private directory is ordinary too, since the private docs live under the root tree now).
+ROOT_EXCLUDES = ["data", "runs", "lab"]
+# target: rust/target (GBs)
+EXCLUDES = [".git", ".venv", *ROOT_EXCLUDES, "build", "target", "__pycache__", "*.so", ".pytest_cache", ".ruff_cache"]
 
 
 class VastError(RuntimeError):
@@ -92,6 +100,11 @@ def destroy_strays() -> list[int]:
     return ids
 
 
+# vast's own PyTorch template image (Python 3.12, torch 2.11 cu128: sm_75..sm_120), often cached on hosts; the setup
+# uses its torch instead of downloading one (user 2026-11-17). Needs a host driver for CUDA >= 12.8.
+TORCH_IMAGE = "vastai/pytorch:cuda-12.8.1-auto"
+
+
 @dataclass
 class JobSpec:
     name: str
@@ -106,10 +119,11 @@ class JobSpec:
     num_gpus: int = 1
     extra_query: str = ""
     min_compute_cap: int = 750  # CPU-only jobs on a GPU box (A3c) pass 0: no torch kernels needed, cheaper boxes
-    setup: str = "bash scripts/vast_setup.sh"
+    setup: str = "bash scripts/dev/vast/vast_setup.sh"
     data_paths: tuple[str, ...] = ()  # extra repo paths to ship despite EXCLUDES (e.g. "data/demos/lines")
     min_mb_s: float = 15.0  # measured download speed a host must reach (0 = skip the check); vast's inet_down lies
     max_inet_down_cost: float = 0.02  # $/GB cap for host download billing (ft-curve 2026-10-22: $X/GB cost ~$X/box)
+    code_paths: tuple[str, ...] = (".",)  # default code tree, or paths for a job with fewer dependencies
 
 
 @dataclass
@@ -155,6 +169,7 @@ def find_offer(
     # compute_cap>=750: the cu128 torch wheels have no kernels for sm_70 (V100 → "no kernel image", ddpsmoke 2026-10-07)
     q += f" num_gpus={spec.num_gpus} gpu_ram>={spec.min_gpu_ram_gb}" if spec.gpu else " num_gpus=0"
     q += f" compute_cap>={spec.min_compute_cap}" if spec.gpu and spec.min_compute_cap else ""
+    q += " cuda_max_good>=12.8" if spec.image == TORCH_IMAGE else ""
     q += f" {spec.extra_query}" if spec.extra_query else ""
     offers = [
         o
@@ -261,8 +276,8 @@ def run_detached(host: str, port: int, name: str, job: str, cap: int, log: Path,
     else:
         raise VastError("could not start the job on the instance")
     deadline = time.time() + cap + 300
-    alerts_seen = 0
-    progress_seen = 0
+    alerts_seen: dict[str, int] = {}
+    progress_seen: dict[str, int] = {}
     polls, stalled = 0, False
     while time.time() < deadline:
         time.sleep(poll_s)
@@ -308,37 +323,105 @@ def stall_check(host: str, port: int, rdir: str, log: Path, stalled: bool, minut
 
 
 def relay_alerts(
-    host: str, port: int, rdir: str, log: Path, seen: int, filename: str = "ALERT", prefix: str = "ALERT "
-) -> int:
+    host: str, port: int, rdir: str, log: Path, seen: dict[str, int], filename: str = "ALERT", prefix: str = "ALERT "
+) -> dict[str, int]:
     """Fail loud: copy new lines of the job's runs/<name>/<filename> (and runs/<name>/*/<filename>: train_rl writes
     rl/ALERT, missed until 2026-10-07) into the launcher log as they appear,
     each prefixed with `prefix` (unless already prefixed), so a broken variant (ALERT) or training progress
     (PROGRESS, eval lines tailed by vast_rl.sh) is visible within one poll instead of at the end of the job.
-    A missing file is normal (other job types have no PROGRESS): no error. Returns the number of lines
-    relayed so far."""
+    A missing file is normal (other job types have no PROGRESS): no error. `seen` counts the lines relayed per file
+    (one count over the concatenation re-sent a subdir's last line and dropped the top file's new ones when both grew,
+    concession-20261119-2359); returns the updated counts."""
     try:
         out = subprocess.run(
-            ["ssh", *SSH_OPTS, "-p", str(port), f"root@{host}", f"cat {rdir}/{filename} {rdir}/*/{filename} 2>/dev/null"],
+            ["ssh", *SSH_OPTS, "-p", str(port), f"root@{host}",
+             f"awk '{{print FILENAME \"\\t\" $0}}' {rdir}/{filename} {rdir}/*/{filename} 2>/dev/null"],
             capture_output=True, text=True, timeout=60, check=False,
         )  # fmt: skip
     except subprocess.TimeoutExpired:
         return seen
-    lines = [x for x in out.stdout.splitlines() if x.strip()]
-    if len(lines) > seen:
-        tag = prefix.strip()
-        with open(log, "a") as f:
-            f.writelines(f"{x}\n" if x.startswith(tag) else f"{prefix}{x}\n" for x in lines[seen:])
-    return max(seen, len(lines))
+    per: dict[str, list[str]] = {}
+    for x in out.stdout.splitlines():
+        path, _, line = x.partition("\t")
+        if line.strip():
+            per.setdefault(path, []).append(line)
+    seen = dict(seen)
+    tag = prefix.strip()
+    with open(log, "a") as f:
+        for path, lines in per.items():
+            f.writelines(f"{x}\n" if x.startswith(tag) else f"{prefix}{x}\n" for x in lines[seen.get(path, 0):])
+            seen[path] = max(seen.get(path, 0), len(lines))
+    return seen
 
 
-def push_code(host: str, port: int, data_paths: tuple[str, ...] = ()) -> None:
-    excl = " ".join(f"--exclude={shlex.quote(e)}" for e in EXCLUDES)
+def _is_under(path: str, parent: str) -> bool:
+    """True when `path` is `parent` or below it (repo-relative, no `./` prefix)."""
+    return path == parent or path.startswith(parent.rstrip("/") + "/")
+
+
+def code_excludes(excludes: list[str], code_paths: tuple[str, ...]) -> tuple[list[str], list[str]]:
+    """Excludes left for a code tarball, plus the named paths that sat inside one (design §7.2).
+
+    A named code path is a deliberate request (a job that runs one tool from the private tree, ADR 0013): when it is
+    an exclude or lives under one, that exclude is dropped for this tar, so `tar` ships the path. The
+    second list (logged by push_code as `PROGRESS private-code <path>`) is what the caller must know
+    about: the box then holds private code.
+    """
+    named = [p for p in code_paths if p not in (".", "./")]
+    dropped: set[str] = set()
+    private: list[str] = []
+    for path in named:
+        for e in excludes:
+            if _is_under(path, e):
+                dropped.add(e)
+                if path not in private:
+                    private.append(path)
+    return [e for e in excludes if e not in dropped], private
+
+
+def code_tar_args(
+    code_paths: tuple[str, ...], root: Path = ROOT, excludes: list[str] | None = None
+) -> tuple[list[str], list[str]]:
+    """The `tar` arguments that ship `code_paths` from `root`, plus the private named paths (code_excludes).
+
+    ROOT_EXCLUDES are anchored (`--anchored`, plus the `./` form the default `.` member carries); the rest match
+    any path component. A named path drops a covering exclude (code_excludes), so a path in the private tree ships when asked for.
+    """
+    kept, private = code_excludes(EXCLUDES if excludes is None else excludes, code_paths)
+    root_only = [e for e in kept if e in ROOT_EXCLUDES]
+    anywhere = [e for e in kept if e not in ROOT_EXCLUDES]
+    args = [f"--exclude={e}" for e in anywhere]
+    if root_only:
+        args[:0] = ["--anchored", *[f"--exclude={e}" for e in root_only], *[f"--exclude=./{e}" for e in root_only],
+                    "--no-anchored"]
+    args += ["-C", str(root), "--", *code_paths]
+    return args, private
+
+
+def code_tar_command(
+    code_paths: tuple[str, ...], deref: bool = False, root: Path = ROOT, excludes: list[str] | None = None
+) -> tuple[str, list[str]]:
+    """The shell command that writes the code tarball to stdout, plus the private named paths it ships."""
+    args, private = code_tar_args(code_paths, root, excludes)
+    argv = ["tar", f"cz{'h' if deref else ''}f", "-", *args]
+    return " ".join(shlex.quote(a) for a in argv), private
+
+
+def push_code(host: str, port: int, data_paths: tuple[str, ...] = (), code_paths: tuple[str, ...] = (".",)) -> None:
     remote = f"mkdir -p {REMOTE_DIR} && tar xzf - -C {REMOTE_DIR}"
     ssh = f"ssh {' '.join(SSH_OPTS)} -p {port} root@{host} {shlex.quote(remote)}"
-    subprocess.run(f"tar czf - {excl} -C {shlex.quote(str(ROOT))} . | {ssh}", shell=True, check=True)
+    # VAST_DEREF=1: follow symlinks (a git worktree whose third_party/ entries link to the main checkout)
+    deref = os.environ.get("VAST_DEREF") == "1"
+    command, private = code_tar_command(code_paths, deref)
+    for path in private:
+        print(f"PROGRESS private-code {path}", flush=True)
+    subprocess.run(f"{command} | {ssh}", shell=True, check=True)
     if data_paths:  # shipped separately: EXCLUDES drops data/ from the code tarball
+        deref = "h" if deref else ""
         paths = " ".join(shlex.quote(p) for p in data_paths)
-        subprocess.run(f"tar czf - -C {shlex.quote(str(ROOT))} {paths} | {ssh}", shell=True, check=True)
+        # deref here too: a worktree's data/<x> can be a symlink into the main checkout (wsp-e1 2026-11-21: a dangling
+        # data/models link on the host)
+        subprocess.run(f"tar cz{deref}f - -C {shlex.quote(str(ROOT))} {paths} | {ssh}", shell=True, check=True)
 
 
 def pull_results(host: str, port: int, name: str) -> Path:
@@ -359,7 +442,7 @@ def pull_results(host: str, port: int, name: str) -> Path:
     return dest
 
 
-def _rentable_offer(spec: JobSpec, bad_machines: set[int], tries: int = 10, reserve: float = 0.25) -> dict:
+def _rentable_offer(spec: JobSpec, bad_machines: set[int], tries: int = 10, reserve: float = 0.05) -> dict:
     """Cheapest offer that can actually be rented: listings can be stale (CLI answers `no_such_ask` with exit 0
     and an error object, seen 2026-10-02 on CPU-only offers). Creates the instance; the result is in `_created`."""
     stale: set[int] = set()
@@ -425,7 +508,7 @@ def require_session(name: str = "lines") -> dict:
     if s is None:
         raise VastError(
             f"no vast session {name!r} (no {session_file(name).name}); start one with "
-            "`uv run python scripts/vast_session.py start` on the laptop"
+            "`uv run python scripts/dev/vast_session.py start` on the laptop"
         )
     return s
 
@@ -468,7 +551,7 @@ def start_session(spec: JobSpec, max_hosts: int = 3, name: str = "lines") -> dic
     print(f"ready after {time.time() - t0:.0f}s; pushing code", flush=True)
     for attempt in range(3):
         try:
-            push_code(host, port, spec.data_paths)
+            push_code(host, port, spec.data_paths, spec.code_paths)
             break
         except subprocess.CalledProcessError:
             if attempt == 2:
@@ -601,7 +684,21 @@ def download_mb_s(host: str, port: int, seconds: int = 15) -> float:
         return 0.0
 
 
-def run_job(spec: JobSpec, reserve: float = 0.25, max_hosts: int = 3) -> JobResult:
+def nproc_cap(offer: dict | None) -> str:
+    """Shell prefix that caps `nproc` on the box at the rented cores (offer cpu_cores_effective).
+
+    Some hosts expose every core of the machine with no cgroup quota (two training runs on
+    2026-11-20: nproc 128, cpu.max unreadable, 32 rented), so box scripts sized by nproc ran 2-4x
+    oversubscribed. A wrapper ahead of the real nproc on PATH fixes every box script at once. Empty when unknown.
+    """
+    n = int(float((offer or {}).get("cpu_cores_effective") or 0))
+    if n < 1:
+        return ""
+    body = f"#!/bin/sh\\nn=$(/usr/bin/nproc $@); [ $n -gt {n} ] && n={n}; echo $n\\n"
+    return f"mkdir -p $HOME/.local/bin && printf '{body}' > $HOME/.local/bin/nproc && chmod +x $HOME/.local/bin/nproc && "
+
+
+def run_job(spec: JobSpec, reserve: float = 0.05, max_hosts: int = 3) -> JobResult:
     """The whole lifecycle. Every instance created is destroyed in `finally`, whatever happens. A host that
     cannot start the container is dropped and the next-cheapest offer on another machine is tried."""
     res = JobResult(spec.name)
@@ -649,7 +746,7 @@ def run_job(spec: JobSpec, reserve: float = 0.25, max_hosts: int = 3) -> JobResu
         print(f"ready after {time.time() - t0:.0f}s; pushing code", flush=True)
         for attempt in range(3):
             try:
-                push_code(host, port, spec.data_paths)
+                push_code(host, port, spec.data_paths, spec.code_paths)
                 break
             except subprocess.CalledProcessError:
                 if attempt == 2:
@@ -659,7 +756,8 @@ def run_job(spec: JobSpec, reserve: float = 0.25, max_hosts: int = 3) -> JobResu
         cap = int(spec.hours_cap * 3600 - (time.time() - t0))
         if cap < 60:
             raise VastError("time cap used up before the job could start")
-        job = f"export PATH=$HOME/.local/bin:$PATH && cd {REMOTE_DIR} && ({spec.setup}) && ({spec.command})"
+        job = (f"export PATH=$HOME/.local/bin:$PATH && {nproc_cap(res.offer)}cd {REMOTE_DIR} && ({spec.setup}) && "
+               f"({spec.command})")
         res.exit_code = run_detached(host, port, spec.name, job, cap, log)
         print(f"job finished (exit {res.exit_code}) after {time.time() - t0:.0f}s; pulling", flush=True)
         pull_results(host, port, spec.name)

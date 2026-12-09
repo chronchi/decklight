@@ -1,0 +1,261 @@
+--- a/card.cpp
++++ b/card.cpp
+@@ -1600,6 +1600,7 @@
+ 		if((s0 != d0) && (s0 > 0)) {
+ 			card* ptop = pduel->game_field->player[0].list_main[s0];
+ 			if(pduel->game_field->core.deck_reversed || (ptop->current.position == POS_FACEUP_DEFENSE)) {
++				pduel->record_metadata(MSG_DECK_TOP, ptop->current.position);
+ 				pduel->write_buffer8(MSG_DECK_TOP);
+ 				pduel->write_buffer8(0);
+ 				pduel->write_buffer8(d0 - s0);
+@@ -1612,6 +1613,7 @@
+ 		if((s1 != d1) && (s1 > 0)) {
+ 			card* ptop = pduel->game_field->player[1].list_main[s1];
+ 			if(pduel->game_field->core.deck_reversed || (ptop->current.position == POS_FACEUP_DEFENSE)) {
++				pduel->record_metadata(MSG_DECK_TOP, ptop->current.position);
+ 				pduel->write_buffer8(MSG_DECK_TOP);
+ 				pduel->write_buffer8(1);
+ 				pduel->write_buffer8(d1 - s1);
+--- a/duel.cpp
++++ b/duel.cpp
+@@ -142,6 +142,8 @@
+ }
+ void duel::clear_buffer() {
+ 	message_buffer.clear();
++	metadata_count = 0;
++	metadata_overflow = false;
+ }
+ void duel::set_responsei(int32_t resp) {
+ 	game_field->returns.ivalue[0] = resp;
+--- a/duel.h
++++ b/duel.h
+@@ -25,6 +25,12 @@
+ 
+ class duel {
+ public:
++	struct metadata_row {
++		uint32_t offset;
++		uint8_t kind;
++		uint32_t value;
++	};
++	static const size_t METADATA_ROW_LIMIT = 4096;
+ 	char strbuffer[256]{};
+ 	int32_t rng_version{ 2 };
+ 	interpreter* lua;
+@@ -32,6 +38,9 @@
+ 	mtrandom random;
+ 
+ 	std::vector<uint8_t> message_buffer;
++	metadata_row metadata_rows[METADATA_ROW_LIMIT]{};
++	uint32_t metadata_count{ 0 };
++	bool metadata_overflow{ false };
+ 	std::unordered_set<card*> cards;
+ 	std::unordered_set<card*> assumes;
+ 	std::unordered_set<group*> groups;
+@@ -46,6 +55,21 @@
+ 	uint32_t buffer_size() const {
+ 		return (uint32_t)message_buffer.size() & PROCESSOR_BUFFER_LEN;
+ 	}
++	/* ADR 0013 metadata side channel: record the raw-frame offset before a writer appends
++	   the frame type byte. The store lives on the duel, beside message_buffer, so duel::clear()
++	   (which preserves message_buffer) also preserves these rows. */
++	void record_metadata(uint8_t kind, uint32_t value) {
++		if(metadata_overflow)
++			return;
++		if(metadata_count >= METADATA_ROW_LIMIT) {
++			metadata_overflow = true;
++			return;
++		}
++		metadata_row& row = metadata_rows[metadata_count++];
++		row.offset = (uint32_t)message_buffer.size();
++		row.kind = kind;
++		row.value = value;
++	}
+ 	card* new_card(uint32_t code);
+ 	group* new_group();
+ 	group* new_group(card* pcard);
+--- a/field.cpp
++++ b/field.cpp
+@@ -996,6 +996,7 @@
+ 		if(core.global_flag & GLOBALFLAG_DECK_REVERSE_CHECK) {
+ 			card* ptop = svector.back();
+ 			if(core.deck_reversed || (ptop->current.position == POS_FACEUP_DEFENSE)) {
++				pduel->record_metadata(MSG_DECK_TOP, ptop->current.position);
+ 				pduel->write_buffer8(MSG_DECK_TOP);
+ 				pduel->write_buffer8(playerid);
+ 				pduel->write_buffer8(0);
+@@ -1098,10 +1099,12 @@
+ 		pcard->reset(RESET_TODECK, RESET_EVENT);
+ 		pcard->set_status(STATUS_PROC_COMPLETE, FALSE);
+ 	}
++	uint32_t extra_count = (uint32_t)(player[playerid].list_extra.size() - player[playerid].extra_p_count);
+ 	player[playerid].list_extra.insert(player[playerid].list_extra.end() - player[playerid].extra_p_count, ex.begin(), ex.end());
+ 	reset_sequence(playerid, LOCATION_GRAVE);
+ 	reset_sequence(playerid, LOCATION_DECK);
+ 	reset_sequence(playerid, LOCATION_EXTRA);
++	pduel->record_metadata(MSG_SWAP_GRAVE_DECK, extra_count);
+ 	pduel->write_buffer8(MSG_SWAP_GRAVE_DECK);
+ 	pduel->write_buffer8(playerid);
+ 	shuffle(playerid, LOCATION_DECK);
+--- a/libcard.cpp
++++ b/libcard.cpp
+@@ -3355,6 +3355,7 @@
+ 	pcard->current.position = POS_FACEUP_DEFENSE;
+ 	duel* pduel = pcard->pduel;
+ 	if(pcard->current.sequence == pduel->game_field->player[pcard->current.controler].list_main.size() - 1) {
++		pduel->record_metadata(MSG_DECK_TOP, pcard->current.position);
+ 		pduel->write_buffer8(MSG_DECK_TOP);
+ 		pduel->write_buffer8(pcard->current.controler);
+ 		pduel->write_buffer8(0);
+--- a/libduel.cpp
++++ b/libduel.cpp
+@@ -994,6 +994,7 @@
+ 		if(pduel->game_field->core.global_flag & GLOBALFLAG_DECK_REVERSE_CHECK) {
+ 			card* pcard = *(pduel->game_field->player[playerid].list_main.rbegin() + count);
+ 			if(pduel->game_field->core.deck_reversed) {
++				pduel->record_metadata(MSG_DECK_TOP, pcard->current.position);
+ 				pduel->write_buffer8(MSG_DECK_TOP);
+ 				pduel->write_buffer8(playerid);
+ 				pduel->write_buffer8(count);
+--- a/ocgapi.cpp
++++ b/ocgapi.cpp
+@@ -382,6 +382,62 @@
+ 	}
+ 	return (int32_t)(p - buf);
+ }
++static bool metadata_ranges_overlap(const void* a, uint32_t na, const void* b, uint32_t nb) {
++	if(!na || !nb)
++		return false;
++	uint64_t x = (uint64_t)(uintptr_t)a, y = (uint64_t)(uintptr_t)b;
++	return x < y + nb && y < x + na;
++}
++static void metadata_write_u32(uint8_t*& p, uint32_t value) {
++	p[0] = (uint8_t)(value & 0xff);
++	p[1] = (uint8_t)((value >> 8) & 0xff);
++	p[2] = (uint8_t)((value >> 16) & 0xff);
++	p[3] = (uint8_t)((value >> 24) & 0xff);
++	p += 4;
++}
++int32_t get_message_with_meta_v1(intptr_t pduel, uint8_t* raw, uint32_t raw_cap,
++		uint8_t* meta, uint32_t meta_cap, uint32_t* raw_len, uint32_t* meta_len) {
++	if(!pduel || !raw_len || !meta_len || raw_len == meta_len)
++		return -1;
++	if((!raw && raw_cap) || (!meta && meta_cap))
++		return -1;
++	if(metadata_ranges_overlap(raw, raw_cap, meta, meta_cap)
++			|| metadata_ranges_overlap(raw_len, sizeof(uint32_t), meta_len, sizeof(uint32_t))
++			|| metadata_ranges_overlap(raw_len, sizeof(uint32_t), raw, raw_cap)
++			|| metadata_ranges_overlap(raw_len, sizeof(uint32_t), meta, meta_cap)
++			|| metadata_ranges_overlap(meta_len, sizeof(uint32_t), raw, raw_cap)
++			|| metadata_ranges_overlap(meta_len, sizeof(uint32_t), meta, meta_cap))
++		return -1;
++	duel* ptduel = (duel*)pduel;
++	size_t true_size = ptduel->message_buffer.size();
++	if(true_size > (size_t)PROCESSOR_BUFFER_LEN || ptduel->metadata_overflow)
++		return -3;
++	uint32_t size = (uint32_t)true_size;
++	size_t n_rows = ptduel->metadata_count;
++	for(size_t i = 0; i < n_rows; ++i) {
++		const duel::metadata_row& row = ptduel->metadata_rows[i];
++		if(row.offset >= size)
++			return -1;
++		if(i && row.offset <= ptduel->metadata_rows[i - 1].offset)
++			return -1;
++	}
++	uint64_t meta_bytes = (uint64_t)n_rows * 9u;
++	if((uint64_t)raw_cap < size || (uint64_t)meta_cap < meta_bytes)
++		return -2;
++	if(size)
++		std::memcpy(raw, ptduel->message_buffer.data(), size);
++	uint8_t* p = meta;
++	for(size_t i = 0; i < n_rows; ++i) {
++		const duel::metadata_row& row = ptduel->metadata_rows[i];
++		metadata_write_u32(p, row.offset);
++		*p++ = row.kind;
++		metadata_write_u32(p, row.value);
++	}
++	*raw_len = size;
++	*meta_len = (uint32_t)meta_bytes;
++	ptduel->clear_buffer();
++	return 0;
++}
+ int32_t query_field_info(intptr_t pduel, uint8_t* buf) {
+ 	duel* ptduel = (duel*)pduel;
+ 	uint8_t* p = buf;
+--- a/ocgapi.h
++++ b/ocgapi.h
+@@ -66,6 +66,14 @@
+    invalid arguments; -2 when bufsize is smaller than the complete record (nothing
+    is written); -3 on an impossible list size (> 255). */
+ OCGCORE_API int32_t query_select_info(intptr_t pduel, uint8_t* buf, int32_t bufsize);
++/* ADR 0013 writer metadata: drain one raw process() batch with its side-channel rows.
++   Rows are 9-byte little-endian records (u32 raw offset, u8 kind, u32 value), ordered by
++   offset, for MSG_DECK_TOP (38) and MSG_SWAP_GRAVE_DECK (35) only.
++   Return 0 on success, -1 invalid argument/stored offset, -2 insufficient capacity,
++   -3 native buffer-length or sticky metadata overflow. Every non-zero return leaves the
++   caller buffers, length outputs, native buffer, rows and overflow flag unchanged. */
++OCGCORE_API int32_t get_message_with_meta_v1(intptr_t pduel, uint8_t* raw, uint32_t raw_cap,
++		uint8_t* meta, uint32_t meta_cap, uint32_t* raw_len, uint32_t* meta_len);
+ 
+ #ifdef __cplusplus
+ } /* end of the 'extern "C"' block */
+--- a/operations.cpp
++++ b/operations.cpp
+@@ -387,6 +387,7 @@
+ 				if(player[playerid].list_main.size()) {
+ 					card* ptop = player[playerid].list_main.back();
+ 					if(core.deck_reversed || (ptop->current.position == POS_FACEUP_DEFENSE)) {
++						pduel->record_metadata(MSG_DECK_TOP, ptop->current.position);
+ 						pduel->write_buffer8(MSG_DECK_TOP);
+ 						pduel->write_buffer8(playerid);
+ 						pduel->write_buffer8((uint8_t)cv.size());
+@@ -4247,6 +4248,7 @@
+ 				if(param->show_decktop[p] && player[p].list_main.size()) {
+ 					card* ptop = *player[p].list_main.rbegin();
+ 					if(core.deck_reversed || (ptop->current.position == POS_FACEUP_DEFENSE)) {
++						pduel->record_metadata(MSG_DECK_TOP, ptop->current.position);
+ 						pduel->write_buffer8(MSG_DECK_TOP);
+ 						pduel->write_buffer8(p);
+ 						pduel->write_buffer8(0);
+@@ -4428,6 +4430,7 @@
+ 			if(player[playerid].list_main.size() > count) {
+ 				card* ptop = *(player[playerid].list_main.rbegin() + count);
+ 				if(core.deck_reversed || (ptop->current.position == POS_FACEUP_DEFENSE)) {
++					pduel->record_metadata(MSG_DECK_TOP, ptop->current.position);
+ 					pduel->write_buffer8(MSG_DECK_TOP);
+ 					pduel->write_buffer8(playerid);
+ 					pduel->write_buffer8(count);
+@@ -4679,6 +4682,7 @@
+ 				if(curs > 0 && (curs == player[curp].list_main.size() - 1)) {
+ 					card* ptop = player[curp].list_main[curs - 1];
+ 					if(core.deck_reversed || (ptop->current.position == POS_FACEUP_DEFENSE)) {
++						pduel->record_metadata(MSG_DECK_TOP, ptop->current.position);
+ 						pduel->write_buffer8(MSG_DECK_TOP);
+ 						pduel->write_buffer8(curp);
+ 						pduel->write_buffer8(1);
+--- a/processor.cpp
++++ b/processor.cpp
+@@ -698,6 +698,7 @@
+ 				if(count > 0) {
+ 					card* ptop = player[target_player].list_main.back();
+ 					if(core.deck_reversed || (ptop->current.position == POS_FACEUP_DEFENSE)) {
++						pduel->record_metadata(MSG_DECK_TOP, ptop->current.position);
+ 						pduel->write_buffer8(MSG_DECK_TOP);
+ 						pduel->write_buffer8(target_player);
+ 						pduel->write_buffer8(0);
+@@ -5072,6 +5073,7 @@
+ 				if(res) {
+ 					if(player[0].list_main.size()) {
+ 						card* ptop = player[0].list_main.back();
++						pduel->record_metadata(MSG_DECK_TOP, ptop->current.position);
+ 						pduel->write_buffer8(MSG_DECK_TOP);
+ 						pduel->write_buffer8(0);
+ 						pduel->write_buffer8(0);
+@@ -5082,6 +5084,7 @@
+ 					}
+ 					if(player[1].list_main.size()) {
+ 						card* ptop = player[1].list_main.back();
++						pduel->record_metadata(MSG_DECK_TOP, ptop->current.position);
+ 						pduel->write_buffer8(MSG_DECK_TOP);
+ 						pduel->write_buffer8(1);
+ 						pduel->write_buffer8(0);

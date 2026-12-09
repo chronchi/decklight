@@ -1,7 +1,7 @@
 """Targets and probes: is the information present in the representation, and does the policy use it?
 
 Targets are computed once per start by playing the reference policy on to the end of the turn (as
-`scripts/audit/opp_probe.py`): `complete` (the opponent finishes its script) and `field` (opponent cards at the end
+the internal opponent probe): `complete` (the opponent finishes its script) and `field` (opponent cards at the end
 of the turn). Any target column a window set supplies (label-job arm outcomes) is also probed.
 
 Every AUC/R² gets grouped nested CV (by start), a start-level permutation p-value and a bootstrap CI over starts,

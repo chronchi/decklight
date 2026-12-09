@@ -112,7 +112,7 @@ def test_ho_game_logs_decisions_and_overrides_only_significant(engine):
 
 
 def test_replicate_overrides_item(engine):
-    """scripts/audit/replicate_overrides.py item_gen re-searches an overridden decision of a recorded game."""
+    """scripts/eval/audit/replicate_overrides.py item_gen re-searches an overridden decision of a recorded game."""
     import importlib.util
     import sys
     from pathlib import Path
@@ -126,7 +126,7 @@ def test_replicate_overrides_item(engine):
     from decklight.search.window import WindowSearch
 
     root = Path(__file__).resolve().parents[2]
-    spec = importlib.util.spec_from_file_location("replicate_overrides", root / "scripts/audit/replicate_overrides.py")
+    spec = importlib.util.spec_from_file_location("replicate_overrides", root / "scripts/eval/audit/replicate_overrides.py")
     mod = importlib.util.module_from_spec(spec)
     sys.modules["replicate_overrides"] = mod
     spec.loader.exec_module(mod)
@@ -166,7 +166,7 @@ def test_replicate_hw_label_item(engine, tmp_path):
     from decklight.search.window import WindowSearch
 
     root = Path(__file__).resolve().parents[2]
-    spec = importlib.util.spec_from_file_location("replicate_overrides", root / "scripts/audit/replicate_overrides.py")
+    spec = importlib.util.spec_from_file_location("replicate_overrides", root / "scripts/eval/audit/replicate_overrides.py")
     mod = importlib.util.module_from_spec(spec)
     sys.modules["replicate_overrides"] = mod
     spec.loader.exec_module(mod)

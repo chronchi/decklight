@@ -212,7 +212,7 @@ def remote_verify(
     """Verify items on the session box; Verdicts come back in input order.
 
     Items go to a uniquely-named jsonl (several planners may run at once), the box runs
-    `scripts/verify_items.py` on them, and the verdict jsonl is pulled back. The box never sees any LLM key.
+    `scripts/train/verify_items.py` on them, and the verdict jsonl is pulled back. The box never sees any LLM key.
     """
     if not items:
         return []
@@ -233,7 +233,7 @@ def remote_verify(
             _push(str(local_in), remote_in)
         else:
             _push(str(local_in), remote_in, session)
-        cmd = f"export PATH=\"$HOME/.local/bin:$PATH\"; uv run --no-sync python scripts/verify_items.py --in {remote_in} --out {remote_out} --timeout {timeout_per_item}"  # fmt: skip
+        cmd = f"export PATH=\"$HOME/.local/bin:$PATH\"; uv run --no-sync python scripts/train/verify_items.py --in {remote_in} --out {remote_out} --timeout {timeout_per_item}"  # fmt: skip
         if jobs is not None:
             cmd += f" --jobs {int(jobs)}"
         if legacy:

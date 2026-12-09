@@ -193,7 +193,7 @@ export function cardsPanelHTML(st, mock) {
     sec("Your cards used", "Activated, summoned or set.", mine);
 }
 
-const MARK_META = {
+export const MARK_META = {
   "Good": {glyph: "○", cls: "good"},
   "Inaccuracy": {glyph: "△", cls: "inacc"},
   "Mistake": {glyph: "◇", cls: "mist"},
@@ -206,51 +206,74 @@ export function markChip(mark) {
   return '<span class="mk ' + m.cls + '" aria-hidden="true">' + m.glyph + "</span>";
 }
 
-function reviewRowHTML(e, winChance) {
+function reviewRowHTML(e, winChance, rowAct) {
   const m = MARK_META[e.mark] || MARK_META["Good"];
-  const pts = (typeof e.delta_pts === "number") ? (e.delta_pts <= 0 ? e.delta_pts : "+" + e.delta_pts) : "";
-  const ptsTxt = winChance ? " (" + pts + " pts)" : "";
-  const aria = winChance ? e.mark + ", " + pts + " points" : e.mark;
+  const lost = (typeof e.win_pts_lost === "number") ? (e.win_pts_lost <= 0 ? e.win_pts_lost : "+" + e.win_pts_lost) : "";
+  const lostTxt = winChance ? " · win chance lost " + lost + " pp" : "";
+  const aria = winChance ? e.mark + ", " + lost + " pp win chance lost" : e.mark;
   const you = (e.your && e.your.label) || "";
   const ag = (e.agent && e.agent.label) || "";
-  return '<div role="listitem"><button class="rrow" data-reviewk="' + e.k + '" aria-label="' + esc(aria) + '">' +
+  // In Analysis a row opens Watch at the board before the decision (the entry's `choice`). The live review
+  // keeps its own review_frame anchor (`data-reviewk`).
+  const act = rowAct
+    ? (e.choice != null
+      ? ' data-act="' + esc(rowAct) + '" data-choice="' + esc(String(e.choice)) + '"'
+      : ' data-act="' + esc(rowAct) + '" data-turn="' + esc(String(e.turn)) + '"')
+    : ' data-reviewk="' + esc(String(e.k)) + '"';
+  return '<div role="listitem"><button class="rrow"' + act + ' aria-label="' + esc(aria) + '">' +
     '<span class="rmk ' + m.cls + '" aria-hidden="true">' + m.glyph + "</span>" +
     '<span class="rtx"><span class="rt">T' + esc(String(e.turn)) + " · " + esc(you) + "</span>" +
-    '<span class="rsub">decklight would play: ' + esc(ag) + (winChance ? " · " + esc(pts + " pts") : "") + "</span></span>" +
-    '<span class="rm">' + esc(e.mark) + ptsTxt + "</span></button></div>";
+    '<span class="rsub">decklight would play: ' + esc(ag) + esc(lostTxt) + "</span></span>" +
+    '<span class="rm">' + esc(e.mark) + "</span></button></div>";
 }
 
-export function reviewPanelHTML(review, winChance, filter, mock, showResult) {
-  if (!review) return '<p class="emptytx">Finish a game, then tap Review game.</p>';
+// `opts`: {winChance, filter, mock, showResult, emptyText, autoFlags, rowAct, filterAct}.
+// The last two turn the pure renderer into the Analysis variant: rows/filters carry Games actions
+// instead of the live duel's data-reviewk/data-reviewfilter handlers.
+export function reviewPanelHTML(review, opts) {
+  opts = opts || {};
+  const winChance = opts.winChance !== false;
+  const filter = opts.filter || "all";
+  const showResult = !!opts.showResult;
+  const rowAct = opts.rowAct || null;
+  const filterAct = opts.filterAct || null;
+  if (!review) return '<p class="emptytx">' + esc(opts.emptyText || "Finish a game, then tap Review game.") + "</p>";
   const counts = review.counts || {};
-  const acc = review.accuracy;
-  const accTag = (winChance && typeof acc === "number")
-    ? '<span class="tag">Accuracy ' + esc(String(acc)) + "</span>"
+  const kept = review.winchance_kept;
+  const keptTag = (winChance && typeof kept === "number")
+    ? '<span class="tag">Win chance kept ' + esc(String(kept)) + "</span>"
     : "";
   // After the game-over card is dismissed, Result brings it back (New game /
-  // Rematch stay reachable from the review).
+  // Rematch stay reachable from the review). Analysis never shows it.
   const resBtn = showResult ? '<button class="rresult" data-act="showresult">Result</button>' : "";
-  const head = (accTag || resBtn) ? '<div class="dstathd">' + accTag + resBtn + "</div>" : "";
+  const head = (keptTag || resBtn) ? '<div class="dstathd">' + keptTag + resBtn + "</div>" : "";
   const chips = Object.keys(MARK_META).map((k) =>
     '<span class="chip"><span aria-hidden="true">' + MARK_META[k].glyph + "</span> " +
     esc(k) + " " + (counts[k] || 0) + "</span>").join("");
   const f = filter || "all";
-  const fbtn = (v, label) =>
-    '<button role="radio" aria-checked="' + (f === v) + '" class="' + (f === v ? "sel" : "") +
-    '" data-reviewfilter="' + v + '">' + esc(label) + "</button>";
+  const fbtn = (v, label) => filterAct
+    ? '<button role="radio" aria-checked="' + (f === v) + '" class="' + (f === v ? "sel" : "") +
+      '" data-act="' + esc(filterAct) + '" data-filter="' + v + '">' + esc(label) + "</button>"
+    : '<button role="radio" aria-checked="' + (f === v) + '" class="' + (f === v ? "sel" : "") +
+      '" data-reviewfilter="' + v + '">' + esc(label) + "</button>";
   const list = (review.decisions || []).filter((e) => {
     // Zone-placement rows (place/position/sort) clutter the list: hide them
-    // unless they are Inaccuracy or worse. They are still counted in accuracy.
+    // unless they are Inaccuracy or worse. They are still counted in win chance kept.
     if ((e.kind === "place" || e.kind === "position" || e.kind === "sort") &&
         e.mark === "Good" && !e.missed_response) return false;
     if (f === "missed") return !!e.missed_response;
     if (f === "mistakes") return e.mark === "Mistake" || e.mark === "Blunder" || !!e.missed_response;
     return true;
   });
-  const rows = list.length ? list.map((e) => reviewRowHTML(e, winChance)).join("")
+  const rows = list.length ? list.map((e) => reviewRowHTML(e, winChance, rowAct)).join("")
     : '<p class="emptytx">No decisions match this filter.</p>';
-  void mock;
-  return head + '<div class="dchips">' + chips + "</div>" +
+  // A game recorded before auto-pass flags existed cannot say which passes the chain setting made:
+  // say so rather than blaming the user (B6/R9).
+  const autoNote = opts.autoFlags === false
+    ? '<p class="rnote" role="note">Auto-passes were not recorded for this game, so some rows may show as missed.</p>'
+    : "";
+  void opts.mock;
+  return head + '<div class="dchips">' + chips + "</div>" + autoNote +
     '<div class="seg" role="radiogroup" aria-label="Review filter">' +
     fbtn("all", "All") + fbtn("mistakes", "Mistakes+") + fbtn("missed", "Missed responses") + "</div>" +
     '<div class="rlist" role="list" aria-label="Decisions">' + rows + "</div>";

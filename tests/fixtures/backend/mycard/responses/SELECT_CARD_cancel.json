@@ -1,0 +1,37 @@
+{
+ "canonical": {
+  "args": [],
+  "fn": "CANCEL"
+ },
+ "canonical_hex": "ffffffff",
+ "form": "card_list",
+ "message": {
+  "cancelable": true,
+  "cards": [
+   [
+    11,
+    0,
+    2,
+    0
+   ],
+   [
+    12,
+    0,
+    2,
+    1
+   ]
+  ],
+  "class": "SelectCard",
+  "max": 2,
+  "min": 1,
+  "player": 0
+ },
+ "name": "SELECT_CARD_cancel",
+ "native_hex": "ffffffff",
+ "native_len": 4,
+ "sources": [
+  "data/cache/mycard/src/core/playerop.cpp:263-276",
+  "data/cache/mycard/src/ygopro/gframe/event_handler.cpp:2524-2534"
+ ],
+ "why": "SELECT_CARD cancel is int32 -1 (only when the prompt is cancelable)."
+}

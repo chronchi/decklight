@@ -2,7 +2,7 @@
 
 The eval body used to run inside train_rl and pause training while 20+ CPU
 cores sat idle. Now it lives here as :func:`run_eval` (used in-process for
-``--eval-mode sync`` and iteration 0, and by ``scripts/eval_ckpt.py`` for
+``--eval-mode sync`` and iteration 0, and by ``scripts/eval/eval_ckpt.py`` for
 async subprocess evals), plus :class:`AsyncEvaluator`, which owns the
 at-most-one-eval-subprocess bookkeeping so it can be unit-tested with fake
 commands.
@@ -30,7 +30,7 @@ def format_eval_line(res: dict) -> str:
 
 def save_games(path: Path, games, deck_paths: list[str], matchup: str) -> int:
     """Every eval game as one replayable jsonl row (~1 KB): seat-ordered deck paths (repo-relative), seed, the
-    full response list, A's seat and result. `scripts/audit/rl_ga_compare.py <dir>` pairs two such files by deal
+    full response list, A's seat and result. `scripts/eval/audit/rl_ga_compare.py <dir>` pairs two such files by deal
     (deck_a, deck_b, seed, a_first) and replays them (engine only). Returns the row count."""
     path.parent.mkdir(parents=True, exist_ok=True)
     n = 0

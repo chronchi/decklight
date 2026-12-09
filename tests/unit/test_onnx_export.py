@@ -1,4 +1,4 @@
-"""ONNX export parity on a tiny net (offline-app spike S2, product nets in scripts/onnx_parity.py)."""
+"""ONNX export parity on a tiny net (offline-app spike S2, product nets in scripts/release/onnx_parity.py)."""
 
 import numpy as np
 import pytest

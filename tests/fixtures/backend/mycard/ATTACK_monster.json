@@ -1,0 +1,37 @@
+{
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "edopro_fields": {
+  "attacker": {
+   "controller": 0,
+   "location": 4,
+   "position": 1,
+   "sequence": 0
+  },
+  "target": {
+   "controller": 1,
+   "location": 4,
+   "position": 1,
+   "sequence": 0
+  }
+ },
+ "expected_hex": "6e0004000000000100000001040000000001000000",
+ "mycard_fields": {
+  "attacker": {
+   "controller": 0,
+   "location": 4,
+   "position": 1,
+   "sequence": 0
+  },
+  "target": {
+   "controller": 1,
+   "location": 4,
+   "position": 1,
+   "sequence": 0
+  }
+ },
+ "mycard_length": 9,
+ "name": "ATTACK_monster",
+ "type": 110,
+ "writer": "processor.cpp:2697-2704",
+ "writer_note": "Normal attack declaration against the defender's monster at sequence 0: attacker and target old packed locations, canonical two loc_info blocks (processor.cpp:2697-2704). The target was offered by SELECT_CARD and chosen by identity on both cores. EDOPro writes the same bytes at the same decision."
+}

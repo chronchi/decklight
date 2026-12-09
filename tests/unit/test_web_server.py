@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 import numpy as np
+import pytest
 import torch
 from starlette.testclient import TestClient
 
@@ -33,6 +34,21 @@ from decklight.web.view import DB
 
 FIXTURES = Path("tests/fixtures/decks")
 TOKEN = "test-token"
+REPO = Path(__file__).resolve().parents[2]
+
+
+@pytest.fixture(autouse=True)
+def _shipped_bundles_only(monkeypatch):
+    """Scan the bundles that are in git (`config/bots/`), not the user's own `bots/`.
+
+    `bots/*` is gitignored local state (AGENTS: v0, no compatibility shims). A stale bundle
+    there (e.g. one pinning an embeddings file that was archived to cold storage) makes
+    `create_app` refuse to start, which is the app's business, not this file's: these tests
+    check the server, and the shipped bundles are the ones every checkout has.
+    """
+    import decklight.play.bundle as play_bundle
+
+    monkeypatch.setattr(play_bundle, "DEFAULT_BUNDLE_DIRS", (REPO / "config" / "bots",))
 
 
 def _tiny_forward():
@@ -2202,7 +2218,7 @@ def test_study_spawns_worker_and_reports_progress(tmp_path, engine, monkeypatch)
     spawned: list = []
 
     async def fake_exec(*args, **kwargs):
-        assert "scripts/study_deck.py" in list(args)
+        assert "scripts/data/study_deck.py" in list(args)
         proc = _FakeStudyProc(STUDY_LINES)
         spawned.append((args, kwargs))
         return proc
@@ -2447,6 +2463,7 @@ def _stream_transcript(tmp_path, engine, seed: int) -> list[dict]:
                 ws.send_json({"t": "choose", "prompt": msg["prompt"]["id"], "index": me._next() % n})
 
 
+@pytest.mark.slow  # 65 s under -n 4 (2026-11-25): run with -m slow
 def test_fixed_seed_transcript_is_deterministic(tmp_path, engine):
     """A2c parity gate precondition: the same seed + opponent + client stream gives the same frames, twice."""
     a = _stream_transcript(tmp_path / "a", engine, 77)

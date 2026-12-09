@@ -1,7 +1,7 @@
 """Rust core shim (`decklight._ygoenv_rs`) + `Env.clone()`: experiment R1.
 
-Skipped when the Rust extension is not built (`scripts/build_rust_core.sh` +
-`YGO_CORE=rust scripts/build_ext.sh`). CPU only, no model, choices by a
+Skipped when the Rust extension is not built (`scripts/dev/build_rust_core.sh` +
+`YGO_CORE=rust scripts/dev/build_ext.sh`). CPU only, no model, choices by a
 seeded `random.Random`.
 
 NOTE: `decklight._ygoenv` and `decklight._ygoenv_rs` are two pybind modules
@@ -14,6 +14,7 @@ check runs in a subprocess for the same reason.
 
 import os
 import random
+import re
 import subprocess
 import sys
 import textwrap
@@ -29,17 +30,25 @@ if "decklight._ygoenv" in sys.modules:
         allow_module_level=True,
     )
 
-os.environ["YGO_CORE"] = "rust"  # before the cpp_env import below
-rs = pytest.importorskip(
-    "decklight._ygoenv_rs",
-    reason="Rust extension not built: scripts/build_rust_core.sh + YGO_CORE=rust scripts/build_ext.sh",
-)
+_prev_core = os.environ.get("YGO_CORE")
+os.environ["YGO_CORE"] = "rust"  # before the cpp_env import below (that import binds one core)
+try:
+    rs = pytest.importorskip(
+        "decklight._ygoenv_rs",
+        reason="Rust extension not built: scripts/dev/build_rust_core.sh + YGO_CORE=rust scripts/dev/build_ext.sh",
+    )
 
-from decklight.decks.ydk import load_ydk
-from decklight.engine import cpp_env as cpp_env_mod
-from decklight.engine.duel import DuelConfig, Engine
+    from decklight.decks.ydk import load_ydk
+    from decklight.engine import cpp_env as cpp_env_mod
+    from decklight.engine.duel import DuelConfig, Engine
 
-assert cpp_env_mod._ygoenv is rs, "cpp_env did not pick up the Rust module"
+    assert cpp_env_mod._ygoenv is rs, "cpp_env did not pick up the Rust module"
+finally:
+    # Do not leak the Rust default into every later test of this xdist worker (and its subprocesses).
+    if _prev_core is None:
+        os.environ.pop("YGO_CORE", None)
+    else:
+        os.environ["YGO_CORE"] = _prev_core
 
 ROOT = Path(__file__).resolve().parents[2]
 DECK0 = load_ydk(ROOT / "decks/pool/snake-eye.ydk")
@@ -187,12 +196,18 @@ def test_card_left_out_of_the_build_is_an_error(engine):
 
     from decklight.engine.resources import load_cards
 
-    out = subprocess.run([sys.executable, str(ROOT / "scripts/rust_card_codes.py")], capture_output=True, text=True,
-                         check=True).stdout
-    built = {int(t[1:]) for t in out.split()}
+    built_with = ROOT / "build/rust/cards_only.txt"  # scripts/dev/build_rust_core.sh: the filter it built with, or FULL
+    if not built_with.exists():
+        pytest.skip("no build/rust/cards_only.txt: the installed core was not built here (a release core, for one), so "
+                    "its filter is unknown; build one with scripts/dev/build_rust_core.sh to run it")
+    if built_with.read_text().strip() == "FULL":
+        pytest.skip("the installed core is FULL (build/rust/cards_only.txt): no card is left out to test; "
+                    "build a YGO_CARDS_ONLY core (scripts/dev/build_rust_core.sh) to run it")
+    built = {int(t) for t in re.findall(r"\d+", built_with.read_text())}
     cards = load_cards()
-    code = next(c for c in sorted(cards) if c not in built and not cards[c].alias
-                and cards[c].type & 0x21 == 0x21 and not cards[c].type & 0x4000)  # effect monster, not a token
+    code = next((c for c in sorted(cards) if c not in built and not cards[c].alias
+                 and cards[c].type & 0x21 == 0x21 and not cards[c].type & 0x4000), None)  # effect monster, not a token
+    assert code is not None, f"every effect monster is in the filter ({len(built)} cards): pick a filter that leaves one out"
     deck = replace(DECK0, main=(code, *DECK0.main[1:]))
     env = cpp_env_mod.CppEnv(engine, DuelConfig(deck, DECK1, seed=1))
     env.reset()

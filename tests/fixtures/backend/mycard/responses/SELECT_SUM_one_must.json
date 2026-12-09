@@ -1,0 +1,59 @@
+{
+ "canonical": {
+  "args": [
+   [
+    1
+   ]
+  ],
+  "fn": "cards"
+ },
+ "canonical_hex": "020000000100000001",
+ "form": "sum",
+ "message": {
+  "acc": 6,
+  "at_least": false,
+  "cards": [
+   [
+    [
+     32,
+     0,
+     4,
+     1
+    ],
+    2
+   ],
+   [
+    [
+     33,
+     0,
+     4,
+     2
+    ],
+    4
+   ]
+  ],
+  "class": "SelectSum",
+  "max": 1,
+  "min": 1,
+  "must": [
+   [
+    [
+     31,
+     0,
+     4,
+     0
+    ],
+    2
+   ]
+  ],
+  "player": 0
+ },
+ "name": "SELECT_SUM_one_must",
+ "native_hex": "020001",
+ "native_len": 3,
+ "sources": [
+  "data/cache/mycard/src/core/playerop.cpp:690-750",
+  "data/cache/mycard/src/ygopro/gframe/duelclient.cpp:2068-2106,2432-2441"
+ ],
+ "why": "SUM: total incl. must, one zero placeholder per must card, then optional indices."
+}

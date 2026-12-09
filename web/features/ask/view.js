@@ -1,5 +1,7 @@
 // Ask tab markup (mocks: docs/ui/mocks/ask/mocks.html, approved 2026-11-14). Pure functions of the feature's state.
 import {esc} from "../../render/card.js";
+import {analysisOutput} from "./tool-output.js";
+export {mdHTML, plainText, externalUrl} from "./markdown.js";
 
 const ICO = (d, cls) => '<svg class="ak-ico' + (cls ? " " + cls : "") + '" viewBox="0 0 24 24" aria-hidden="true">' + d + "</svg>";
 export const I = {
@@ -26,7 +28,11 @@ export const DMARK = '<svg class="ak-mark" aria-hidden="true" viewBox="70 150 38
   [[158.5, 315.3], [227.4, 260.1], [357.2, 221.4]].map(([x, y], i) => '<circle class="k' + i + '" cx="' + x + '" cy="' + y +
     '" r="' + (i === 2 ? 20 : 15) + '"/>').join("") + "</svg>";
 
-const TOOL_LABEL = {search_cards: "Searched cards", card: "Card", deck: "Opened deck", deck_odds: "Draw odds", my_stats: "Your games", replay: "Replay", bot_view: "Bot's view"};
+const ANALYSIS_LABEL = {board: "Board", belief: "Known cards", timeline: "Timeline", decisions: "Decisions",
+  game_metrics: "Game metrics", key_turns: "Key turns"};
+const TOOL_LABEL = {search_cards: "Searched cards", card: "Card", deck: "Opened deck", deck_odds: "Draw odds",
+  my_stats: "Your games", replay: "Replay", bot_view: "Bot's view", tournament_decks: "Tournament lists",
+  deck_draft: "Deck draft", deck_save: "Deck saved", deck_state: "Deck state", ...ANALYSIS_LABEL};
 export const toolLabel = (name) => TOOL_LABEL[name] || name;
 
 function parse(s) {
@@ -44,10 +50,48 @@ export function toolArg(name, args, result) {
   if (name === "deck") return rv("name") || a.id || "";
   if (name === "deck_odds") return [a.hand ? a.hand + " cards" : "", a.deck_size ? "deck of " + a.deck_size : ""].filter(Boolean).join(", ");
   if (name === "replay") {
-    const g = !a.record ? "your games" : a.record === "last" ? "last game" : "game " + String(a.record).slice(0, 8);
+    const record = rv("attached_game")?.record || a.record;
+    const g = !record || record === "history" ? "your games" : record === "last" ? "last game" : "game " + String(record).slice(0, 8);
     return [g, a.turn ? "turn " + a.turn : "", a.decision ? "decision " + a.decision : ""].filter(Boolean).join(", ");
   }
+  if (Object.hasOwn(ANALYSIS_LABEL, name)) {
+    const record = rv("ref")?.record || a.record;
+    const where = a.step != null ? "step " + a.step : a.turn ? "turn " + a.turn : a.from_turn && a.to_turn ?
+      "turns " + a.from_turn + "–" + a.to_turn : "";
+    return [record ? String(record).slice(0, 8) : "", where].filter(Boolean).join(", ");
+  }
   if (name === "bot_view") return a.decision ? "decision " + a.decision : "";
+  if (name === "tournament_decks") {
+    const s = (r && r.summary) || {};
+    const rec = s.record || {};
+    if (String(a.mode || "").toLowerCase() === "show") return [rec.name || rec.archetype_label || a.id, rec.placement].filter(Boolean).join(", ");
+    return [a.archetype, a.event, a.format ? a.format + " tag" : "", a.rank_max ? "top " + a.rank_max : "",
+      a.limit ? "limit " + a.limit : ""].filter(Boolean).join(", ");
+  }
+  if (name === "deck_draft") {
+    const s = (r && r.summary) || {};
+    const b = s.base || a.base || {};
+    const kind = String(b.kind || "").toLowerCase();
+    const from = kind === "saved" ? b.name || b.id : kind === "live" ? b.name || b.id :
+      kind === "catalog" ? b.id : kind === "empty" ? "empty list" : "";
+    const n = s.diff && Array.isArray(s.diff.cards) ? s.diff.cards.length : 0;
+    return [from, n ? n + (n === 1 ? " change" : " changes") : ""].filter(Boolean).join(", ");
+  }
+  if (name === "deck_save") {
+    const s = (r && typeof r === "object" && r.summary) || {};
+    const b = (r && typeof r === "object" && r.block) || {};
+    const n = s.edit && Number.isInteger(s.edit.changes) ? s.edit.changes
+      : s.edit && s.edit.diff && Number.isInteger(s.edit.diff.total) ? s.edit.diff.total : 0;
+    const state = s.state || b.state;
+    return [s.name || b.name, state ? (s.created ? "created as " : "saved as ") + (state === "ready" ? "Ready" : "Draft") : "",
+      n ? n + (n === 1 ? " change" : " changes") : ""].filter(Boolean).join(", ");
+  }
+  if (name === "deck_state") {
+    const s = (r && typeof r === "object" && r.summary) || {};
+    const b = (r && typeof r === "object" && r.block) || {};
+    const state = s.state || b.state;
+    return [s.name || b.name, state === "ready" ? "Ready" : state === "draft" ? "Draft" : ""].filter(Boolean).join(", ");
+  }
   if (name === "my_stats") return [a.mode, a.group_by ? "by " + a.group_by : "", a.opponent_deck].filter(Boolean).join(", ");
   return "";
 }
@@ -86,54 +130,8 @@ export function cardsIn(results) {
 }
 
 // Card names in an answer become buttons that open the app's card details (user 2026-11-14: "show the card details
-// upon clicking the card name in the chat ... like we do everywhere else"). Longest name first, one pass.
-// The model marks the cards it names as [[Name]] (system.v2); the server resolves exact names into the answer's
-// meta.cards. A marked name it could not match is a dotted link that asks which card it is (option 1, user
-// 2026-11-14); while an answer streams, marked names are plain text until the server has looked them up.
-function linker(cards, live) {
-  cards = cards || new Map();
-  const names = [...cards.keys()].sort((a, b) => b.length - a.length);
-  const byEsc = new Map(names.map((n) => [esc(n), cards.get(n)]));
-  const alts = [...byEsc.keys()].map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  const re = new RegExp("\\[\\[([^\\]]{1,80})\\]\\]" + (alts.length ? "|" + alts.join("|") : ""), "g");
-  const btn = (code, label) => '<button class="ak-card" data-act="ask:card" data-code="' + code + '">' + label + "</button>";
-  return (s) => s.replace(re, (m, marked) => {
-    if (marked == null) return btn(byEsc.get(m), m);
-    const code = byEsc.get(marked.trim());
-    if (code) return btn(code, marked);
-    return live ? marked : '<button class="ak-card unres" data-act="ask:find" data-name="' + marked + '">' + marked + "</button>";
-  });
-}
-// Answer text without the [[ ]] marks (Copy).
-export const plainText = (t) => String(t || "").replace(/\[\[([^\]]{1,80})\]\]/g, "$1");
-
-// Markdown-lite for answers: paragraphs, - / 1. lists, **bold**, `code`, linked card names. Everything is escaped first.
-export function mdHTML(text, cards, live) {
-  const link = linker(cards, live);
-  const inline = (s) => link(esc(s)).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>");
-  const out = [];
-  let list = null;
-  const flush = () => { if (list) { out.push("<" + list.tag + ">" + list.items.join("") + "</" + list.tag + ">"); list = null; } };
-  let para = [];
-  const flushP = () => { if (para.length) { out.push("<p>" + para.map(inline).join("<br>") + "</p>"); para = []; } };
-  for (const raw of String(text || "").split("\n")) {
-    const line = raw.trimEnd();
-    const m = /^\s*(?:([-*•])|(\d+)[.)])\s+(.*)$/.exec(line);
-    if (m) {
-      flushP();
-      const tag = m[1] ? "ul" : "ol";
-      if (!list || list.tag !== tag) { flush(); list = {tag, items: []}; }
-      list.items.push("<li>" + inline(m[3]) + "</li>");
-    } else if (!line.trim()) { flushP(); flush(); }
-    else {
-      flush();
-      const h = /^#{1,4}\s+(.*)$/.exec(line);
-      if (h) { flushP(); out.push('<p class="h">' + inline(h[1]) + "</p>"); } else para.push(line);
-    }
-  }
-  flushP(); flush();
-  return out.join("");
-}
+// upon clicking the card name in the chat ... like we do everywhere else"). That token pass lives in markdown.js:
+// it runs on text tokens, so it cannot reprocess rendered tags, and code spans and link labels stay untouched.
 
 // The tool trail (user 2026-11-14): smaller than the answer; while answering the done calls fold into one line and
 // the current call shows on its own; when done, the last three show, a tap shows all, a tap on a call its output.
@@ -154,10 +152,19 @@ export function trailHTML(key, calls, s) {
     shown.forEach((c, i) => {
       const last = !open && i === shown.length - 1;
       const isOpen = outs.has(c.id);
-      h += '<li class="' + (c.ok === false ? "err " : "") + (last ? "last" : "") + '"><button data-act="ask:out" data-id="' + esc(c.id) +
+      h += '<li class="' + (c.ok === false ? "failed " : "") + (last ? "last" : "") + '"><button data-act="ask:out" data-id="' + esc(c.id) +
         '" aria-expanded="' + isOpen + '">' + esc(toolLabel(c.name)) + (c.arg ? ' <span class="arg">· ' + esc(c.arg) + "</span>" : "") +
         (open ? (isOpen ? I.down : I.next) : "") + "</button></li>";
-      if (open && isOpen) h += '<li class="outli"><div class="out">' + outRows(c.result) + "</div></li>";
+      if (open && isOpen) {
+        const dataKey = "data:" + key + ":" + c.id;
+        const rowsKey = "rows:" + key + ":" + c.id;
+        const safe = (key + "-" + c.id).replace(/[^A-Za-z0-9_-]/g, "-");
+        const output = analysisOutput(c.name, parse(c.result), {
+          dataKey, dataOpen: outs.has(dataKey), rowsKey, rowsOpen: outs.has(rowsKey),
+          rawId: "ak-raw-" + safe, rowsId: "ak-rows-" + safe, label: toolLabel(c.name),
+        });
+        h += '<li class="outli">' + (output || '<div class="out">' + outRows(c.result) + "</div>") + "</li>";
+      }
     });
     h += "</ol>";
   }

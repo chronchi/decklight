@@ -1,0 +1,14 @@
+{
+ "consumer": "engine.messages.parse_one(ANNOUNCE_NUMBER)",
+ "fields": {
+  "options": [
+   7,
+   8,
+   9
+  ],
+  "player": 0,
+  "type": 143
+ },
+ "negative_control": "changing the canonical count to 4 without a fourth option must raise in the consumer",
+ "type": "ANNOUNCE_NUMBER"
+}

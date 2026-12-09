@@ -1,15 +1,16 @@
 // decklight Android app (A6): the unchanged web client (`web/`) served by `decklight-server` inside the app process
-// on 127.0.0.1, in a Tauri 2 webview (S3 spike: rust/spikes/tauri-shell).
+// on 127.0.0.1, in a Tauri 2 webview (S3 spike, kept privately).
 //
-// First run unpacks the embedded per-unit data archives (cards, scripts, networks, embeddings, decks, web) into the
-// app's data dir. Each unit has its own content id, so an app update only re-unpacks what changed. As soon as the
-// `web` unit is in place the gate serves the client itself (the lobby shows a quiet "Loading the bot…" line) while the
-// remaining units unpack and the server loads; the websocket and API routes wait for Ready. Before `web` exists (a
-// first install) every request gets a startup page that polls /__ready, then reloads into the client. The server's
-// stdout and stderr go to `<root>/logs/server.log` (Android drops them otherwise).
+// The start is staged (assets.json `phase`). First the `shell` unit (`web`) is unpacked and the gate serves the client
+// itself (the lobby shows a quiet "Loading the bot…" line). Then the `library` units (cards, scripts pack, nets,
+// decks, texts, embeddings) are unpacked and the server builds the Library state; as soon as that succeeds the
+// websocket opens with the lobby. A background loader then unpacks the `bot` units (the belief scripts, the MyCard
+// prior), runs the server's Cards stage and finally its Bot stage. The loader never touches the gate: a bot failure
+// is a per-mode error in `/__ready`, never a failed start, and the client keeps playing Random while it loads.
+// Before the `web` unit exists (a first install) every request gets a startup page that polls /__ready, then reloads
+// into the client. The server's stdout and stderr go to `<root>/logs/server.log` (Android drops them otherwise).
 
 use std::fs;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -19,11 +20,12 @@ use axum::extract::{Request, State};
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
 use axum::Router;
+use decklight_server::{App, Stage, Startup};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 use tower::ServiceExt;
 
 mod assets;
-use assets::{safe_rel, stale_units};
+use assets::{Phase as UnitPhase, Unit, first_missing, in_phase, is_stale, safe_rel};
 
 include!(concat!(env!("OUT_DIR"), "/assets_table.rs"));
 
@@ -31,6 +33,8 @@ const ASSETS_ID: &str = env!("DECKLIGHT_ASSETS_ID");
 /// Trees the old single archive owned (before per-unit unpacking), removed once when an existing install upgrades.
 /// Everything else under the root is the user's (records, packs, card images, rooms, settings) and survives updates.
 const LEGACY_TREES: [&str; 7] = ["web", "third_party", "data/cache/onnx", "data/cards/emb", "decks", "src", "data/primers"];
+/// The old single archive's bundled deck trees. `decks/user` is the player's data and survives a migration.
+const LEGACY_DECK_TREES: [&str; 3] = ["decks/pool", "decks/gauntlet", "decks/newcards"];
 const LOG_MAX_BYTES: u64 = 4 << 20;
 // See the listener in run(): a fixed origin keeps the web view's saved settings. Below Linux's ephemeral range
 // (32768-60999), so no outgoing socket is handed this port.
@@ -76,24 +80,41 @@ impl Gate {
     }
 }
 
+/// The pre-Ready `/__ready`: every stage still loading. The keys match the server's staged status
+/// (`rust/crates/decklight-server/src/startup.rs`) so the client reads one shape before and after Ready.
+fn starting_json(failed: bool, client: bool, msg: &str) -> Response {
+    axum::Json(serde_json::json!({
+        "ready": false,
+        "failed": failed,
+        "client": client,
+        "msg": msg,
+        "staged": true,
+        "library": false,
+        "cards": false,
+        "bot": {"nets": false, "belief": false, "raw": false, "done": false, "blocked": false, "error": null},
+    }))
+    .into_response()
+}
+
 async fn gate_handler(State(g): State<Gate>, req: Request) -> Response {
     let phase = g.0.lock().unwrap().clone();
-    // The startup page and the client poll this instead of reloading themselves (a reload a second flickered).
-    if req.uri().path() == "/__ready" {
-        let (ready, failed, client, msg) = match &phase {
-            Phase::Ready(_) => (true, false, true, String::new()),
-            Phase::Starting { msg, web } => (false, false, web.is_some(), msg.clone()),
-            Phase::Failed { msg, web } => (false, true, web.is_some(), msg.clone()),
-        };
-        return axum::Json(serde_json::json!({
-            "ready": ready, "failed": failed, "client": client, "msg": msg
-        }))
-        .into_response();
-    }
     match phase {
+        // Once Ready the shared server router owns every path, `/__ready` included: it reports the real stages
+        // (it is mounted by `build_app_staged`).
         Phase::Ready(router) => router.oneshot(req).await.into_response(),
-        Phase::Starting { msg, web } => phase_response(req, web, false, &msg),
-        Phase::Failed { msg, web } => phase_response(req, web, true, &msg),
+        // Before Ready this gate answers `/__ready` itself instead of the client reloading (a reload flickered).
+        Phase::Starting { msg, web } => {
+            if req.uri().path() == "/__ready" {
+                return starting_json(false, web.is_some(), &msg);
+            }
+            phase_response(req, web, false, &msg)
+        }
+        Phase::Failed { msg, web } => {
+            if req.uri().path() == "/__ready" {
+                return starting_json(true, web.is_some(), &msg);
+            }
+            phase_response(req, web, true, &msg)
+        }
     }
 }
 
@@ -222,7 +243,16 @@ html.light .bootmark :is(.pth,.nd){{stroke:#8a6a2c}} html.light .bootmark .st{{f
     .into_response()
 }
 
+/// The directory this binary's own native libs are in: the APK's native libs on Android (where
+/// `libonnxruntime.so`, `libocgcore_rs.so` and `libygoenv_capi_rs.so` are packaged), the executable's directory on the
+/// desktop (install_linux.sh installs the three libraries next to `decklight-app`).
+#[cfg(not(target_os = "android"))]
+fn own_lib_dir() -> Option<PathBuf> {
+    std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf))
+}
+
 /// The directory this library was loaded from: the APK's native libs, where `libonnxruntime.so` sits too.
+#[cfg(target_os = "android")]
 fn own_lib_dir() -> Option<PathBuf> {
     let mut info: libc::Dl_info = unsafe { std::mem::zeroed() };
     let f = own_lib_dir as *const libc::c_void;
@@ -251,7 +281,7 @@ fn redirect_output(root: &Path) {
 }
 
 /// Rename an old tree/file out of the way (one rename, instant) instead of deleting it in the startup path.
-/// The `.trash` directory is removed on a background thread once the server is Ready (`cleanup_trash`).
+/// The `.trash` directory is removed by the background loader once the start is over (`cleanup_trash`).
 fn move_to_trash(root: &Path, p: &Path) -> Result<(), String> {
     match fs::symlink_metadata(p) {
         Ok(_) => {}
@@ -275,7 +305,7 @@ fn move_to_trash(root: &Path, p: &Path) -> Result<(), String> {
     fs::rename(p, &dst).map_err(|e| format!("{} -> {}: {e}", p.display(), dst.display()))
 }
 
-/// Remove `<root>/.trash` after the server is Ready (never in the critical startup path).
+/// Remove `<root>/.trash` at the end of the background loader (never in the critical startup path).
 fn cleanup_trash(root: &Path) {
     let trash = root.join(".trash");
     if fs::symlink_metadata(&trash).is_err() {
@@ -288,25 +318,46 @@ fn cleanup_trash(root: &Path) {
     }
 }
 
-fn unpack_if_needed(root: &Path, gate: &Gate) -> Result<(), String> {
+/// The bot units the background loader still owns, and whether this is the one-time migration (which makes every
+/// unit stale, the bot ones included).
+struct BotUnits {
+    units: Vec<&'static Unit>,
+    migrated: bool,
+}
+
+/// Check a unit's own required paths. Called after unpacking it and for a skipped unit too: a marker can exist while
+/// the files are gone. Failing here is loud, never a half-working app.
+fn check_unit(root: &Path, unit: &Unit) -> Result<(), String> {
+    match first_missing(unit.required, |rel| root.join(rel).exists()) {
+        None => Ok(()),
+        Some(rel) => Err(format!(
+            "the {} data is missing {rel}; delete {} to have it unpacked again",
+            unit.name,
+            root.join(".assets").join(format!("{}.id", unit.name)).display()
+        )),
+    }
+}
+
+/// Unpack the stale units of one phase and check every unit's required paths (skipped units included). Returns how
+/// many units were already up to date. `progress` is the gate before Ready and the startup message after it.
+fn unpack_units(
+    root: &Path,
+    units: &[&'static Unit],
+    migrated: bool,
+    mut progress: impl FnMut(String),
+) -> Result<usize, String> {
     let marker_dir = root.join(".assets");
-    // The old single archive left only `.assets_id` and no per-unit markers: make every unit stale once.
-    let migrated = root.join(".assets_id").is_file() && !marker_dir.is_dir();
-    if migrated {
-        for t in LEGACY_TREES {
-            move_to_trash(root, &root.join(t))?;
-        }
-    }
     fs::create_dir_all(&marker_dir).map_err(|e| format!("{}: {e}", marker_dir.display()))?;
-    let stale = stale_units(UNITS, |name| fs::read_to_string(marker_dir.join(format!("{name}.id"))).ok(), migrated);
-    let skipped = UNITS.len().saturating_sub(stale.len());
-    // An unchanged web unit must still unlock the client (only stale units go through the loop).
-    if !stale.iter().any(|u| u.name == "web") && root.join("web").is_dir() {
-        gate.client_ready(root.join("web"));
-    }
-    for unit in stale {
+    let marker = |name: &str| fs::read_to_string(marker_dir.join(format!("{name}.id"))).ok();
+    let mut skipped = 0usize;
+    for unit in units {
+        if !is_stale(unit, &marker, migrated) {
+            skipped += 1;
+            check_unit(root, unit)?;
+            continue;
+        }
         let t0 = Instant::now();
-        gate.starting(format!("Unpacking {}…", unit.name));
+        progress(format!("Unpacking {}…", unit.name));
         for rel in unit.remove {
             move_to_trash(root, &root.join(rel))?;
         }
@@ -319,28 +370,89 @@ fn unpack_if_needed(root: &Path, gate: &Gate) -> Result<(), String> {
             }
             n += 1;
             if n % 2000 == 0 {
-                gate.starting(format!("Unpacking {}… {n} files", unit.name));
+                progress(format!("Unpacking {}… {n} files", unit.name));
             }
         }
         fs::write(marker_dir.join(format!("{}.id", unit.name)), unit.id).map_err(|e| e.to_string())?;
-        println!("app: unpacked {} {n} entries in {:.1}s", unit.name, t0.elapsed().as_secs_f64());
-        if unit.name == "web" {
-            gate.client_ready(root.join("web"));
-        }
+        println!(
+            "app: unpacked {} ({}, {n} entries in {:.1}s)",
+            unit.name,
+            unit.phase.key(),
+            t0.elapsed().as_secs_f64()
+        );
+        // After the unpack, never before: the unit's list says what must be there.
+        check_unit(root, unit)?;
     }
-    // The archive's own list of what must be there (fail loud instead of a half-working app).
-    let mut need = String::new();
-    fs::File::open(root.join("ASSETS.txt"))
-        .and_then(|mut f| f.read_to_string(&mut need))
-        .map_err(|e| format!("ASSETS.txt: {e}"))?;
-    for line in need.lines().filter(|l| !l.trim().is_empty()) {
-        if !root.join(line.trim()).exists() {
-            return Err(format!("unpacked data is missing {line}"));
+    Ok(skipped)
+}
+
+/// Unpack the shell and Library units, then leave the bot units to the loader. Writes `.assets_id` after the
+/// migration decision: decklight-server's art-sync token reads it while the Library state is built.
+fn unpack_before_ready(root: &Path, gate: &Gate) -> Result<BotUnits, String> {
+    let marker_dir = root.join(".assets");
+    // The old single archive left only `.assets_id` and no per-unit markers: make every unit stale once.
+    let migrated = root.join(".assets_id").is_file() && !marker_dir.is_dir();
+    if migrated {
+        for t in LEGACY_TREES {
+            if t == "decks" {
+                for sub in LEGACY_DECK_TREES {
+                    move_to_trash(root, &root.join(sub))?;
+                }
+            } else {
+                move_to_trash(root, &root.join(t))?;
+            }
         }
     }
     // Kept for decklight-server's art-sync token (it reads `.assets_id`; the app itself uses `.assets/<unit>.id`).
+    // Written after the migration decision and before the Library build, which reads it.
     fs::write(root.join(".assets_id"), ASSETS_ID).map_err(|e| e.to_string())?;
-    println!("app: assets up to date ({skipped} units skipped)");
+
+    let t0 = Instant::now();
+    let shell = in_phase(UNITS, UnitPhase::Shell);
+    let skipped = unpack_units(root, &shell, migrated, |m| gate.starting(m))?;
+    // Every file the client needs is there (the web unit's list was checked) before it is served.
+    gate.client_ready(root.join("web"));
+    println!("app: stage shell {:.1}s", t0.elapsed().as_secs_f64());
+
+    let t0 = Instant::now();
+    let library = in_phase(UNITS, UnitPhase::Library);
+    let skipped_library = unpack_units(root, &library, migrated, |m| gate.starting(m))?;
+    println!(
+        "app: stage library {:.1}s ({} units skipped, client available)",
+        t0.elapsed().as_secs_f64(),
+        skipped + skipped_library
+    );
+    Ok(BotUnits { units: in_phase(UNITS, UnitPhase::Bot), migrated })
+}
+
+/// The product's belief search reads the app's own files, never the checkout's: its two libraries sit next to
+/// `libonnxruntime.so` (the APK's lib dir on Android; the install directory on the desktop), and tsoj's
+/// reconstruction reads the unpacked card data through `$YGO_ROOT/external/{BabelCDB,CardScripts}` plus
+/// `$YGO_ROOT/lua_fixes` (belief_world.rs `ensure_belief_root`). Set before any engine is opened; a missing library
+/// fails loud at the first product game. The links are made before the belief unit is unpacked: a dangling link is
+/// fine, the loader fills the target. Runs on every target: the desktop install ships the product too (plan §1.6).
+fn prepare_belief_paths(root: &Path) -> Result<(), String> {
+    if let Some(d) = own_lib_dir() {
+        std::env::set_var("YGO_CAPI_RS", d.join("libygoenv_capi_rs.so"));
+        std::env::set_var("YGO_OCGCORE_RS", d.join("libocgcore_rs.so"));
+        println!("app: belief libraries in {}", d.display());
+    }
+    let belief = root.join("belief");
+    let ext = belief.join("external");
+    fs::create_dir_all(&ext).map_err(|e| format!("{}: {e}", ext.display()))?;
+    for (link, target) in [
+        (ext.join("BabelCDB"), root.join("third_party/BabelCDB")),
+        (ext.join("CardScripts"), root.join("third_party/CardScripts")),
+        (belief.join("lua_fixes"), root.join("third_party/tsoj-belief/lua_fixes")),
+    ] {
+        if fs::symlink_metadata(&link).is_ok() {
+            continue;
+        }
+        std::os::unix::fs::symlink(&target, &link).map_err(|e| format!("{}: {e}", link.display()))?;
+    }
+    std::env::set_var("YGO_ROOT", &belief);
+    // The Rust core's card database (ocgshim `cdb_dir()`); set so the core never falls back to its build-tree path.
+    std::env::set_var("YGO_RS_CDB_DIR", ext.join("BabelCDB"));
     Ok(())
 }
 
@@ -355,9 +467,20 @@ fn settings(root: &Path) -> (usize, usize, usize) {
     (get("ort_threads", 4), get("replay_threads", 4), get("search_threads", 4))
 }
 
-fn prepare(root: &Path, token: &str, gate: &Gate) -> Result<Router, String> {
-    unpack_if_needed(root, gate)?;
-    gate.starting("Loading the duel engine and the bot…");
+/// The Library stage's result plus the bot units the background loader owns.
+struct Prepared {
+    router: Router,
+    app: Arc<App>,
+    startup: Arc<Startup>,
+    bot: BotUnits,
+}
+
+/// Unpack shell + library, then build the server's Library state. Returns as soon as the lobby can be served; the
+/// Cards and Bot stages run in the loader (`spawn_loader`).
+fn prepare(root: &Path, token: &str, gate: &Gate) -> Result<Prepared, String> {
+    let bot = unpack_before_ready(root, gate)?;
+    prepare_belief_paths(root)?;
+    gate.starting("Loading the duel engine and the library…");
     let t0 = Instant::now();
     let (ort_threads, replay_threads, search_threads) = settings(root);
     // The product worker reads this (product.rs); the server's Config is untouched by the rollout-thread setting.
@@ -366,13 +489,64 @@ fn prepare(root: &Path, token: &str, gate: &Gate) -> Result<Router, String> {
     c.token = token.to_string();
     c.ort_threads = ort_threads;
     c.replay_threads = replay_threads;
-    let router = decklight_server::build_app(c)?;
+    // The engine reads `third_party/CardScripts.pack`: the Bot stage replaces the CardScripts *directory* (the
+    // belief reconstruction reads the files), which a running duel then never reads.
+    c.scripts_prefer_pack = true;
+    let startup = Arc::new(Startup::new(true));
+    let (router, app) = decklight_server::build_app_staged(c, Arc::clone(&startup))?;
     println!(
         "app: server ready in {:.1}s (ort_threads {ort_threads}, replay_threads {replay_threads}, \
          search_threads {search_threads})",
         t0.elapsed().as_secs_f64()
     );
-    Ok(router)
+    Ok(Prepared { router, app, startup, bot })
+}
+
+fn panic_text(p: &(dyn std::any::Any + Send)) -> String {
+    if let Some(s) = p.downcast_ref::<&str>() {
+        (*s).to_string()
+    } else if let Some(s) = p.downcast_ref::<String>() {
+        s.clone()
+    } else {
+        "panic".to_string()
+    }
+}
+
+/// A bot-side failure: logged loud and shown as the bot's per-mode error. It never sets `/__ready.failed` and never
+/// reaches the gate, so the lobby and the rest of the app keep working.
+fn record_bot_error(startup: &Startup, e: String) {
+    eprintln!("ALERT app: {e}");
+    startup.set_error(Stage::Product, e);
+}
+
+/// The background loader: unpack the bot units, then run the server's Cards -> Bot stages (each behind `catch_unwind`
+/// inside `run_stages`). It runs after the gate turned Ready, so it must never call `gate.*` (that would replace the
+/// Ready router); it always cleans `.trash` when it ends, failure or not.
+fn spawn_loader(root: PathBuf, app: Arc<App>, startup: Arc<Startup>, bot: BotUnits) {
+    let reporting = Arc::clone(&startup);
+    let loader = std::thread::Builder::new().name("decklight-loader".into()).spawn(move || {
+        let t0 = Instant::now();
+        let t = Instant::now();
+        let body = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            match unpack_units(&root, &bot.units, bot.migrated, |m| startup.set_message(m)) {
+                Ok(_) => {}
+                Err(e) => record_bot_error(&startup, format!("could not unpack the bot's data: {e}")),
+            }
+            println!("app: stage bot {:.1}s (data unpacked)", t.elapsed().as_secs_f64());
+            decklight_server::run_stages(Arc::clone(&app), Arc::clone(&startup), None);
+        }));
+        if let Err(p) = body {
+            record_bot_error(&startup, format!("the bot's loader panicked: {}", panic_text(&*p)));
+        }
+        cleanup_trash(&root);
+        println!("app: bot ready {:.1}s", t0.elapsed().as_secs_f64());
+    });
+    if let Err(e) = loader {
+        // No stage will ever run: end the start with explicit errors instead of leaving `/__ready` pending forever.
+        record_bot_error(&reporting, format!("the background loader did not start: {e}"));
+        reporting.set_error(Stage::Cards, format!("the background loader did not start: {e}"));
+        reporting.finish_bot();
+    }
 }
 
 fn serve(root: PathBuf, token: String, gate: Gate, port_tx: std::sync::mpsc::Sender<Result<u16, String>>) {
@@ -406,14 +580,16 @@ fn serve(root: PathBuf, token: String, gate: Gate, port_tx: std::sync::mpsc::Sen
         let _ = port_tx.send(Ok(port));
         let g = gate.clone();
         tokio::task::spawn_blocking(move || match prepare(&root, &token, &g) {
-            Ok(r) => {
-                g.set(Phase::Ready(r));
-                cleanup_trash(&root);
+            Ok(Prepared { router, app, startup, bot }) => {
+                g.set(Phase::Ready(router));
+                spawn_loader(root, app, startup, bot);
             }
             Err(e) => {
                 eprintln!("ALERT app: {e}");
                 log::error!("decklight: {e}");
                 g.failed(e);
+                // A failed Library stage can still remove the previous install's trees (never in the Ready path).
+                cleanup_trash(&root);
             }
         });
         let app = Router::new().fallback(gate_handler).with_state(gate);
@@ -426,7 +602,8 @@ fn serve(root: PathBuf, token: String, gate: Gate, port_tx: std::sync::mpsc::Sen
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let _ = android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info));
-    // ort loads ONNX Runtime from the APK's native libs (jniLibs/arm64-v8a/libonnxruntime.so).
+    // ort loads ONNX Runtime from the app's own lib directory (the APK's jniLibs/arm64-v8a/ on Android, the install
+    // directory on the desktop), falling back to the plain library name on PATH.
     let ort = own_lib_dir().map(|d| d.join("libonnxruntime.so")).filter(|p| p.is_file());
     std::env::set_var("ORT_DYLIB_PATH", ort.as_deref().unwrap_or(Path::new("libonnxruntime.so")));
     let token = {

@@ -1,0 +1,22 @@
+{
+ "canonical": {
+  "args": [
+   2
+  ],
+  "fn": "int32"
+ },
+ "canonical_hex": "02000000",
+ "form": "int32",
+ "message": {
+  "class": "RockPaperScissors",
+  "player": 0
+ },
+ "name": "RPS_2",
+ "native_hex": "02000000",
+ "native_len": 4,
+ "sources": [
+  "data/cache/mycard/src/core/playerop.cpp:6518-6534",
+  "data/cache/mycard/src/ygopro/gframe/event_handler.cpp:25-37"
+ ],
+ "why": "Rock-paper-scissors is a 1..3 int32."
+}

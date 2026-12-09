@@ -1,0 +1,48 @@
+{
+ "canonical": {
+  "args": [
+   2
+  ],
+  "fn": "unselect_card"
+ },
+ "canonical_hex": "0100000002000000",
+ "form": "unselect",
+ "message": {
+  "cancelable": false,
+  "class": "SelectUnselectCard",
+  "finishable": true,
+  "max": 1,
+  "min": 1,
+  "player": 0,
+  "selectable": [
+   [
+    51,
+    0,
+    2,
+    0
+   ],
+   [
+    52,
+    0,
+    2,
+    1
+   ]
+  ],
+  "unselectable": [
+   [
+    53,
+    0,
+    8,
+    0
+   ]
+  ]
+ },
+ "name": "SELECT_UNSELECT_pick",
+ "native_hex": "0102",
+ "native_len": 2,
+ "sources": [
+  "data/cache/mycard/src/core/playerop.cpp:284-331",
+  "data/cache/mycard/src/ygopro/gframe/event_handler.cpp:720-730,2432-2441"
+ ],
+ "why": "UNSELECT is [1, index] over selectable + unselectable (one response per pick)."
+}

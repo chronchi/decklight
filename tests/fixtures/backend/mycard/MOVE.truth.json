@@ -1,0 +1,29 @@
+{
+ "consumer": "knowledge.HandMemory.note(MOVE) removes the hand copy and leaves the opponent hand as it was; public_events emits no row for a hand->MZONE move",
+ "direct_query": "capture.json MOVE checkpoint: 0:4 (MZONE seq 0, face-up attack), 1:2 (opponent hand, one card)",
+ "field": {
+  "0:4": [
+   {
+    "code": 423706,
+    "position": 1,
+    "sequence": 0
+   }
+  ]
+ },
+ "hand": {
+  "0": [],
+  "1": [
+   423706
+  ]
+ },
+ "negative_control": "changing the canonical from-location byte 6 from HAND to GRAVE must stop the hand fold matching this truth",
+ "seeded_hands": {
+  "0": [
+   423706
+  ],
+  "1": [
+   423706
+  ]
+ },
+ "type": 50
+}

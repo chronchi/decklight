@@ -1,0 +1,1136 @@
+{
+  "schema": "adr13-player-view-v2-scenarios-v1",
+  "scope": "test-only hand-derived writer/source fixtures for the player-view v2 visibility ledger; no eval bytes, no starts, no native capture",
+  "derived_by": "tests/fixtures/backend/pack_expected.py:pack for packable canonical messages, checked against expected_hex at test time; POS_CHANGE/CHAIN_NEGATED/SHUFFLE_DECK hand-packed from the writer lines named per step; refresh packet from edopro/filter.py:encode_update_data (card.cpp get_infos layout)",
+  "seat_copies": "frames are core messages; the test expands them with player_view_adapter.deliveries_from_frames (edopro/filter.py:filtered_message). packet steps name their seat explicitly because a refresh packet is host-side and never a core frame.",
+  "scenarios": [
+    {
+      "id": "deck_list_no_slots",
+      "topic": "known deck list without slots",
+      "setup": {
+        "deck_lists": {
+          "0": [
+            423706,
+            423706,
+            55144522
+          ],
+          "1": [
+            55144522,
+            423706
+          ]
+        },
+        "deck_counts": {
+          "0": 3,
+          "1": 2
+        },
+        "hand_sizes": {
+          "0": 2,
+          "1": 2
+        }
+      },
+      "steps": [],
+      "checks": [
+        {
+          "kind": "identity",
+          "seat": 0,
+          "slot": [
+            0,
+            1,
+            0
+          ],
+          "code": 0
+        },
+        {
+          "kind": "slots_for_code",
+          "seat": 0,
+          "location": 1,
+          "code": 423706,
+          "slots": []
+        },
+        {
+          "kind": "floating",
+          "seat": 0,
+          "location": 1,
+          "code": 423706,
+          "count": 0
+        },
+        {
+          "kind": "deck_list_count",
+          "seat": 0,
+          "code": 423706,
+          "count": 2
+        },
+        {
+          "kind": "deck_list_count",
+          "seat": 1,
+          "code": 55144522,
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "duplicate_passcode_opposite_visibility",
+      "topic": "duplicate passcode opposite visibility",
+      "setup": {
+        "hand_sizes": {
+          "0": 2,
+          "1": 2
+        }
+      },
+      "steps": [
+        {
+          "kind": "frame",
+          "index": 1,
+          "name": "CONFIRM_CARDS",
+          "hex": "1f00010000001a770600010200000000",
+          "fields": {
+            "type": 31,
+            "edopro_fields": {
+              "viewer": 0,
+              "count": 1,
+              "cards": [
+                {
+                  "code": 423706,
+                  "controller": 1,
+                  "location": 2,
+                  "sequence": 0
+                }
+              ]
+            }
+          },
+          "provenance": "paired writer: tests/fixtures/backend/mycard/CONFIRM_CARDS.{json,bin}; hand confirm (non-deck) reaches both seats"
+        }
+      ],
+      "checks": [
+        {
+          "kind": "identity",
+          "seat": 0,
+          "slot": [
+            1,
+            2,
+            0
+          ],
+          "code": 423706
+        },
+        {
+          "kind": "identity",
+          "seat": 0,
+          "slot": [
+            1,
+            2,
+            1
+          ],
+          "code": 0
+        },
+        {
+          "kind": "public",
+          "slot": [
+            1,
+            2,
+            0
+          ],
+          "value": true
+        },
+        {
+          "kind": "public",
+          "slot": [
+            1,
+            2,
+            1
+          ],
+          "value": false
+        },
+        {
+          "kind": "slots_for_code",
+          "seat": 0,
+          "location": 2,
+          "code": 423706,
+          "slots": [
+            [
+              1,
+              2,
+              0
+            ]
+          ]
+        },
+        {
+          "kind": "no_code_only",
+          "seat": 0,
+          "code": 423706,
+          "reason": "no_code_only_matching"
+        }
+      ]
+    },
+    {
+      "id": "confirm_identity_without_stats",
+      "topic": "confirm identity without stats",
+      "setup": {
+        "hand_sizes": {
+          "0": 2,
+          "1": 2
+        }
+      },
+      "steps": [
+        {
+          "kind": "packet",
+          "index": 1,
+          "seat": 0,
+          "backend": "canonical",
+          "public": false,
+          "hex": "1f00010000001a770600010100000000",
+          "provenance": "hand-derived private DECK confirm (viewer 0 only, EDOPro native); paired with mycard/CONFIRM_CARDS.json, but the filter's owner clause over-grants the owner on DECK (review A B3/m-3), so this copy is explicit"
+        }
+      ],
+      "checks": [
+        {
+          "kind": "identity",
+          "seat": 0,
+          "slot": [
+            1,
+            1,
+            0
+          ],
+          "code": 423706
+        },
+        {
+          "kind": "stats",
+          "seat": 0,
+          "slot": [
+            1,
+            1,
+            0
+          ],
+          "present": false
+        },
+        {
+          "kind": "public",
+          "slot": [
+            1,
+            1,
+            0
+          ],
+          "value": false
+        },
+        {
+          "kind": "identity",
+          "seat": 1,
+          "slot": [
+            1,
+            1,
+            0
+          ],
+          "code": 0
+        }
+      ]
+    },
+    {
+      "id": "move_to_private_destination",
+      "topic": "move to private destination",
+      "setup": {
+        "deck_counts": {
+          "0": 20,
+          "1": 20
+        },
+        "hand_sizes": {
+          "0": 2,
+          "1": 2
+        }
+      },
+      "steps": [
+        {
+          "kind": "frame",
+          "index": 1,
+          "name": "SUMMONING",
+          "hex": "3c1a77060000040000000001000000",
+          "fields": {
+            "type": 60,
+            "edopro_fields": {
+              "code": 423706,
+              "loc": {
+                "controller": 0,
+                "location": 4,
+                "sequence": 0,
+                "position": 1
+              }
+            }
+          },
+          "provenance": "paired writer: mycard/SUMMONING.{json,bin}; face-up normal summon is public to both seats"
+        },
+        {
+          "kind": "frame",
+          "index": 2,
+          "name": "MOVE",
+          "hex": "321a770600000400000000010000000001000000000800000000000200",
+          "fields": {
+            "type": 50,
+            "edopro_fields": {
+              "code": 423706,
+              "from": {
+                "controller": 0,
+                "location": 4,
+                "sequence": 0,
+                "position": 1
+              },
+              "to": {
+                "controller": 0,
+                "location": 1,
+                "sequence": 0,
+                "position": 8
+              },
+              "reason": 131072
+            }
+          },
+          "provenance": "paired writer: mycard/MOVE.{json,bin}; the filter gives the controller the code and zeroes the opponent's copy (field.cpp:265-347; filter.py:150-158)"
+        }
+      ],
+      "checks": [
+        {
+          "kind": "identity",
+          "seat": 0,
+          "slot": [
+            0,
+            4,
+            0
+          ],
+          "code": 0
+        },
+        {
+          "kind": "identity",
+          "seat": 1,
+          "slot": [
+            0,
+            4,
+            0
+          ],
+          "code": 0
+        },
+        {
+          "kind": "identity",
+          "seat": 0,
+          "slot": [
+            0,
+            1,
+            0
+          ],
+          "code": 0
+        },
+        {
+          "kind": "identity",
+          "seat": 1,
+          "slot": [
+            0,
+            1,
+            0
+          ],
+          "code": 0
+        },
+        {
+          "kind": "floating",
+          "seat": 0,
+          "location": 1,
+          "code": 423706,
+          "count": 1
+        },
+        {
+          "kind": "floating",
+          "seat": 1,
+          "location": 1,
+          "code": 423706,
+          "count": 1
+        },
+        {
+          "kind": "public",
+          "slot": [
+            0,
+            4,
+            0
+          ],
+          "value": false
+        }
+      ]
+    },
+    {
+      "id": "cost_return_private_destination_redacted",
+      "topic": "move to private destination with the filter's cost over-grant redacted by the adapter",
+      "setup": {
+        "hand_sizes": {
+          "0": 2,
+          "1": 2
+        }
+      },
+      "steps": [
+        {
+          "kind": "frame",
+          "index": 1,
+          "name": "MOVE",
+          "hex": "321a7706000002000000000a0000000001000000000800000080000000",
+          "fields": {
+            "type": 50,
+            "edopro_fields": {
+              "code": 423706,
+              "from": {
+                "controller": 0,
+                "location": 2,
+                "sequence": 0,
+                "position": 10
+              },
+              "to": {
+                "controller": 0,
+                "location": 1,
+                "sequence": 0,
+                "position": 8
+              },
+              "reason": 128
+            }
+          },
+          "provenance": "paired writer: a hand->Deck cost return; filter.py:132-138 returns the raw code to the opponent (known over-grant), so the ledger must refuse rather than grant"
+        }
+      ],
+      "checks": [
+        {
+          "kind": "identity",
+          "seat": 0,
+          "slot": [
+            0,
+            1,
+            0
+          ],
+          "code": 0
+        },
+        {
+          "kind": "identity",
+          "seat": 1,
+          "slot": [
+            0,
+            1,
+            0
+          ],
+          "code": 0
+        },
+        {
+          "kind": "floating",
+          "seat": 0,
+          "location": 1,
+          "code": 423706,
+          "count": 1
+        },
+        {
+          "kind": "floating",
+          "seat": 1,
+          "location": 1,
+          "code": 423706,
+          "count": 0
+        },
+        {
+          "kind": "public",
+          "slot": [
+            0,
+            1,
+            0
+          ],
+          "value": false
+        }
+      ]
+    },
+    {
+      "id": "chain_negation",
+      "topic": "negation",
+      "setup": {
+        "hand_sizes": {
+          "0": 2,
+          "1": 2
+        }
+      },
+      "steps": [
+        {
+          "kind": "frame",
+          "index": 1,
+          "name": "CHAINING",
+          "hex": "46c8e6000000080000000005000000000800000000000000000000000001000000",
+          "fields": {
+            "type": 70,
+            "edopro_fields": {
+              "code": 59080,
+              "loc": {
+                "controller": 0,
+                "location": 8,
+                "sequence": 0,
+                "position": 5
+              },
+              "controller": 0,
+              "location": 8,
+              "sequence": 0,
+              "desc": 0,
+              "chain_count": 1
+            }
+          },
+          "provenance": "paired writer: mycard/CHAINING.{json,bin}; activation names the code to both seats"
+        },
+        {
+          "kind": "frame",
+          "index": 2,
+          "name": "CHAIN_NEGATED",
+          "hex": "4b01",
+          "derivation": "type-only u8 count, processor.cpp:36-38 / operations.cpp:36-43; hand-derived",
+          "provenance": "hand-derived writer fixture"
+        }
+      ],
+      "checks": [
+        {
+          "kind": "identity",
+          "seat": 0,
+          "slot": [
+            0,
+            8,
+            0
+          ],
+          "code": 59080,
+          "after_step": 0
+        },
+        {
+          "kind": "identity",
+          "seat": 1,
+          "slot": [
+            0,
+            8,
+            0
+          ],
+          "code": 59080,
+          "after_step": 0
+        },
+        {
+          "kind": "public",
+          "slot": [
+            0,
+            8,
+            0
+          ],
+          "value": true,
+          "after_step": 0
+        },
+        {
+          "kind": "event_public",
+          "index": 1,
+          "value": true,
+          "after_step": 0
+        },
+        {
+          "kind": "identity",
+          "seat": 0,
+          "slot": [
+            0,
+            8,
+            0
+          ],
+          "code": 59080,
+          "after_step": 1
+        },
+        {
+          "kind": "identity",
+          "seat": 1,
+          "slot": [
+            0,
+            8,
+            0
+          ],
+          "code": 59080,
+          "after_step": 1
+        },
+        {
+          "kind": "public",
+          "slot": [
+            0,
+            8,
+            0
+          ],
+          "value": true,
+          "after_step": 1
+        },
+        {
+          "kind": "event_public",
+          "index": 1,
+          "value": false,
+          "after_step": 1
+        },
+        {
+          "kind": "event_visible",
+          "seat": 1,
+          "index": 1,
+          "value": false,
+          "after_step": 1
+        }
+      ],
+      "note": "a negated activation on the field stays face-up there (public) until a MOVE sends it away; only an activation from a private pile (hand, deck, extra) is concealed again (native fold, 114038)"
+    },
+    {
+      "id": "shuffle_hand",
+      "topic": "shuffle",
+      "setup": {
+        "hand_sizes": {
+          "0": 2,
+          "1": 2
+        }
+      },
+      "steps": [
+        {
+          "kind": "frame",
+          "index": 1,
+          "name": "CONFIRM_CARDS",
+          "hex": "1f00010000001a770600010200000000",
+          "fields": {
+            "type": 31,
+            "edopro_fields": {
+              "viewer": 0,
+              "count": 1,
+              "cards": [
+                {
+                  "code": 423706,
+                  "controller": 1,
+                  "location": 2,
+                  "sequence": 0
+                }
+              ]
+            }
+          },
+          "provenance": "paired writer: mycard/CONFIRM_CARDS.{json,bin}"
+        },
+        {
+          "kind": "frame",
+          "index": 2,
+          "name": "SHUFFLE_HAND",
+          "hex": "2101020000004a7049031a770600",
+          "fields": {
+            "type": 33,
+            "edopro_fields": {
+              "player": 1,
+              "count": 2,
+              "codes": [
+                55144522,
+                423706
+              ]
+            }
+          },
+          "provenance": "paired writer: mycard/SHUFFLE_HAND.{json,bin}; the owner gets the new order, the opponent gets zeros (filter.py:118-125)"
+        }
+      ],
+      "checks": [
+        {
+          "kind": "identity",
+          "seat": 0,
+          "slot": [
+            1,
+            2,
+            0
+          ],
+          "code": 0
+        },
+        {
+          "kind": "identity",
+          "seat": 0,
+          "slot": [
+            1,
+            2,
+            1
+          ],
+          "code": 0
+        },
+        {
+          "kind": "floating",
+          "seat": 0,
+          "location": 2,
+          "code": 423706,
+          "count": 1
+        },
+        {
+          "kind": "identity",
+          "seat": 1,
+          "slot": [
+            1,
+            2,
+            0
+          ],
+          "code": 55144522
+        },
+        {
+          "kind": "identity",
+          "seat": 1,
+          "slot": [
+            1,
+            2,
+            1
+          ],
+          "code": 423706
+        },
+        {
+          "kind": "floating",
+          "seat": 1,
+          "location": 2,
+          "code": 423706,
+          "count": 0
+        },
+        {
+          "kind": "public",
+          "slot": [
+            1,
+            2,
+            0
+          ],
+          "value": false
+        },
+        {
+          "kind": "public",
+          "slot": [
+            1,
+            2,
+            1
+          ],
+          "value": false
+        }
+      ]
+    },
+    {
+      "id": "shuffle_deck_top",
+      "topic": "shuffle after deck top",
+      "setup": {
+        "deck_counts": {
+          "0": 20,
+          "1": 20
+        }
+      },
+      "steps": [
+        {
+          "kind": "frame",
+          "index": 1,
+          "name": "DECK_TOP",
+          "hex": "2601000000003ccac00308000000",
+          "fields": {
+            "type": 38,
+            "edopro_fields": {
+              "player": 1,
+              "count": 0,
+              "code": 62966332,
+              "position": 8
+            }
+          },
+          "provenance": "paired writer: mycard/DECK_TOP.{json,bin}; the writer-time position is explicit (legacy bit is only face-up defence)"
+        },
+        {
+          "kind": "frame",
+          "index": 2,
+          "name": "SHUFFLE_DECK",
+          "hex": "2001",
+          "derivation": "type + player u8, field.cpp:990-1000; hand-derived",
+          "provenance": "hand-derived writer fixture"
+        }
+      ],
+      "checks": [
+        {
+          "kind": "identity",
+          "seat": 0,
+          "slot": [
+            1,
+            1,
+            0
+          ],
+          "code": 0
+        },
+        {
+          "kind": "identity",
+          "seat": 1,
+          "slot": [
+            1,
+            1,
+            0
+          ],
+          "code": 0
+        },
+        {
+          "kind": "floating",
+          "seat": 0,
+          "location": 1,
+          "code": 62966332,
+          "count": 1
+        },
+        {
+          "kind": "floating",
+          "seat": 1,
+          "location": 1,
+          "code": 62966332,
+          "count": 1
+        },
+        {
+          "kind": "public",
+          "slot": [
+            1,
+            1,
+            0
+          ],
+          "value": false
+        }
+      ]
+    },
+    {
+      "id": "revealed_set_lifecycle",
+      "topic": "revealed-set lifecycle",
+      "setup": {
+        "hand_sizes": {
+          "0": 2,
+          "1": 2
+        }
+      },
+      "steps": [
+        {
+          "kind": "frame",
+          "index": 1,
+          "name": "SUMMONING",
+          "hex": "3c1a77060000040000000001000000",
+          "fields": {
+            "type": 60,
+            "edopro_fields": {
+              "code": 423706,
+              "loc": {
+                "controller": 0,
+                "location": 4,
+                "sequence": 0,
+                "position": 1
+              }
+            }
+          },
+          "provenance": "paired writer: mycard/SUMMONING.{json,bin}"
+        },
+        {
+          "kind": "frame",
+          "index": 2,
+          "name": "POS_CHANGE",
+          "hex": "351a7706000004000108",
+          "derivation": "code u32 + con u8 + loc u8 + seq u8 + previous u8 + new u8, operations.cpp:5308-5315; hand-derived",
+          "provenance": "hand-derived writer fixture"
+        },
+        {
+          "kind": "frame",
+          "index": 3,
+          "name": "POS_CHANGE",
+          "hex": "351a7706000004000801",
+          "derivation": "same writer; face-down -> face-up reveal",
+          "provenance": "hand-derived writer fixture"
+        }
+      ],
+      "checks": [
+        {
+          "kind": "public",
+          "slot": [
+            0,
+            4,
+            0
+          ],
+          "value": false,
+          "after_step": 1
+        },
+        {
+          "kind": "identity",
+          "seat": 0,
+          "slot": [
+            0,
+            4,
+            0
+          ],
+          "code": 423706,
+          "after_step": 1
+        },
+        {
+          "kind": "identity",
+          "seat": 1,
+          "slot": [
+            0,
+            4,
+            0
+          ],
+          "code": 0,
+          "after_step": 1
+        },
+        {
+          "kind": "memory",
+          "seat": 1,
+          "slot": [
+            0,
+            4,
+            0
+          ],
+          "code": 423706,
+          "after_step": 1
+        },
+        {
+          "kind": "public",
+          "slot": [
+            0,
+            4,
+            0
+          ],
+          "value": true,
+          "after_step": 2
+        },
+        {
+          "kind": "identity",
+          "seat": 1,
+          "slot": [
+            0,
+            4,
+            0
+          ],
+          "code": 423706,
+          "after_step": 2
+        },
+        {
+          "kind": "memory",
+          "seat": 1,
+          "slot": [
+            0,
+            4,
+            0
+          ],
+          "code": 0,
+          "after_step": 2
+        }
+      ]
+    },
+    {
+      "id": "event_vs_current",
+      "topic": "event-vs-current",
+      "setup": {
+        "deck_counts": {
+          "0": 20,
+          "1": 20
+        },
+        "hand_sizes": {
+          "0": 2,
+          "1": 2
+        }
+      },
+      "steps": [
+        {
+          "kind": "frame",
+          "index": 1,
+          "name": "SUMMONING",
+          "hex": "3c1a77060000040000000001000000",
+          "fields": {
+            "type": 60,
+            "edopro_fields": {
+              "code": 423706,
+              "loc": {
+                "controller": 0,
+                "location": 4,
+                "sequence": 0,
+                "position": 1
+              }
+            }
+          },
+          "provenance": "paired writer: mycard/SUMMONING.{json,bin}"
+        },
+        {
+          "kind": "frame",
+          "index": 2,
+          "name": "MOVE",
+          "hex": "321a770600000400000000010000000001000000000800000000000200",
+          "fields": {
+            "type": 50,
+            "edopro_fields": {
+              "code": 423706,
+              "from": {
+                "controller": 0,
+                "location": 4,
+                "sequence": 0,
+                "position": 1
+              },
+              "to": {
+                "controller": 0,
+                "location": 1,
+                "sequence": 0,
+                "position": 8
+              },
+              "reason": 131072
+            }
+          },
+          "provenance": "paired writer: mycard/MOVE.{json,bin}"
+        },
+        {
+          "kind": "frame",
+          "index": 3,
+          "name": "SET",
+          "hex": "360000000000040100000008000000",
+          "fields": {
+            "type": 54,
+            "edopro_fields": {
+              "code": 0,
+              "loc": {
+                "controller": 0,
+                "location": 4,
+                "sequence": 1,
+                "position": 8
+              }
+            }
+          },
+          "provenance": "paired writer: mycard/SET.{json,bin}; both servers blank SET's code"
+        },
+        {
+          "kind": "frame",
+          "index": 4,
+          "name": "FLIPSUMMONING",
+          "hex": "401a77060000040100000001000000",
+          "fields": {
+            "type": 64,
+            "edopro_fields": {
+              "code": 423706,
+              "loc": {
+                "controller": 0,
+                "location": 4,
+                "sequence": 1,
+                "position": 1
+              }
+            }
+          },
+          "provenance": "paired writer: mycard/FLIPSUMMONING.{json,bin}"
+        }
+      ],
+      "checks": [
+        {
+          "kind": "event_public",
+          "index": 1,
+          "value": true
+        },
+        {
+          "kind": "public",
+          "slot": [
+            0,
+            4,
+            0
+          ],
+          "value": false
+        },
+        {
+          "kind": "event_public",
+          "index": 2,
+          "value": false
+        },
+        {
+          "kind": "event_public",
+          "index": 3,
+          "value": false
+        },
+        {
+          "kind": "event_public",
+          "index": 4,
+          "value": true
+        },
+        {
+          "kind": "public",
+          "slot": [
+            0,
+            4,
+            1
+          ],
+          "value": true
+        }
+      ]
+    },
+    {
+      "id": "both_player_seat_ids",
+      "topic": "both player seat IDs",
+      "setup": {
+        "hand_sizes": {
+          "0": 2,
+          "1": 2
+        }
+      },
+      "steps": [
+        {
+          "kind": "frame",
+          "index": 1,
+          "name": "SUMMONING",
+          "hex": "3c1a77060001040000000001000000",
+          "fields": {
+            "type": 60,
+            "edopro_fields": {
+              "code": 423706,
+              "loc": {
+                "controller": 1,
+                "location": 4,
+                "sequence": 0,
+                "position": 1
+              }
+            }
+          },
+          "provenance": "paired writer shape with controller 1; the seat byte is absolute"
+        },
+        {
+          "kind": "packet",
+          "index": 2,
+          "seat": 1,
+          "backend": "canonical",
+          "public": false,
+          "hex": "1f01010000004a704903000100000000",
+          "provenance": "hand-derived private DECK confirm for viewer 1 (paired with mycard/CONFIRM_CARDS.json)"
+        }
+      ],
+      "checks": [
+        {
+          "kind": "identity",
+          "seat": 0,
+          "slot": [
+            1,
+            4,
+            0
+          ],
+          "code": 423706
+        },
+        {
+          "kind": "identity",
+          "seat": 1,
+          "slot": [
+            1,
+            4,
+            0
+          ],
+          "code": 423706
+        },
+        {
+          "kind": "public",
+          "slot": [
+            1,
+            4,
+            0
+          ],
+          "value": true
+        },
+        {
+          "kind": "identity",
+          "seat": 1,
+          "slot": [
+            0,
+            1,
+            0
+          ],
+          "code": 55144522
+        },
+        {
+          "kind": "identity",
+          "seat": 0,
+          "slot": [
+            0,
+            1,
+            0
+          ],
+          "code": 0
+        },
+        {
+          "kind": "public",
+          "slot": [
+            0,
+            1,
+            0
+          ],
+          "value": false
+        }
+      ]
+    }
+  ]
+}

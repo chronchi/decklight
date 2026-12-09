@@ -1,0 +1,33 @@
+{
+ "source": "engine/obs.py:262-270 (chain rows) + core/playerop.cpp:345-379 MSG_CHAINING; the client trace is the filtered MSG_CHAINING codes",
+ "cases": [
+  {
+   "name": "equal",
+   "obs_chain": [[2, 111, 0, 1, 0], [5, 222, 0, 2, 0]],
+   "chain_mask": [true, true],
+   "client_trace": [111, 222],
+   "expect": {"checked": true, "mismatches": [], "links": 2}
+  },
+  {
+   "name": "hidden_code_mismatch",
+   "obs_chain": [[2, 111, 0, 1, 0], [5, 999, 0, 2, 0]],
+   "chain_mask": [true, true],
+   "client_trace": [111, 222],
+   "expect": {"checked": true, "mismatches": [1], "links": 2}
+  },
+  {
+   "name": "length_mismatch_not_checked",
+   "obs_chain": [[2, 111, 0, 1, 0], [5, 222, 0, 2, 0]],
+   "chain_mask": [true, true],
+   "client_trace": [111],
+   "expect": {"checked": false, "mismatches": [], "links": 2}
+  },
+  {
+   "name": "empty_chain",
+   "obs_chain": [[0, 0, 0, 0, 0]],
+   "chain_mask": [false],
+   "client_trace": [],
+   "expect": {"checked": true, "mismatches": [], "links": 0}
+  }
+ ]
+}

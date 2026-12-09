@@ -1,4 +1,4 @@
-# Generated pool decks (scripts/build_decks.py)
+# Generated pool decks (scripts/data/build_decks.py)
 
 | deck | archetype | era | split | main | extra | plan |
 |---|---|---|---|---|---|---|

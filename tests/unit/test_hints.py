@@ -11,6 +11,7 @@ import random
 from pathlib import Path
 
 import numpy as np
+import pytest
 from starlette.testclient import TestClient
 
 from decklight.analysis.hints import compute_hint
@@ -21,6 +22,15 @@ from decklight.web.server import create_app
 FIXTURE = Path("tests/fixtures/web/mitsurugi-20261016")
 FIXTURES = Path("tests/fixtures/decks")
 TOKEN = "test-token"
+REPO = Path(__file__).resolve().parents[2]
+
+
+@pytest.fixture(autouse=True)
+def _shipped_bundles_only(monkeypatch):
+    """`config/bots/` (in git) only: a stale gitignored bundle in `bots/` must not fail the server."""
+    import decklight.play.bundle as play_bundle
+
+    monkeypatch.setattr(play_bundle, "DEFAULT_BUNDLE_DIRS", (REPO / "config" / "bots",))
 
 
 class _FakeCalib:

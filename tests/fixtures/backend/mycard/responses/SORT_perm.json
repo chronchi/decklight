@@ -1,0 +1,46 @@
+{
+ "canonical": {
+  "args": [
+   [
+    2,
+    0,
+    1
+   ]
+  ],
+  "fn": "sort"
+ },
+ "canonical_hex": "020001",
+ "form": "sort",
+ "message": {
+  "cards": [
+   [
+    71,
+    0,
+    2,
+    0
+   ],
+   [
+    72,
+    0,
+    2,
+    1
+   ],
+   [
+    73,
+    0,
+    2,
+    2
+   ]
+  ],
+  "class": "SortCards",
+  "player": 0
+ },
+ "name": "SORT_perm",
+ "native_hex": "020001",
+ "native_len": 3,
+ "sources": [
+  "data/cache/mycard/src/core/playerop.cpp:765-781",
+  "data/cache/mycard/src/ygopro/gframe/event_handler.cpp:772-780"
+ ],
+ "why": "SORT_CARD is one rank per card (a permutation)."
+}

@@ -365,13 +365,19 @@ def test_udp_discovery():
     try:
         listener = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         listener.bind(("127.0.0.1", P.DISCOVERY_REPLY_PORT))
-        listener.settimeout(5)
+        listener.settimeout(0.5)
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.sendto(struct.pack("<H", P.NETWORK_CLIENT_ID), ("127.0.0.1", P.DISCOVERY_PORT))
-        # Discovery ports are fixed, so a host in another xdist worker may answer too: wait for ours.
-        deadline = time.monotonic() + 5
+        # Discovery ports are fixed, so a host in another xdist worker may answer too, and a UDP
+        # datagram can be lost (or consumed by another worker's listener). Keep asking until this
+        # host's own reply arrives; UDP loss is not a failure.
+        deadline = time.monotonic() + 20
         while True:
-            data, _ = listener.recvfrom(512)
+            s.sendto(struct.pack("<H", P.NETWORK_CLIENT_ID), ("127.0.0.1", P.DISCOVERY_PORT))
+            try:
+                data, _ = listener.recvfrom(512)
+            except socket.timeout:
+                assert time.monotonic() < deadline, "no discovery reply from this host"
+                continue
             assert struct.unpack_from("<H", data)[0] == P.NETWORK_SERVER_ID
             if struct.unpack_from("<H", data, 4)[0] == port:
                 break

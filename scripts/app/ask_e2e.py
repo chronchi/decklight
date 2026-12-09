@@ -18,8 +18,8 @@ from pathlib import Path
 import websockets
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from room_gate import start_server  # noqa: E402
+sys.path.insert(0, str(ROOT))
+from scripts.app.room_gate import start_server  # noqa: E402
 
 
 def fail(msg: str) -> None:
@@ -112,7 +112,7 @@ def main() -> int:
     a = ap.parse_args()
     ask_dir = a.run_dir / "ask"
     shutil.rmtree(ask_dir, ignore_errors=True)
-    import room_gate
+    from scripts.app import room_gate
 
     orig = room_gate.subprocess.Popen
 

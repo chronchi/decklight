@@ -1,8 +1,9 @@
 use std::path::PathBuf;
 
 fn main() {
-    // One data archive per unit (scripts/app/build_app_assets.py), each with its own content id, is embedded in the
-    // app library; the app unpacks only the units whose id changed. `web` comes first in assets.json.
+    // One data archive per unit (scripts/app/build_app_assets.py), each with its own content id and its own startup
+    // phase, is embedded in the app library; the app unpacks only the units whose id changed. `web` comes first in
+    // assets.json (phase "shell"), the `bot` units last.
     let dir = std::env::var("DECKLIGHT_ASSETS_DIR").map(PathBuf::from).unwrap_or_else(|_| {
         PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../../data/cache/app/apk")
     });
@@ -22,15 +23,27 @@ fn main() {
         let id = u["id"].as_str().expect("unit id");
         let archive = dir.join(u["archive"].as_str().expect("unit archive"));
         assert!(archive.is_file(), "no {}: run scripts/app/build_app_assets.py first", archive.display());
-        let remove = u["remove"]
-            .as_array()
-            .expect("unit remove")
-            .iter()
-            .map(|r| format!("{:?}", r.as_str().expect("remove path")))
-            .collect::<Vec<_>>()
-            .join(", ");
+        let phase = match u["phase"].as_str().expect("unit phase") {
+            "shell" => "Phase::Shell",
+            "library" => "Phase::Library",
+            "bot" => "Phase::Bot",
+            other => panic!("unit {name}: unknown phase {other:?} in {}", manifest_path.display()),
+        };
+        let list = |key: &str| {
+            u[key]
+                .as_array()
+                .unwrap_or_else(|| panic!("unit {name}: no {key} list in {}", manifest_path.display()))
+                .iter()
+                .map(|r| format!("{:?}", r.as_str().expect("path")))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let remove = list("remove");
+        let required = list("required");
+        assert!(!required.is_empty(), "unit {name}: empty required list in {}", manifest_path.display());
         code.push_str(&format!(
-            "    crate::assets::Unit {{ name: {name:?}, id: {id:?}, remove: &[{remove}], archive: include_bytes!({:?}) }},\n",
+            "    crate::assets::Unit {{ name: {name:?}, id: {id:?}, phase: crate::assets::{phase}, \
+             remove: &[{remove}], required: &[{required}], archive: include_bytes!({:?}) }},\n",
             archive.canonicalize().unwrap().to_string_lossy()
         ));
         println!("cargo:rerun-if-changed={}", archive.display());

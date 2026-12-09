@@ -2,7 +2,7 @@
 
 Compares against the per-step Python loop: identical obs (every array), done/winner,
 choices/decisions/history, plus Determinizer.sample bit-identity old vs new, a GIL
-parallelism check, and a micro benchmark (also printed by scripts/audit/replay_bench.py).
+parallelism check, and a micro benchmark (also printed by an internal benchmark).
 """
 
 import os
@@ -209,6 +209,17 @@ def test_replay_releases_gil(engine, decks):
     """Two threads replaying a long prefix take < 1.6x one thread (GIL released)."""
     if (os.cpu_count() or 0) < 2:
         pytest.skip("needs >= 2 cores")
+    # A speedup measurement needs idle cores: under the default `-n 4` the 4 workers already fill this
+    # laptop's 4 cores and two more threads cannot run in parallel whatever the GIL does (measured 1.79x
+    # with the box busy, 1.2x idle). Skip with the command that measures it, never a wrong verdict.
+    cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 1)
+    load = os.getloadavg()[0] if hasattr(os, "getloadavg") else 0.0
+    # The load average lags by a minute, so the suite's own workers are not seen yet when this test starts early
+    # (failed 0.66 s vs 0.64 s under -n 4 with load 1.2, 2026-11-25): never measure inside an xdist worker.
+    if load > 0.75 * cores or os.environ.get("PYTEST_XDIST_WORKER"):
+        pytest.skip(f"box busy (load {load:.1f} on {cores} cores): a parallel-speedup measurement needs "
+                    f"idle cores; run it alone: uv run pytest tests/unit/test_cpp_replay.py::"
+                    f"test_replay_releases_gil -n 0")
     cfg = _cfgs(decks)[0]
     prefix, _ = _random_prefix(engine, cfg, seed=7, length=400)
     assert len(prefix) >= 100

@@ -7,8 +7,8 @@ dist/
 .pytest_cache/
 .ruff_cache/
 # Large or derived artifacts live outside git (master copy on this laptop, see AGENTS.md)
-data/
-runs/
+/data/
+/runs/
 # Shared JS/Rust deck-legality vectors are source, not the large data/ tree.
 !/tests/data/
 # User bot bundles (shipped examples live in config/bots/)
@@ -29,3 +29,11 @@ rust/**/target/
 
 # On-device models and the describe model when the server runs from the repo (laptop)
 /models/
+
+# HiGHS: third-party C++ source, fetched by scripts/dev/fetch_highs.sh (belief builds only)
+third_party/tsoj-belief/HiGHS/
+docs/explainers/node_modules/
+
+# Card-pack update source for dogfood builds (private URL; never committed)
+config/app/pack_source.json
+

@@ -1,0 +1,45 @@
+[package]
+name = "decklight-search"
+description = "Deterministic building blocks of the product search (CPython random, loop guard, selection, honest rule, determinizer), bit-identical to the Python oracle"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[lib]
+name = "decklight_search"
+path = "src/lib.rs"
+
+[[bin]]
+name = "search_parts_dump"
+path = "src/bin/search_parts_dump.rs"
+
+[[bin]]
+name = "product_games"
+path = "src/bin/product_games.rs"
+
+[dependencies]
+decklight-core = { path = "../decklight-core" }
+decklight-cards = { path = "../decklight-cards" }
+decklight-edopro = { path = "../decklight-edopro" }
+decklight-onnx = { path = "../decklight-onnx" }
+decklight-view = { path = "../decklight-view" }
+ygoenv-sys = { path = "../../ygoenv-sys" }
+sha2 = "0.10"
+flate2 = "1.1"
+serde_json = "1"
+# The belief reconstruction's in-process entry points (`OCG_ExtBelief*`) live in libocgcore_rs.so,
+# which the Rust-core env library links; belief_world opens it by path (never statically).
+libloading = "0.8"
+
+[features]
+# Drive the Rust-core env beside the static C++ one in the same binary (`ygoenv_sys::rs::RustCore`, the
+# shared-engine plan's reality/world split): the product loop's reality duel stays on the static C++ env and the
+# belief worlds need the Rust core. Feature-gated so the default build (and `cargo test`) keeps only the C++ env;
+# build the bin with `--features dyn-rust-core` when the loop can branch from an adopted world.
+dyn-rust-core = ["ygoenv-sys/dyn-rust-core"]
+
+[dev-dependencies]
+# The parity gate drives the real Rust-core env library (`ygoenv_sys::rs::RustCore`), which is behind
+# this feature; enabling it here keeps `cargo test -p decklight-search` runnable without changing
+# release builds.
+ygoenv-sys = { path = "../../ygoenv-sys", features = ["dyn-rust-core"] }

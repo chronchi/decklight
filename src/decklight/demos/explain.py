@@ -1,4 +1,4 @@
-"""Explain a failed line's deepest verifier path (moved out of scripts/explain_line.py).
+"""Explain a failed line's deepest verifier path (moved out of scripts/train/explain_line.py).
 
 `explain_failure` returns the text the script prints today, so the script is a
 thin wrapper with identical output.

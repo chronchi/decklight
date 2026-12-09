@@ -3,7 +3,7 @@
 //!   does with `cat`), from the same 26 sources;
 //! - ygopro-core (the 16 sources of its meson.build, C++17, no RTTI), statically;
 //! - our C++ env (`cpp/ygoenv`: engine, decision, env, vecenv) and its C ABI (`capi.cpp`), C++20.
-//! The core's tree must already carry our patches (`scripts/build_core.sh` applies them); the build fails loudly if not.
+//! The core's tree must already carry our patches (`scripts/dev/build_core.sh` applies them); the build fails loudly if not.
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -31,7 +31,7 @@ fn main() {
     let constants = fs::read_to_string(core.join("ocgapi_constants.h")).expect("third_party/ygopro-core missing: run git submodule update --init --recursive");
     assert!(
         constants.contains("QUERY_CARDID"),
-        "ygopro-core is not patched: run scripts/patch_core.sh (it applies third_party/patches)"
+        "ygopro-core is not patched: run scripts/dev/patch_core.sh (it applies third_party/patches)"
     );
 
     // Lua: prepend the customisation header and compile as C++, like EDOPro.

@@ -96,5 +96,5 @@ vacuous, too_skipped, trivial), % inferred choices per verified line, search nod
   first match; step cards accept any match as anchor; materials/targets add all matches to the stated set;
   generic results and requires are dropped from the checks. Descriptions with no archetype/attribute
   constraint ("lock monster") stay unresolved, so the line is rejected.
-- **Diagnosis.** Failed verdicts carry the path to the deepest step reached; `scripts/explain_line.py` replays it
+- **Diagnosis.** Failed verdicts carry the path to the deepest step reached; `scripts/train/explain_line.py` replays it
   and prints the zones and options at the dead end.

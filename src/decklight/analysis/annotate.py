@@ -105,7 +105,7 @@ def eval_entry(e: dict) -> dict:
             significant = regret >= 2 * se
         else:
             # No spread across worlds: any positive gap counts as significant.
-            # Capped like scripts/audit/search_override_se.py (99.0), not inf,
+            # Capped like scripts/eval/audit/search_override_se.py (99.0), not inf,
             # so the JSON output stays finite.
             gap_se_ratio = 99.0 if regret > 0 else 0.0
             significant = regret > 0

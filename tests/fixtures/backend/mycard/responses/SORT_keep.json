@@ -1,0 +1,35 @@
+{
+ "canonical": {
+  "args": [
+   null
+  ],
+  "fn": "sort"
+ },
+ "canonical_hex": "ff",
+ "form": "sort_keep",
+ "message": {
+  "cards": [
+   [
+    71,
+    0,
+    2,
+    0
+   ],
+   [
+    72,
+    0,
+    2,
+    1
+   ]
+  ],
+  "class": "SortCards",
+  "player": 0
+ },
+ "name": "SORT_keep",
+ "native_hex": "ff",
+ "native_len": 1,
+ "sources": [
+  "data/cache/mycard/src/core/playerop.cpp:765-788"
+ ],
+ "why": "0xff keeps the default order; legal natively, no canonical Option today."
+}

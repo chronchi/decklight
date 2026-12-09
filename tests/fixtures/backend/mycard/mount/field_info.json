@@ -1,0 +1,30 @@
+{
+ "source": "data/cache/mycard/src/core/ocgapi.cpp:310-350 (pinned oracle 1b949fe5...); bytes assembled by hand from that writer",
+ "hex": "a203401f0000010100000000000000010500000000000000230500000f00581b00000101010000000000000000000000000000280500030f0101efcdab000108020500040110000000",
+ "expect": {
+  "rule": 3,
+  "lp": [8000, 7000],
+  "mzone": [
+   [{"position": 1, "overlays": 0}, null, null, null, null, null, null],
+   [{"position": 1, "overlays": 1}, null, null, null, null, null, null]
+  ],
+  "szone": [
+   [{"position": 5, "overlays": 0}, null, null, null, null, null, null, null],
+   [null, null, null, null, null, null, null, null]
+  ],
+  "counts": [[35, 5, 0, 0, 15, 0], [40, 5, 0, 3, 15, 1]],
+  "chain": [
+   {
+    "code": 11259375,
+    "controller": 1,
+    "location": 8,
+    "sequence": 2,
+    "position": 5,
+    "triggering_controller": 0,
+    "triggering_location": 4,
+    "triggering_sequence": 1,
+    "description": 16
+   }
+  ]
+ }
+}

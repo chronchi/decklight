@@ -19,6 +19,8 @@ struct ygo_engine {
 struct ygo_env {
   ygo::Env env;
   ygo_env(ygo::Engine& e, ygo::DuelConfig c, bool auto_single) : env(e, std::move(c), auto_single) {}
+  // Belief worlds: an env already built by `ygo::Env::adopt` (the new owner of the adopted duel).
+  explicit ygo_env(std::unique_ptr<ygo::Env> adopted) : env(std::move(*adopted)) {}
 };
 
 struct ygo_decision {
@@ -35,9 +37,37 @@ void copy_err(const char* msg, char* err, size_t len) {
 
 std::vector<uint32_t> vec(const uint32_t* p, size_t n) { return n ? std::vector<uint32_t>(p, p + n) : std::vector<uint32_t>{}; }
 
+// Hex string (NUL-terminated) -> bytes; false on an odd length or a non-hex character.
+bool parse_hex(const char* h, std::vector<uint8_t>& out) {
+  if (!h) return false;
+  const size_t n = std::strlen(h);
+  if (n % 2) return false;
+  out.resize(n / 2);
+  auto nibble = [](char c) -> int {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+  };
+  for (size_t i = 0; i < out.size(); ++i) {
+    const int a = nibble(h[2 * i]), b = nibble(h[2 * i + 1]);
+    if (a < 0 || b < 0) return false;
+    out[i] = static_cast<uint8_t>((a << 4) | b);
+  }
+  return true;
+}
+
 }  // namespace
 
 extern "C" {
+
+const char* ygo_core_name(void) {
+#ifdef YGOENV_RUST
+  return "rust";
+#else
+  return "cpp";
+#endif
+}
 
 uint32_t ygo_obs_version(void) { return ygo::OBS_VERSION; }
 size_t ygo_obs_size(void) { return sizeof(Obs); }
@@ -148,6 +178,90 @@ ygo_env* ygo_env_new(ygo_engine* e, const uint32_t* main0, size_t n_main0, const
 }
 
 void ygo_env_free(ygo_env* env) { delete env; }
+
+size_t ygo_env_viewer_book(const ygo_env* env, uint8_t* buf, size_t cap) {
+  if (!env || !env->env.has_duel()) return 0;
+  try {
+    ygo::Bytes b = env->env.viewer_book();
+    if (buf && cap >= b.size()) std::memcpy(buf, b.data(), b.size());
+    return b.size();
+  } catch (...) {
+    return 0;  // no err channel: the caller treats 0 as "no book" and fails loud
+  }
+}
+
+ygo_env* ygo_env_adopt_book(ygo_engine* e, const uint32_t* main0, size_t n_main0, const uint32_t* extra0,
+                            size_t n_extra0, const uint32_t* main1, size_t n_main1, const uint32_t* extra1,
+                            size_t n_extra1, uint64_t seed, uint64_t flags, uint32_t lp, uint32_t hand,
+                            uint32_t draw, const uint64_t* seed_state, size_t n_seed_state,
+                            const uint8_t* team_order, size_t n_team_order, int edopro_add, const uint8_t* book,
+                            size_t book_len, int32_t viewer, uint64_t handle, const char* pending_hex,
+                            int auto_single, char* err, size_t err_len) {
+  try {
+    if (!e) throw std::runtime_error("no engine");
+    ygo::DuelConfig c;
+    c.main0 = vec(main0, n_main0);
+    c.extra0 = vec(extra0, n_extra0);
+    c.main1 = vec(main1, n_main1);
+    c.extra1 = vec(extra1, n_extra1);
+    c.seed = seed;
+    c.flags = flags;
+    c.lp = lp;
+    c.hand = hand;
+    c.draw = draw;
+    if (seed_state && n_seed_state == 4) {
+      std::memcpy(c.seed_state, seed_state, sizeof(c.seed_state));
+      c.seed_state_set = true;
+    }
+    if (team_order && n_team_order == 2) {
+      c.team_order[0] = team_order[0];
+      c.team_order[1] = team_order[1];
+    }
+    c.edopro_add = edopro_add != 0;
+    ygo::Bytes b;
+    if (book && book_len) b.assign(book, book + book_len);
+    std::vector<uint8_t> pending;
+    if (!parse_hex(pending_hex, pending)) throw std::runtime_error("adopt: pending prompt is not hex");
+    // `Env::adopt` takes the prompt as hex; pass the caller's string (parse_hex above only validates it).
+    std::string pending_s(pending_hex ? pending_hex : "");
+    ygo::Obs obs;
+    std::unique_ptr<ygo::Env> adopted =
+        ygo::Env::adopt(e->engine, std::move(c), b, viewer, handle, pending_s, auto_single != 0, obs);
+    return new ygo_env(std::move(adopted));
+  } catch (const std::exception& ex) {
+    copy_err(ex.what(), err, err_len);
+  } catch (...) {
+    copy_err("unknown C++ exception", err, err_len);
+  }
+  return nullptr;
+}
+
+ygo_env* ygo_env_clone(const ygo_env* env, char* err, size_t err_len) {
+  try {
+    if (!env) throw std::runtime_error("no env");
+    if (!env->env.has_duel()) throw std::runtime_error("clone: no duel (reset not called)");
+    std::unique_ptr<ygo::Env> copy = env->env.clone();
+    return new ygo_env(std::move(copy));
+  } catch (const std::exception& ex) {
+    copy_err(ex.what(), err, err_len);
+  } catch (...) {
+    copy_err("unknown C++ exception", err, err_len);
+  }
+  return nullptr;
+}
+
+size_t ygo_env_hand_floating(const ygo_env* env, int32_t p, uint32_t* out, size_t cap) {
+  if (!env || !env->env.has_duel() || p < 0 || p > 1) return 0;
+  try {
+    std::vector<uint32_t> codes = env->env.hand_floating(p);
+    size_t n = codes.size();
+    size_t k = n < cap ? n : cap;
+    if (out) std::memcpy(out, codes.data(), k * sizeof(uint32_t));
+    return n;
+  } catch (...) {
+    return 0;  // no err channel: the caller treats 0 as "nothing floating"
+  }
+}
 
 int ygo_env_reset(ygo_env* env, void* obs, char* err, size_t err_len) {
   try {

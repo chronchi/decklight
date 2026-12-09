@@ -19,12 +19,14 @@ the app loads it from YGOPRODeck when shown, or not at all if you turn it off.
        libayatana-appindicator3-dev librsvg2-dev
    ```
    Then [Rust](https://rustup.rs) and [uv](https://docs.astral.sh/uv/), if you don't have them.
-2. The source, with its submodules, and the model bundle (checksum-verified):
+2. The source, with its submodules, the model bundle and the card pack (all checksum-verified):
    ```bash
    git clone --recursive https://github.com/chronchi/decklight.git
    cd decklight
-   scripts/fetch_release.sh
+   scripts/release/fetch_release.sh
    ```
+   The script also installs the Linux core libraries from the `decklight-serve` asset into `build/rust/`, so the
+   desktop install ships the playing bot; a checkout that already has them is left unchanged.
 3. Build and install the app for your user (no sudo):
    ```bash
    rust/app/install_linux.sh
@@ -34,6 +36,19 @@ the app loads it from YGOPRODeck when shown, or not at all if you turn it off.
 
 Android: `rust/app/build_android.sh` builds the APK (a developer build for now). Other ways to play, from EDOPro or as a
 bot in a room: [docs/guide/bots.md](docs/guide/bots.md).
+
+## Release files
+The v0.4.0 release carries six assets and their checksums:
+- `decklight-v0.4.0-arm64.apk` — the Android app, with the product bot;
+- `decklight-models-v0.4.0.tar.gz` — the policy, value net and card embeddings the install fetches;
+- `decklight-cardpack-v0.4.0.zip` — the card-data update, which also carries the opponent-deck prior;
+- `decklight-cli-v0.4.0-linux-x86_64.tar.gz` — the `decklight` and `decklight-analyze` binaries with their data;
+- `decklight-serve-v0.4.0-linux-x86_64.tar.gz` — the belief-search server and the Linux core libraries the desktop
+  install uses;
+- `decklight-skill-v0.4.0.zip` — the game-analysis skill for Claude Code, Codex and OpenCode.
+
+`SHA256SUMS` covers all six. `fetch_release.sh` verifies `release/MODELS-v0.4.0.sha256`,
+`release/CARDPACK-v0.4.0.sha256` and `release/SERVE-v0.4.0.sha256` before extracting anything.
 
 ## The bot
 A learned policy proposes moves and a learned value net judges positions. On top of them, an honest search samples only

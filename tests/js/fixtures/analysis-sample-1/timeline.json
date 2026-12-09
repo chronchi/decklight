@@ -1,0 +1,1029 @@
+{
+ "summary": {
+  "record": "sample-1",
+  "seat": 0,
+  "from_turn": 1,
+  "to_turn": 4,
+  "turns": [
+   {
+    "turn": 1,
+    "turn_player": 0,
+    "lp_start": [
+     8000,
+     8000
+    ],
+    "lp_end": [
+     8000,
+     8000
+    ],
+    "lines": [
+     {
+      "kind": "draw",
+      "text": "seat 0 draws 5",
+      "cards": [
+       {
+        "seen": "own",
+        "controller": 0,
+        "location": 2,
+        "sequence": 0,
+        "position": 10,
+        "code": 8240199,
+        "name": "Sage with Eyes of Blue"
+       },
+       {
+        "seen": "own",
+        "controller": 0,
+        "location": 2,
+        "sequence": 0,
+        "position": 10,
+        "code": 10045474,
+        "name": "Infinite Impermanence"
+       },
+       {
+        "seen": "own",
+        "controller": 0,
+        "location": 2,
+        "sequence": 0,
+        "position": 10,
+        "code": 97268402,
+        "name": "Effect Veiler"
+       },
+       {
+        "seen": "own",
+        "controller": 0,
+        "location": 2,
+        "sequence": 0,
+        "position": 10,
+        "code": 38517737,
+        "name": "Blue-Eyes Alternative White Dragon"
+       },
+       {
+        "seen": "own",
+        "controller": 0,
+        "location": 2,
+        "sequence": 0,
+        "position": 10,
+        "code": 17947697,
+        "name": "Maiden of White"
+       }
+      ],
+      "player": 0
+     },
+     {
+      "kind": "draw",
+      "text": "seat 1 draws 5 (codes hidden)",
+      "player": 1
+     },
+     {
+      "kind": "phase",
+      "text": "draw"
+     },
+     {
+      "kind": "phase",
+      "text": "standby"
+     },
+     {
+      "kind": "phase",
+      "text": "main1"
+     },
+     {
+      "kind": "decision",
+      "step": {
+       "turn": 1,
+       "seat": 0,
+       "k": 0
+      },
+      "text": "decides: own_main (9 options), picks summon Sage with Eyes of Blue"
+     },
+     {
+      "kind": "decision",
+      "step": {
+       "turn": 1,
+       "seat": 0,
+       "k": 1
+      },
+      "text": "decides: other (5 options), picks place #0"
+     },
+     {
+      "kind": "summon",
+      "step": {
+       "turn": 1,
+       "seat": 0,
+       "k": 1
+      },
+      "text": "summons Sage with Eyes of Blue",
+      "cards": [
+       {
+        "seen": "public",
+        "controller": 0,
+        "location": 4,
+        "sequence": 1,
+        "position": 1,
+        "code": 8240199,
+        "name": "Sage with Eyes of Blue"
+       }
+      ]
+     },
+     {
+      "kind": "decision",
+      "step": {
+       "turn": 1,
+       "seat": 0,
+       "k": 2
+      },
+      "text": "decides: own_chain (1 options), picks pass #0"
+     },
+     {
+      "kind": "decision",
+      "step": {
+       "turn": 1,
+       "seat": 0,
+       "k": 4
+      },
+      "text": "decides: yesno (2 options), picks yes Sage with Eyes of Blue"
+     },
+     {
+      "kind": "activation",
+      "step": {
+       "turn": 1,
+       "seat": 0,
+       "k": 4
+      },
+      "text": "activates Sage with Eyes of Blue (chain 1)",
+      "cards": [
+       {
+        "seen": "public",
+        "controller": 0,
+        "location": 4,
+        "sequence": 1,
+        "position": 1,
+        "code": 8240199,
+        "name": "Sage with Eyes of Blue"
+       }
+      ]
+     },
+     {
+      "kind": "decision",
+      "step": {
+       "turn": 1,
+       "seat": 0,
+       "k": 6
+      },
+      "text": "decides: own_chain (1 options), picks pass #0"
+     },
+     {
+      "kind": "chain",
+      "step": {
+       "turn": 1,
+       "seat": 0,
+       "k": 6
+      },
+      "text": "chain link 1 resolves"
+     },
+     {
+      "kind": "decision",
+      "step": {
+       "turn": 1,
+       "seat": 0,
+       "k": 7
+      },
+      "text": "decides: select (4 options), picks select Maiden of White"
+     },
+     {
+      "kind": "decision",
+      "step": {
+       "turn": 1,
+       "seat": 0,
+       "k": 8
+      },
+      "text": "decides: own_chain (1 options), picks pass #0"
+     },
+     {
+      "kind": "decision",
+      "step": {
+       "turn": 1,
+       "seat": 0,
+       "k": 10
+      },
+      "text": "decides: own_main (7 options), picks activate Maiden of White"
+     },
+     {
+      "kind": "activation",
+      "step": {
+       "turn": 1,
+       "seat": 0,
+       "k": 10
+      },
+      "text": "activates Maiden of White (chain 1)",
+      "cards": [
+       {
+        "seen": "own",
+        "controller": 0,
+        "location": 2,
+        "sequence": 4,
+        "position": 10,
+        "code": 17947697,
+        "name": "Maiden of White"
+       }
+      ]
+     },
+     {
+      "kind": "decision",
+      "step": {
+       "turn": 1,
+       "seat": 0,
+       "k": 12
+      },
+      "text": "decides: own_chain (1 options), picks pass #0"
+     },
+     {
+      "kind": "chain",
+      "step": {
+       "turn": 1,
+       "seat": 0,
+       "k": 12
+      },
+      "text": "chain link 1 resolves"
+     },
+     {
+      "kind": "decision",
+      "step": {
+       "turn": 1,
+       "seat": 0,
+       "k": 13
+      },
+      "text": "decides: select (2 options), picks select True Light"
+     },
+     "... 68 more"
+    ]
+   },
+   {
+    "turn": 2,
+    "turn_player": 1,
+    "lp_start": [
+     8000,
+     8000
+    ],
+    "lp_end": [
+     3200,
+     8000
+    ],
+    "lines": [
+     {
+      "kind": "phase",
+      "text": "draw"
+     },
+     {
+      "kind": "draw",
+      "text": "seat 1 draws 1 (codes hidden)",
+      "player": 1
+     },
+     {
+      "kind": "decision",
+      "step": {
+       "turn": 2,
+       "seat": 0,
+       "k": 79
+      },
+      "text": "decides: opp_chain (2 options), picks activate True Light"
+     },
+     {
+      "kind": "activation",
+      "step": {
+       "turn": 2,
+       "seat": 0,
+       "k": 79
+      },
+      "text": "activates True Light (chain 1)",
+      "cards": [
+       {
+        "seen": "public",
+        "controller": 0,
+        "location": 8,
+        "sequence": 3,
+        "position": 5,
+        "code": 62089826,
+        "name": "True Light"
+       }
+      ]
+     },
+     {
+      "kind": "activation",
+      "step": {
+       "turn": 2,
+       "seat": 0,
+       "k": 79
+      },
+      "text": "activates Mulcharmy Fuwalos (chain 2)",
+      "cards": [
+       {
+        "seen": "revealed",
+        "controller": 1,
+        "location": 2,
+        "sequence": 4,
+        "position": 10,
+        "code": 42141493,
+        "name": "Mulcharmy Fuwalos"
+       }
+      ]
+     },
+     {
+      "kind": "decision",
+      "step": {
+       "turn": 2,
+       "seat": 0,
+       "k": 81
+      },
+      "text": "decides: opp_chain (1 options), picks pass #0"
+     },
+     {
+      "kind": "chain",
+      "step": {
+       "turn": 2,
+       "seat": 0,
+       "k": 81
+      },
+      "text": "chain link 2 resolves"
+     },
+     {
+      "kind": "chain",
+      "step": {
+       "turn": 2,
+       "seat": 0,
+       "k": 81
+      },
+      "text": "chain link 1 resolves"
+     },
+     {
+      "kind": "decision",
+      "step": {
+       "turn": 2,
+       "seat": 0,
+       "k": 83
+      },
+      "text": "decides: select (5 options), picks select Wishes for Eyes of Blue"
+     },
+     {
+      "kind": "decision",
+      "step": {
+       "turn": 2,
+       "seat": 0,
+       "k": 84
+      },
+      "text": "decides: other (3 options), picks place #0"
+     },
+     {
+      "kind": "set",
+      "step": {
+       "turn": 2,
+       "seat": 0,
+       "k": 84
+      },
+      "text": "sets a set card",
+      "cards": [
+       {
+        "seen": "hidden",
+        "controller": 0,
+        "location": 8,
+        "sequence": 0,
+        "position": 10
+       }
+      ]
+     },
+     {
+      "kind": "decision",
+      "step": {
+       "turn": 2,
+       "seat": 0,
+       "k": 86
+      },
+      "text": "decides: opp_chain (1 options), picks pass #0"
+     },
+     {
+      "kind": "phase",
+      "text": "standby"
+     },
+     {
+      "kind": "phase",
+      "text": "main1"
+     },
+     {
+      "kind": "activation",
+      "step": {
+       "turn": 2,
+       "seat": 0,
+       "k": 86
+      },
+      "text": "activates Fallen of the White Dragon (chain 1)",
+      "cards": [
+       {
+        "seen": "revealed",
+        "controller": 1,
+        "location": 2,
+        "sequence": 2,
+        "position": 10,
+        "code": 73819701,
+        "name": "Fallen of the White Dragon"
+       }
+      ]
+     },
+     {
+      "kind": "decision",
+      "step": {
+       "turn": 2,
+       "seat": 0,
+       "k": 89
+      },
+      "text": "decides: opp_chain (1 options), picks pass #0"
+     },
+     {
+      "kind": "chain",
+      "step": {
+       "turn": 2,
+       "seat": 0,
+       "k": 89
+      },
+      "text": "chain link 1 resolves"
+     },
+     {
+      "kind": "summon",
+      "step": {
+       "turn": 2,
+       "seat": 0,
+       "k": 89
+      },
+      "text": "special summons Fallen of the White Dragon",
+      "cards": [
+       {
+        "seen": "public",
+        "controller": 1,
+        "location": 4,
+        "sequence": 1,
+        "position": 1,
+        "code": 73819701,
+        "name": "Fallen of the White Dragon"
+       }
+      ]
+     },
+     {
+      "kind": "activation",
+      "step": {
+       "turn": 2,
+       "seat": 0,
+       "k": 89
+      },
+      "text": "activates Fallen of the White Dragon (chain 1)",
+      "cards": [
+       {
+        "seen": "public",
+        "controller": 1,
+        "location": 4,
+        "sequence": 1,
+        "position": 1,
+        "code": 73819701,
+        "name": "Fallen of the White Dragon"
+       }
+      ]
+     },
+     {
+      "kind": "decision",
+      "step": {
+       "turn": 2,
+       "seat": 0,
+       "k": 94
+      },
+      "text": "decides: handtrap (3 options), picks activate Infinite Impermanence"
+     },
+     "... 30 more"
+    ]
+   },
+   {
+    "turn": 3,
+    "turn_player": 0,
+    "lp_start": [
+     3200,
+     8000
+    ],
+    "lp_end": [
+     3200,
+     8000
+    ],
+    "lines": [
+     {
+      "kind": "phase",
+      "text": "draw"
+     },
+     {
+      "kind": "draw",
+      "text": "seat 0 draws 1",
+      "cards": [
+       {
+        "seen": "own",
+        "controller": 0,
+        "location": 2,
+        "sequence": 0,
+        "position": 10,
+        "code": 97268402,
+        "name": "Effect Veiler"
+       }
+      ],
+      "player": 0
+     },
+     {
+      "kind": "phase",
+      "text": "standby"
+     },
+     {
+      "kind": "phase",
+      "text": "main1"
+     },
+     {
+      "kind": "activation",
+      "text": "activates Wishes for Eyes of Blue (chain 1)",
+      "cards": [
+       {
+        "seen": "public",
+        "controller": 0,
+        "location": 8,
+        "sequence": 0,
+        "position": 5,
+        "code": 80326401,
+        "name": "Wishes for Eyes of Blue"
+       }
+      ]
+     },
+     {
+      "kind": "activation",
+      "text": "activates Dracotail Flame (chain 2)",
+      "cards": [
+       {
+        "seen": "public",
+        "controller": 1,
+        "location": 8,
+        "sequence": 3,
+        "position": 5,
+        "code": 5431722,
+        "name": "Dracotail Flame"
+       }
+      ]
+     },
+     {
+      "kind": "chain",
+      "text": "chain link 2 resolves"
+     },
+     {
+      "kind": "draw",
+      "text": "seat 1 draws 1 (codes hidden)",
+      "player": 1
+     },
+     {
+      "kind": "chain",
+      "text": "chain link 1 resolves"
+     },
+     {
+      "kind": "activation",
+      "text": "activates Maiden of White (chain 1)",
+      "cards": [
+       {
+        "seen": "own",
+        "controller": 0,
+        "location": 2,
+        "sequence": 1,
+        "position": 10,
+        "code": 17947697,
+        "name": "Maiden of White"
+       }
+      ]
+     },
+     {
+      "kind": "chain",
+      "text": "chain link 1 resolves"
+     },
+     {
+      "kind": "activation",
+      "text": "activates True Light (chain 1)",
+      "cards": [
+       {
+        "seen": "public",
+        "controller": 0,
+        "location": 8,
+        "sequence": 0,
+        "position": 5,
+        "code": 62089826,
+        "name": "True Light"
+       }
+      ]
+     },
+     {
+      "kind": "activation",
+      "text": "activates Ghost Belle & Haunted Mansion (chain 2)",
+      "cards": [
+       {
+        "seen": "revealed",
+        "controller": 1,
+        "location": 2,
+        "sequence": 0,
+        "position": 10,
+        "code": 73642296,
+        "name": "Ghost Belle & Haunted Mansion"
+       }
+      ]
+     },
+     {
+      "kind": "chain",
+      "text": "chain link 2 resolves"
+     },
+     {
+      "kind": "chain",
+      "text": "chain link 1 resolves"
+     },
+     {
+      "kind": "activation",
+      "text": "activates Roar of the Blue-Eyed Dragons (chain 1)",
+      "cards": [
+       {
+        "seen": "public",
+        "controller": 0,
+        "location": 8,
+        "sequence": 3,
+        "position": 5,
+        "code": 17725109,
+        "name": "Roar of the Blue-Eyed Dragons"
+       }
+      ]
+     },
+     {
+      "kind": "chain",
+      "text": "chain link 1 resolves"
+     },
+     {
+      "kind": "summon",
+      "text": "special summons Blue-Eyes White Dragon",
+      "cards": [
+       {
+        "seen": "public",
+        "controller": 0,
+        "location": 4,
+        "sequence": 1,
+        "position": 4,
+        "code": 89631139,
+        "name": "Blue-Eyes White Dragon"
+       }
+      ]
+     },
+     {
+      "kind": "activation",
+      "text": "activates Maiden of White (chain 1)",
+      "cards": [
+       {
+        "seen": "public",
+        "controller": 0,
+        "location": 16,
+        "sequence": 3,
+        "position": 5,
+        "code": 17947697,
+        "name": "Maiden of White"
+       }
+      ]
+     },
+     {
+      "kind": "chain",
+      "text": "chain link 1 resolves"
+     },
+     "... 20 more"
+    ]
+   },
+   {
+    "turn": 4,
+    "turn_player": 1,
+    "lp_start": [
+     3200,
+     8000
+    ],
+    "lp_end": [
+     -2800,
+     8000
+    ],
+    "lines": [
+     {
+      "kind": "phase",
+      "text": "draw"
+     },
+     {
+      "kind": "draw",
+      "text": "seat 1 draws 1 (codes hidden)",
+      "player": 1
+     },
+     {
+      "kind": "activation",
+      "text": "activates True Light (chain 1)",
+      "cards": [
+       {
+        "seen": "public",
+        "controller": 0,
+        "location": 8,
+        "sequence": 0,
+        "position": 5,
+        "code": 62089826,
+        "name": "True Light"
+       }
+      ]
+     },
+     {
+      "kind": "chain",
+      "text": "chain link 1 resolves"
+     },
+     {
+      "kind": "summon",
+      "text": "special summons Blue-Eyes White Dragon",
+      "cards": [
+       {
+        "seen": "public",
+        "controller": 0,
+        "location": 4,
+        "sequence": 2,
+        "position": 4,
+        "code": 89631139,
+        "name": "Blue-Eyes White Dragon"
+       }
+      ]
+     },
+     {
+      "kind": "activation",
+      "text": "activates Maiden of White (chain 1)",
+      "cards": [
+       {
+        "seen": "public",
+        "controller": 0,
+        "location": 16,
+        "sequence": 10,
+        "position": 5,
+        "code": 17947697,
+        "name": "Maiden of White"
+       }
+      ]
+     },
+     {
+      "kind": "chain",
+      "text": "chain link 1 resolves"
+     },
+     {
+      "kind": "summon",
+      "text": "special summons Maiden of White",
+      "cards": [
+       {
+        "seen": "public",
+        "controller": 0,
+        "location": 4,
+        "sequence": 3,
+        "position": 4,
+        "code": 17947697,
+        "name": "Maiden of White"
+       }
+      ]
+     },
+     {
+      "kind": "phase",
+      "text": "standby"
+     },
+     {
+      "kind": "phase",
+      "text": "main1"
+     },
+     {
+      "kind": "summon",
+      "text": "summons Dracotail Lukias",
+      "cards": [
+       {
+        "seen": "public",
+        "controller": 1,
+        "location": 4,
+        "sequence": 2,
+        "position": 1,
+        "code": 75003700,
+        "name": "Dracotail Lukias"
+       }
+      ]
+     },
+     {
+      "kind": "activation",
+      "text": "activates Dracotail Lukias (chain 1)",
+      "cards": [
+       {
+        "seen": "public",
+        "controller": 1,
+        "location": 4,
+        "sequence": 2,
+        "position": 1,
+        "code": 75003700,
+        "name": "Dracotail Lukias"
+       }
+      ]
+     },
+     {
+      "kind": "chain",
+      "text": "chain link 1 resolves"
+     },
+     {
+      "kind": "activation",
+      "text": "activates Dracotail Faimena (chain 1)",
+      "cards": [
+       {
+        "seen": "revealed",
+        "controller": 1,
+        "location": 2,
+        "sequence": 1,
+        "position": 10,
+        "code": 1498449,
+        "name": "Dracotail Faimena"
+       }
+      ]
+     },
+     {
+      "kind": "chain",
+      "text": "chain link 1 resolves"
+     },
+     {
+      "kind": "summon",
+      "text": "special summons Dracotail Gulamel",
+      "cards": [
+       {
+        "seen": "public",
+        "controller": 1,
+        "location": 4,
+        "sequence": 5,
+        "position": 1,
+        "code": 79755671,
+        "name": "Dracotail Gulamel"
+       }
+      ]
+     },
+     {
+      "kind": "activation",
+      "text": "activates Dracotail Urgula (chain 1)",
+      "cards": [
+       {
+        "seen": "public",
+        "controller": 1,
+        "location": 16,
+        "sequence": 11,
+        "position": 5,
+        "code": 70871153,
+        "name": "Dracotail Urgula"
+       }
+      ]
+     },
+     {
+      "kind": "activation",
+      "text": "activates Dracotail Lukias (chain 2)",
+      "cards": [
+       {
+        "seen": "public",
+        "controller": 1,
+        "location": 16,
+        "sequence": 12,
+        "position": 5,
+        "code": 75003700,
+        "name": "Dracotail Lukias"
+       }
+      ]
+     },
+     {
+      "kind": "activation",
+      "text": "activates Dracotail Gulamel (chain 3)",
+      "cards": [
+       {
+        "seen": "public",
+        "controller": 1,
+        "location": 4,
+        "sequence": 5,
+        "position": 1,
+        "code": 79755671,
+        "name": "Dracotail Gulamel"
+       }
+      ]
+     },
+     {
+      "kind": "chain",
+      "text": "chain link 3 resolves"
+     },
+     "... 29 more"
+    ]
+   }
+  ]
+ },
+ "ref": {
+  "record": "sample-1",
+  "seat": 0,
+  "steps": [
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 0
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 1
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 1
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 2
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 4
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 4
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 6
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 6
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 7
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 8
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 10
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 10
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 12
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 12
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 13
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 14
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 15
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 15
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 17
+   },
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 17
+   }
+  ]
+ },
+ "block": {
+  "kind": "analysis_timeline",
+  "record": "sample-1",
+  "seat": 0,
+  "screen": "step 3e-3",
+  "from_turn": 1,
+  "to_turn": 4
+ }
+}

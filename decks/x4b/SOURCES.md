@@ -1,4 +1,4 @@
-# X4b tournament lists (scripts/x4b_lists.py)
+# X4b tournament lists (scripts/train/x4b_lists.py)
 
 Built 2026-10-28; 0 pages fetched. Only tournament lists. Held-out = the newest list of each fine-tuned archetype.
 

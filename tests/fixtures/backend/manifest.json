@@ -1,0 +1,621 @@
+{
+ "additional": {
+  "MSG_CONFIRM_EXTRATOP": {
+   "fixtures": [
+    "CONFIRM_EXTRATOP"
+   ],
+   "status": "verified",
+   "truth": false,
+   "truth_note": "Not a D row of 2b; listed because the confirm-list width (count u8 + 7-byte rows) is exercised by a real writer.",
+   "type": 42,
+   "writer": "libduel.cpp:1020-1040"
+  },
+  "MSG_LPUPDATE": {
+   "fixtures": [
+    "LPUPDATE"
+   ],
+   "status": "verified",
+   "truth": false,
+   "truth_note": "Same layout in both cores; pinned so a same-layout passthrough is not asserted from the walker alone.",
+   "type": 94,
+   "writer": "libduel.cpp:33-44"
+  },
+  "MSG_RETRY": {
+   "fixtures": [
+    "RETRY"
+   ],
+   "status": "verified",
+   "truth": false,
+   "truth_note": "One-byte frame after an illegal response; pins the shortest message.",
+   "type": 1,
+   "writer": "playerop.cpp:170-172"
+  },
+  "MSG_REVERSE_DECK": {
+   "fixtures": [
+    "REVERSE_DECK"
+   ],
+   "status": "verified",
+   "truth": false,
+   "truth_note": "No payload; exact one-byte frame is the coverage.",
+   "type": 37,
+   "writer": "processor.cpp:5069-5071"
+  }
+ },
+ "format": 1,
+ "live": {
+  "MSG_DECK_TOP": {
+   "obligation": "Operation-time top-card position for every DECK_TOP message offset from the accepted 1a.0 extension. Only the face-up-defence high bit exists in the MyCard bytes; any other position must be sourced, never inferred from a later top card.",
+   "status": "pending",
+   "type": 38,
+   "writer": "card.cpp:1592-1606; field.cpp:996-1005; processor.cpp:5075-5091"
+  },
+  "MSG_SWAP_GRAVE_DECK": {
+   "obligation": "Operation-time extra-deck count before insertions (excluding face-up Pendulums) per message offset from the accepted 1a.0 extension. The mask stays empty per the documented consumer contract; native EDOPro mask parity is not claimed.",
+   "status": "pending",
+   "type": 35,
+   "writer": "field.cpp:1105-1107"
+  }
+ },
+ "live-writer": {
+  "MSG_DECK_TOP": {
+   "closes_live": false,
+   "coverage": {
+    "sites": [
+     {
+      "file": "card.cpp",
+      "line": 1592,
+      "site": "card::xyz_overlay player 0 top",
+      "status": "pending",
+      "witness": null
+     },
+     {
+      "file": "card.cpp",
+      "line": 1604,
+      "site": "card::xyz_overlay player 1 top",
+      "status": "pending",
+      "witness": null
+     },
+     {
+      "file": "libcard.cpp",
+      "line": 3358,
+      "site": "Card.ReverseInDeck top",
+      "status": "witnessed",
+      "witness": "witness deck_top_high"
+     },
+     {
+      "file": "libduel.cpp",
+      "line": 997,
+      "site": "Duel.ConfirmDecktop",
+      "status": "pending",
+      "witness": null
+     },
+     {
+      "file": "operations.cpp",
+      "line": 390,
+      "site": "draw top",
+      "status": "pending",
+      "witness": null
+     },
+     {
+      "file": "operations.cpp",
+      "line": 4250,
+      "site": "sendto case 9 show_decktop loop",
+      "status": "pending",
+      "witness": null
+     },
+     {
+      "file": "operations.cpp",
+      "line": 4431,
+      "site": "discard_deck top",
+      "status": "pending",
+      "witness": null
+     },
+     {
+      "file": "operations.cpp",
+      "line": 4682,
+      "site": "sendto case 2 top leaves",
+      "status": "pending",
+      "witness": null
+     },
+     {
+      "file": "field.cpp",
+      "line": 999,
+      "site": "shuffle deck top",
+      "status": "pending",
+      "witness": null
+     },
+     {
+      "file": "processor.cpp",
+      "line": 701,
+      "site": "sort_deck top",
+      "status": "pending",
+      "witness": null
+     },
+     {
+      "file": "processor.cpp",
+      "line": 5075,
+      "site": "reverse_deck player 0",
+      "status": "witnessed",
+      "witness": "witness deck_top_clear player 0"
+     },
+     {
+      "file": "processor.cpp",
+      "line": 5085,
+      "site": "reverse_deck player 1",
+      "status": "witnessed",
+      "witness": "witness deck_top_clear player 1"
+     }
+    ],
+    "unwitnessed": 9,
+    "witnessed": 3
+   },
+   "fixtures": [
+    "DECK_TOP_live_clear",
+    "DECK_TOP_live_high"
+   ],
+   "note": "Mechanism checkpoint only; this does not accept either live row and makes no authority/visibility claim from the receipt. Two clear-bit slot rows (offsets 1 and 8) and the high-bit sentinel 0x4 are derived from the ordered rows and recoded; 3 of the 12 native DECK_TOP sites are dynamically witnessed (processor.cpp:5075/5085 and libcard.cpp:3358), the other nine stay pending and fail closed into an aborted episode when they emit a clear-bit DECK_TOP without a row. The frozen 33-case and retained metadata traces contain 0 DECK_TOP frames, so this is capture-time-only evidence. The `live` row above stays pending.",
+   "status": "verified",
+   "type": 38,
+   "writer": "processor.cpp:5075/5085; libcard.cpp:3358 (dynamic witnesses)"
+  },
+  "MSG_SWAP_GRAVE_DECK": {
+   "closes_live": false,
+   "coverage": {
+    "sites": [
+     {
+      "file": "field.cpp",
+      "line": 1105,
+      "site": "swap_deck_and_grave",
+      "status": "witnessed",
+      "witness": "witness swap (pre-insert count 1)"
+     }
+    ],
+    "unwitnessed": 0,
+    "witnessed": 1
+   },
+   "fixtures": [
+    "SWAP_GRAVE_DECK_live"
+   ],
+   "note": "Mechanism checkpoint only; this does not accept the live row and makes no authority/visibility claim from the receipt. The row supplies the pre-insert extra count 1; the canonical mask stays empty by the documented consumer contract (ADR 0013 2b.2), so only the first six bytes are compared with EDOPro. The SWAP witness is its own two-byte batch (offset 0); no retained or generated batch mixes DECK_TOP and SWAP, so the strict mixed-batch reading stays open. The frozen 33-case and retained metadata traces contain 0 SWAP frames, so this is capture-time-only evidence. The `live` row above stays pending.",
+   "status": "verified",
+   "type": 35,
+   "writer": "field.cpp:1105-1107"
+  }
+ },
+ "note": "Writer-ID coverage manifest for ADR 0013 stage 1a. Written by hand; scripts/mycard/capture_fixtures.py --check validates it and never edits it. 'standalone' and 'select' enumerate every D row of ADR 0013 sections 2b.1/2b.2; 'live' holds the writer-time metadata obligations; 'live-writer' is the bounded mechanism checkpoint over the retained synthetic batches (row-derived context, canonical bytes, EDOPro comparison, 12+1 site census) and does not close either `live` row; 'additional' holds S/record-view rows whose independent fixtures exist. Each verified standalone row now names its real MyCard bytes, its hand-derived struct-only packer (pack_expected.py), a direct-query truth (or an explicit truth_note) and, where the same decision exists on both cores, the real EDOPro frame. Select rows carry `requires` (`select_independent` for the six written-wire rows that carry no card list, `select_info` for the nine pending-select introspection rows); pending rows fail their phase gate and the independent subphase is passed only by its own six. The frozen-replay desync control (D1) is tracked separately in desync/2026-07-11_580780_835df5.json (captured by scripts/mycard/capture_desync.py) and is not a manifest row; the standalone and full phases fail closed without it.",
+ "phases": {
+  "live": "Writer-time metadata that the MyCard bytes do not carry (DECK_TOP top-card position; SWAP_GRAVE_DECK extra-deck count before insertions excluding face-up Pendulums). Dependent on the separately reviewed operation-time source; the standalone encoder takes explicit pinned context and must never guess.",
+  "live-writer": "Bounded mechanism checkpoint over three retained synthetic writer batches. `scripts/mycard/metadata_context.py` turns the ordered 9-byte rows into the per-offset recode context; the check compares the original whole-batch offsets/kinds, the hand-packed canonical frames and the EDOPro same-decision bytes (exact for DECK_TOP, first six bytes for SWAP with the empty canonical mask). It does not close the `live` rows: 3 of 12 DECK_TOP sites plus the one SWAP site are witnessed, and the frozen corpus has no such frames.",
+  "select": "pack_select fixtures. The nine `requires: select_info` rows depend on the accepted 1a.0 query_select_info extension and a recorded fixture's copy of the true card locations; they stay pending.",
+  "select-independent": "The six `requires: select_independent` rows (ANNOUNCE_CARD, ANNOUNCE_NUMBER, ANNOUNCE_RACE, SELECT_OPTION, SELECT_YESNO, SORT_CARD). Their recorded bytes fully determine the canonical encoding, so they need no select introspection and pass on the unpatched oracle. No pinned replay carries these six types; the bounded `SELECTS` duel (tests/fixtures/backend/scripts/c5318639.lua) runs the six real Lua entry points and the core's own writers produce the bytes.",
+  "standalone": "Non-select codecs and the walker with the unpatched core. A row needs the real MyCard writer bytes, a hand-derived field table/canonical bytes, and (where a consumer exists) a direct-query truth; no select introspection."
+ },
+ "select": {
+  "MSG_ANNOUNCE_CARD": {
+   "fixtures": [
+    "ANNOUNCE_CARD"
+   ],
+   "obligation": "Recorded card-name announcement (Duel.AnnounceCard) from the named SELECTS duel: .bin, hand-derived u32 -> u64 opcode bytes, parse_one equality.",
+   "requires": "select_independent",
+   "status": "verified",
+   "truth": true,
+   "type": 142,
+   "writer": "playerop.cpp:1008-1013"
+  },
+  "MSG_ANNOUNCE_NUMBER": {
+   "fixtures": [
+    "ANNOUNCE_NUMBER"
+   ],
+   "obligation": "Recorded number announcement (Duel.AnnounceNumber) from the named SELECTS duel: .bin, hand-derived u32 -> u64 option bytes, parse_one equality.",
+   "requires": "select_independent",
+   "status": "verified",
+   "truth": true,
+   "type": 143,
+   "writer": "playerop.cpp:1039-1045"
+  },
+  "MSG_ANNOUNCE_RACE": {
+   "fixtures": [
+    "ANNOUNCE_RACE"
+   ],
+   "obligation": "Recorded race announcement (Duel.AnnounceRace) from the named SELECTS duel: .bin, hand-derived u32 -> u64 mask bytes, parse_one equality.",
+   "requires": "select_independent",
+   "status": "verified",
+   "truth": true,
+   "type": 140,
+   "writer": "playerop.cpp:803-806"
+  },
+  "MSG_SELECT_BATTLECMD": {
+   "obligation": "Recorded battle-command select from a pinned replay plus its query_select_info snapshot (accepted 1a.0 extension): .bin, pack_select expected bytes, parse_one dataclass equality.",
+   "requires": "select_info",
+   "status": "pending",
+   "type": 10,
+   "writer": "playerop.cpp:33-67"
+  },
+  "MSG_SELECT_CARD": {
+   "obligation": "Recorded card select with hidden deck sequences plus query_select_info: .bin, expected bytes with true sequence/location, parse_one equality, and a hidden-deck negative control.",
+   "requires": "select_info",
+   "status": "pending",
+   "type": 15,
+   "writer": "playerop.cpp:258-268"
+  },
+  "MSG_SELECT_CHAIN": {
+   "obligation": "Recorded chain select plus query_select_info: .bin, expected bytes (order/widths, desc u64, client_mode u8), parse_one equality.",
+   "requires": "select_info",
+   "status": "pending",
+   "type": 16,
+   "writer": "playerop.cpp:354-377"
+  },
+  "MSG_SELECT_COUNTER": {
+   "obligation": "Recorded counter select plus query_select_info: .bin, expected bytes (u8 list count -> u32), parse_one equality.",
+   "requires": "select_info",
+   "status": "pending",
+   "type": 22,
+   "writer": "playerop.cpp:608-622"
+  },
+  "MSG_SELECT_EFFECTYN": {
+   "obligation": "Recorded effect-yes/no select plus query_select_info (true card location): .bin, expected bytes, parse_one equality.",
+   "requires": "select_info",
+   "status": "pending",
+   "type": 12,
+   "writer": "playerop.cpp:181-186"
+  },
+  "MSG_SELECT_IDLECMD": {
+   "obligation": "Recorded idle-command select plus query_select_info: .bin, expected bytes, parse_one equality, and the field-only activation/client_mode pin.",
+   "requires": "select_info",
+   "status": "pending",
+   "type": 11,
+   "writer": "playerop.cpp:85-154"
+  },
+  "MSG_SELECT_OPTION": {
+   "fixtures": [
+    "SELECT_OPTION"
+   ],
+   "obligation": "Recorded option select (Duel.SelectOption) from the named SELECTS duel: .bin, hand-derived u32 -> u64 option list, parse_one equality.",
+   "requires": "select_independent",
+   "status": "verified",
+   "truth": true,
+   "type": 14,
+   "writer": "playerop.cpp:224-228"
+  },
+  "MSG_SELECT_SUM": {
+   "obligation": "Recorded sum select plus query_select_info: .bin, expected bytes (field order at_least/player, u8 -> u32 min/max), parse_one equality, and the must-list rows.",
+   "requires": "select_info",
+   "status": "pending",
+   "type": 23,
+   "writer": "playerop.cpp:661-688"
+  },
+  "MSG_SELECT_TRIBUTE": {
+   "obligation": "Recorded tribute select plus query_select_info: .bin, expected bytes, parse_one equality.",
+   "requires": "select_info",
+   "status": "pending",
+   "type": 20,
+   "writer": "playerop.cpp:534-547"
+  },
+  "MSG_SELECT_UNSELECT_CARD": {
+   "obligation": "Recorded unselect select plus query_select_info: .bin, expected bytes for both lists, parse_one equality.",
+   "requires": "select_info",
+   "status": "pending",
+   "type": 26,
+   "writer": "playerop.cpp:301-317"
+  },
+  "MSG_SELECT_YESNO": {
+   "fixtures": [
+    "SELECT_YESNO"
+   ],
+   "obligation": "Recorded yes/no select (Duel.SelectYesNo) from the named SELECTS duel: .bin, hand-derived u32 -> u64 description, parse_one equality.",
+   "requires": "select_independent",
+   "status": "verified",
+   "truth": true,
+   "type": 13,
+   "writer": "playerop.cpp:202-204"
+  },
+  "MSG_SORT_CARD": {
+   "fixtures": [
+    "SORT_CARD"
+   ],
+   "obligation": "Recorded sort select (Duel.SortDecktop) from the named SELECTS duel: .bin, hand-derived u8 -> u32 count and loc/seq u8 -> u32 widths, parse_one equality.",
+   "requires": "select_independent",
+   "status": "verified",
+   "truth": true,
+   "type": 25,
+   "writer": "playerop.cpp:765-777"
+  }
+ },
+ "standalone": {
+  "MSG_ATTACK": {
+   "attack": {
+    "battle_scenario": "P1-redirect",
+    "chain_code": 10045474,
+    "direct_fixture": "ATTACK_direct",
+    "direct_scenario": "P1-direct",
+    "monster_fixture": "ATTACK_monster",
+    "monster_target": {
+     "controller": 1,
+     "location": 4,
+     "sequence": 0
+    },
+    "redirect_fixture": "ATTACK_redirect",
+    "redirect_target": {
+     "controller": 1,
+     "location": 4,
+     "sequence": 1
+    },
+    "script": "scripts/c10045474.lua",
+    "trap": 10045474
+   },
+   "cpp": {
+    "ATTACK_direct": {
+     "comparable": true,
+     "file": "ATTACK_direct"
+    },
+    "ATTACK_monster": {
+     "comparable": true,
+     "file": "ATTACK_monster"
+    },
+    "ATTACK_redirect": {
+     "comparable": true,
+     "file": "ATTACK_redirect"
+    }
+   },
+   "fixtures": [
+    "ATTACK_direct",
+    "ATTACK_monster",
+    "ATTACK_redirect"
+   ],
+   "obligation": "Direct attack (processor.cpp:2697-2704), normal monster attack at sequence 0 and the Duel.ChangeAttackTarget redirect to sequence 1 (libduel.cpp:1691-1699) in one battle, separated by the set normal Trap's chain. The trap is alias-zero in both databases and its script is mounted at the original code (interpreter.cpp:72 / :145). The normal targeting choice and the eligible chain entry are located by identity on both cores.",
+   "status": "verified",
+   "truth": true,
+   "type": 110,
+   "writer": "processor.cpp:2697-2704; libduel.cpp:1691-1699",
+   "writers": {
+    "ATTACK_direct": "processor.cpp:2697-2704",
+    "ATTACK_monster": "processor.cpp:2697-2704",
+    "ATTACK_redirect": "libduel.cpp:1691-1699"
+   }
+  },
+  "MSG_CARD_HINT": {
+   "cpp": {
+    "CARD_HINT": {
+     "comparable": true,
+     "file": "CARD_HINT"
+    }
+   },
+   "fixtures": [
+    "CARD_HINT"
+   ],
+   "obligation": "Controlled card hint writer: .bin + hand-derived table (packed loc -> loc_info, kind u8, desc u32 -> u64, 15 bytes). Exact hint-unit semantics stay UNVERIFIED until the live path is exercised.",
+   "status": "verified",
+   "truth": false,
+   "truth_note": "No Python consumer folds CARD_HINT; the real writer bytes plus the hand-derived loc_info/kind/desc table are the coverage.",
+   "type": 160,
+   "writer": "card.cpp:1917,1997,2227; field.cpp:984; libcard.cpp:3343"
+  },
+  "MSG_CHAINING": {
+   "cpp": {
+    "CHAINING": {
+     "comparable": true,
+     "file": "CHAINING"
+    }
+   },
+   "fixtures": [
+    "CHAINING"
+   ],
+   "obligation": "Controlled activation that opens a chain: .bin + hand-derived 33-byte canonical fields (loc_info, tcon/tloc/tseq u32, desc u64, count u32), plus public_events expected rows and a negative control.",
+   "status": "verified",
+   "truth": true,
+   "type": 70,
+   "writer": "processor.cpp:4068-4075"
+  },
+  "MSG_CONFIRM_CARDS": {
+   "cpp": {
+    "CONFIRM_CARDS": {
+     "comparable": true,
+     "file": "CONFIRM_CARDS"
+    }
+   },
+   "fixtures": [
+    "CONFIRM_CARDS"
+   ],
+   "obligation": "Controlled duel that confirms an opponent hand card (Duel.ConfirmCards): .bin + hand-derived table (viewer u8, skip_panel u8, count u8, 7-byte rows -> count u32, 10-byte rows); 6+10n gate.",
+   "status": "verified",
+   "truth": true,
+   "type": 31,
+   "writer": "libduel.cpp:1063-1074; operations.cpp:405-412"
+  },
+  "MSG_DECK_TOP": {
+   "cpp_note": "Not byte-comparable on the pinned cores: EDOPro writes the writer-time top-card position, MyCard writes only the face-up-defence high bit. The row is verified by the explicit writer-derived position 0x8; the live position source is the pending live row.",
+   "fixtures": [
+    "DECK_TOP"
+   ],
+   "status": "verified",
+   "truth": false,
+   "truth_note": "Encoder verified with explicit writer-derived position 0x8 (FACE-DOWN DEFENSE); the live row below stays pending because MyCard's bytes cannot supply any other position.",
+   "type": 38,
+   "writer": "card.cpp:1592-1606; field.cpp:996-1005; processor.cpp:5075-5091"
+  },
+  "MSG_DRAW": {
+   "cpp": {
+    "DRAW": {
+     "comparable": true,
+     "file": "DRAW"
+    }
+   },
+   "fixtures": [
+    "DRAW"
+   ],
+   "status": "verified",
+   "truth": true,
+   "type": 90,
+   "writer": "operations.cpp:399-404"
+  },
+  "MSG_FLIPSUMMONING": {
+   "cpp": {
+    "FLIPSUMMONING": {
+     "comparable": true,
+     "file": "FLIPSUMMONING"
+    }
+   },
+   "fixtures": [
+    "FLIPSUMMONING"
+   ],
+   "obligation": "Controlled flip summon of a set monster: .bin + hand-derived table (15 bytes), public_events REPOS row. The current simple driver cannot select flip summon; needs a recorded decision or a dedicated puzzle policy.",
+   "status": "verified",
+   "truth": true,
+   "type": 64,
+   "writer": "operations.cpp:2015-2017"
+  },
+  "MSG_HINT": {
+   "cpp": {
+    "HINT": {
+     "comparable": true,
+     "file": "HINT"
+    }
+   },
+   "fixtures": [
+    "HINT"
+   ],
+   "obligation": "Controlled duel whose idle command carries HINT_SELECTMSG: .bin + hand-derived table (type u8, player u8, desc u32 -> u64, 11 bytes); this is also the messages.py/HINT consumer gate.",
+   "status": "verified",
+   "truth": true,
+   "type": 2,
+   "writer": "libduel.cpp:3771-3774"
+  },
+  "MSG_MOVE": {
+   "cpp": {
+    "MOVE": {
+     "comparable": true,
+     "file": "MOVE"
+    }
+   },
+   "fixtures": [
+    "MOVE"
+   ],
+   "obligation": "Controlled normal-summon duel (real core): capture MSG_MOVE .bin, hand-derive old packed-location -> 10-byte loc_info fields, pin EDOPro same-decision bytes only if the same move exists on that prefix (MOVE_LEN 29 gate).",
+   "status": "verified",
+   "truth": true,
+   "type": 50,
+   "writer": "field.cpp:265-267,300-302,340-347; operations.cpp:4095-4693"
+  },
+  "MSG_PLAYER_HINT": {
+   "cpp": {
+    "PLAYER_HINT": {
+     "comparable": true,
+     "file": "PLAYER_HINT"
+    }
+   },
+   "fixtures": [
+    "PLAYER_HINT"
+   ],
+   "obligation": "Controlled player hint writer: .bin + hand-derived table (player u8, kind u8, desc u32 -> u64, 10 bytes).",
+   "status": "verified",
+   "truth": false,
+   "truth_note": "No Python consumer folds PLAYER_HINT; the real writer bytes plus the hand-derived table are the coverage.",
+   "type": 165,
+   "writer": "field.cpp:1238,1244,1299,1305"
+  },
+  "MSG_SET": {
+   "cpp": {
+    "SET": {
+     "comparable": true,
+     "file": "SET"
+    }
+   },
+   "fixtures": [
+    "SET"
+   ],
+   "obligation": "Controlled set from hand: .bin + hand-derived table (code + loc_info, 15 bytes), public_events MSET/SSET + PLACE rows (code hidden in the row), cpp same-decision bytes if available.",
+   "status": "verified",
+   "truth": true,
+   "type": 54,
+   "writer": "operations.cpp:2407-2409,2485,2613"
+  },
+  "MSG_SHUFFLE_EXTRA": {
+   "cpp_note": "No same-decision EDOPro fixture is claimed for this row: the existing real writer bytes are the coverage (no Python consumer folds SHUFFLE_EXTRA), and the extra-deck checkpoint is in capture.json.",
+   "fixtures": [
+    "SHUFFLE_EXTRA"
+   ],
+   "status": "verified",
+   "truth": false,
+   "truth_note": "No Python consumer folds SHUFFLE_EXTRA; the byte oracle plus the extra-deck checkpoint in capture.json is the coverage.",
+   "type": 39,
+   "writer": "field.cpp:972-977"
+  },
+  "MSG_SHUFFLE_HAND": {
+   "cpp": {
+    "SHUFFLE_HAND": {
+     "comparable": true,
+     "file": "SHUFFLE_HAND"
+    }
+   },
+   "fixtures": [
+    "SHUFFLE_HAND"
+   ],
+   "obligation": "Synthetic Duel.ShuffleHand effect: .bin + hand-derived table (count u8 -> u32, codes) and a HandMemory fold truth from the direct query.",
+   "status": "verified",
+   "truth": true,
+   "type": 33,
+   "writer": "field.cpp:972-977"
+  },
+  "MSG_SHUFFLE_SET_CARD": {
+   "cpp_note": "No same-decision EDOPro fixture is claimed: the two producer paths (Duel.SSet all-zero sentinels and the overlay host) are pinned by real MyCard bytes; native EDOPro overlay-list bytes were not captured in this bounded slice.",
+   "fixtures": [
+    "SHUFFLE_SET_CARD",
+    "SHUFFLE_SET_CARD_overlay"
+   ],
+   "status": "verified",
+   "truth": false,
+   "truth_note": "Consumer is the Rust record-view shim, not run here. Both producer paths are pinned by the real bytes: all-zero sentinels (SSet) and an overlay-host second list entry (ShuffleSetCard over a face-down Xyz).",
+   "type": 36,
+   "writer": "operations.cpp:2649-2674 (Duel.SSet, all-zero overlay sentinels); libduel.cpp:1612-1633 (overlay host)"
+  },
+  "MSG_SPSUMMONING": {
+   "cpp": {
+    "SPSUMMONING": {
+     "comparable": true,
+     "file": "SPSUMMONING"
+    },
+    "SPSUMMONING_facedown": {
+     "comparable": true,
+     "file": "SPSUMMONING_facedown",
+     "note": "canonical bytes are comparable only after the face-down code redaction; MyCard raw code 423706 vs EDOPro 0 (raw frames differ, canonical rows equal)"
+    }
+   },
+   "fixtures": [
+    "SPSUMMONING",
+    "SPSUMMONING_facedown"
+   ],
+   "obligation": "Controlled special summon: .bin + hand-derived table (code + public packed loc -> code + loc_info, 15 bytes), public_events rows, the face-down code-0 case from a later fixture.",
+   "status": "verified",
+   "truth": true,
+   "type": 62,
+   "writer": "operations.cpp:2871-2873,3104,3306"
+  },
+  "MSG_SUMMONING": {
+   "cpp": {
+    "SUMMONING": {
+     "comparable": true,
+     "file": "SUMMONING"
+    }
+   },
+   "fixtures": [
+    "SUMMONING"
+   ],
+   "obligation": "Controlled normal summon from hand: .bin + hand-derived table (code + packed loc -> code + loc_info, 15 bytes), public_events rows (SUMMON + PLACE), cpp same-decision bytes if the puzzle prefix matches.",
+   "status": "verified",
+   "truth": true,
+   "type": 60,
+   "writer": "operations.cpp:1874-1876"
+  },
+  "MSG_SWAP_GRAVE_DECK": {
+   "cpp_note": "Not byte-comparable by contract: EDOPro appends an extra-deck mask computed at swap time; the standalone encoder emits the documented empty mask from explicit extra_count context, and native mask parity is not claimed.",
+   "fixtures": [
+    "SWAP_GRAVE_DECK"
+   ],
+   "status": "verified",
+   "truth": false,
+   "truth_note": "Encoder verified with explicit writer-derived extra_count 1 and the documented empty mask. Native EDOPro mask/byte parity is not claimed; the live row below stays pending.",
+   "type": 35,
+   "writer": "field.cpp:1105-1107"
+  }
+ }
+}

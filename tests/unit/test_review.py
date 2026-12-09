@@ -12,7 +12,7 @@ from decklight.analysis.review import (
     MARK_MIST,
     collect_human_decisions,
     load_record,
-    mark_for_delta,
+    mark_for_win_pts_lost,
     review_game,
 )
 
@@ -58,13 +58,13 @@ def _human_check(obs: dict, first_player: int, human: int) -> bool:
 
 
 def test_marks_follow_thresholds():
-    assert mark_for_delta(0) == MARK_GOOD
-    assert mark_for_delta(-3) == MARK_GOOD
-    assert mark_for_delta(-3.1) == MARK_INACC
-    assert mark_for_delta(-7) == MARK_INACC
-    assert mark_for_delta(-7.1) == MARK_MIST
-    assert mark_for_delta(-15) == MARK_MIST
-    assert mark_for_delta(-15.1) == MARK_BLUND
+    assert mark_for_win_pts_lost(0) == MARK_GOOD
+    assert mark_for_win_pts_lost(-3) == MARK_GOOD
+    assert mark_for_win_pts_lost(-3.1) == MARK_INACC
+    assert mark_for_win_pts_lost(-7) == MARK_INACC
+    assert mark_for_win_pts_lost(-7.1) == MARK_MIST
+    assert mark_for_win_pts_lost(-15) == MARK_MIST
+    assert mark_for_win_pts_lost(-15.1) == MARK_BLUND
 
 
 def test_review_fixture_end_to_end(engine):
@@ -77,7 +77,7 @@ def test_review_fixture_end_to_end(engine):
     o2 = {k: v for k, v in out2.items() if k != "timing"}
     assert o1 == o2, "review is not deterministic"
     # single-option decisions are skipped: every entry had >= 2 options.
-    assert all("delta_pts" in e and "mark" in e for e in out1["decisions"])
+    assert all("win_pts_lost" in e and "mark" in e for e in out1["decisions"])
     # JSON shape per the brief.
     for e in out1["decisions"]:
         assert set(e) >= {
@@ -86,7 +86,7 @@ def test_review_fixture_end_to_end(engine):
             "phase",
             "kind",
             "mark",
-            "delta_pts",
+            "win_pts_lost",
             "your",
             "agent",
             "policy_p_yours",
@@ -95,9 +95,9 @@ def test_review_fixture_end_to_end(engine):
             "note",
         }
         assert e["mark"] in (MARK_GOOD, MARK_INACC, MARK_MIST, MARK_BLUND, MARK_MISSED)
-    # accuracy = mean(max(0, 100 + delta)).
-    want = round(sum(max(0.0, 100.0 + e["delta_pts"]) for e in out1["decisions"]) / len(out1["decisions"]), 1)
-    assert out1["accuracy"] == want
+    # winchance_kept = mean(max(0, 100 + win_pts_lost)).
+    want = round(sum(max(0.0, 100.0 + e["win_pts_lost"]) for e in out1["decisions"]) / len(out1["decisions"]), 1)
+    assert out1["winchance_kept"] == want
     # missed responses come from activatable windows only (human passed a chain window
     # that offered ACTIVATE); auto-passed windows are flagged.
     for e in out1["decisions"]:

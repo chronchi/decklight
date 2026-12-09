@@ -1,0 +1,36 @@
+{
+ "consumer": "engine.events.public_events (MSET + PLACE)",
+ "direct_query": "capture.json SET checkpoint: 0:4 MZONE seq 0 face-down defence (0x8)",
+ "events": [
+  [
+   4,
+   -1,
+   0,
+   0,
+   0,
+   0,
+   11,
+   3,
+   0,
+   0
+  ],
+  [
+   19,
+   -1,
+   0,
+   0,
+   0,
+   0,
+   18,
+   3,
+   0,
+   0
+  ]
+ ],
+ "negative_control": "changing the canonical position byte from 0x8 to 0x1 must stop the MSET row matching",
+ "public": [
+  false,
+  false
+ ],
+ "type": 54
+}

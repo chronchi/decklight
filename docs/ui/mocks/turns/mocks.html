@@ -1,0 +1,466 @@
+<!doctype html>
+<!-- Turns view mocks (Games > Analysis > Turns). Static: no app code. Served from the repo root;
+     ?v=<screen> picks the alternative. Shots: scripts/app/turns_mock_shots.py.
+     Three player-facing alternatives to today's raw Events/Decisions inspector (docs/briefs/app-fixes-0.findings.md §5):
+       A turn story · B decisions that mattered · C timeline + lane.
+     Real app CSS: /web/styles.css, /web/features/games/games.css, /web/features/ask/ask.css (card thumbnails, chips,
+     labels, the live Review's marks). Only layout that does not exist yet is .ts-* below. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Turns mocks</title>
+<link rel="stylesheet" href="/web/styles.css">
+<link rel="stylesheet" href="/web/features/games/games.css">
+<link rel="stylesheet" href="/web/features/ask/ask.css">
+<style>
+  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text); }
+  .app { position: relative; height: 100vh; display: flex; flex-direction: column; overflow: hidden; padding: env(safe-area-inset-top) 0 0; }
+  .scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 18px 26px; scrollbar-width: none; }
+  .scroll::-webkit-scrollbar { display: none; }
+  .alt-tag { position: fixed; top: 2px; right: 2px; z-index: 9; width: 20px; height: 20px; border-radius: 50%;
+    display: grid; place-items: center; font-size: 11px; color: var(--accent); background: rgba(20, 19, 16, 0.94);
+    border: 1px solid rgba(var(--accent-rgb), 0.55); pointer-events: none; }
+  .ts-intro { font-size: 12.5px; line-height: 1.5; color: var(--muted); margin: 2px 0 8px; }
+  .ts-intro b { color: var(--text); font-weight: 500; }
+  .ts-lbl { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .ts-lbl .gm-lbl { margin: 18px 0 6px; }
+  .ts-lbl .gm-note { margin: 0; }
+  .ts-th { --mw: 34px; --mh: calc(34px * 86 / 59); width: var(--mw); height: var(--mh); position: relative; flex: none; display: block; }
+  .ts-th.big { --mw: 42px; --mh: calc(42px * 86 / 59); }
+  .ts-th.empty { border: 1px dashed var(--line-2); border-radius: 4px; }
+  .ts-card { border: 1px solid var(--line-2); border-radius: 14px; background: var(--raise); margin: 0 0 10px; overflow: hidden; }
+  .ts-cardhead { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; align-items: baseline; width: 100%;
+    text-align: left; min-height: 48px; padding: 11px 12px 8px; color: inherit; }
+  .ts-cardhead:active { background: var(--accent-tint); }
+  .ts-t { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; letter-spacing: .04em; }
+  .ts-who { font-size: 14.5px; }
+  .ts-who small { font-size: 11.5px; color: var(--muted); margin-left: 6px; }
+  .ts-lp { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+  .ts-lp b { font-weight: 500; color: var(--text); }
+  .ts-lp .down { color: var(--neg); }
+  .ts-sum { font-size: 13px; line-height: 1.45; color: var(--text); margin: 0 12px 9px; }
+  .ts-endb { display: flex; align-items: center; gap: 5px; padding: 0 12px 10px; min-height: 48px; }
+  .ts-endb .ts-mini { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-right: 3px; }
+  .ts-endb .ts-more { font-size: 11px; color: var(--muted); margin-left: 2px; }
+  .ts-flags { border-top: 1px solid var(--line); padding: 4px 6px 6px; }
+  .ts-flag { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 52px; text-align: left; padding: 6px 6px;
+    border-radius: 8px; color: inherit; }
+  .ts-flag + .ts-flag { box-shadow: 0 -1px 0 var(--line); }
+  .ts-flag:active { background: var(--accent-tint); }
+  .ts-flag .rmk { font-size: 17px; width: 20px; text-align: center; flex: none; }
+  .ts-flag .rmk.good { color: var(--muted); }
+  .ts-flag .rmk.inacc { color: var(--accent); }
+  .ts-flag .rmk.mist { color: var(--bot-ink); }
+  .ts-flag .rmk.blund, .ts-flag .rmk.missed { color: var(--neg); }
+  .ts-flag .rmk.missed { color: var(--you); }
+  .ts-fx { flex: 1; min-width: 0; }
+  .ts-fq { display: block; font-size: 13px; line-height: 1.3; }
+  .ts-fp { display: block; font-size: 11.5px; line-height: 1.4; color: var(--muted); margin-top: 2px; }
+  .ts-fp span { display: block; }
+  .ts-fp b { font-weight: 500; color: var(--text); }
+  .ts-fw { display: block; font-size: 11.5px; line-height: 1.4; color: var(--muted); font-style: italic; margin-top: 2px; }
+  .ts-fd { flex: none; text-align: right; font-size: 13px; color: var(--neg); font-variant-numeric: tabular-nums; }
+  .ts-fd small { display: block; font-size: 9.5px; letter-spacing: .08em; color: var(--muted); margin-top: 1px; }
+  .ts-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 0 12px 9px; }
+  .ts-foot .gm-note { margin: 0; margin-right: auto; }
+  .ts-link { min-height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line-2); color: var(--accent); font-size: 12.5px; }
+  /* B · decisions */
+  .ts-filters { margin: 4px 0 8px; }
+  .ts-drow { margin-bottom: 6px; border-color: var(--line-2); background: var(--raise); }
+  .ts-drow:active { background: var(--accent-tint); }
+  .ts-dturn { flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; width: 24px; }
+  .ts-drow .rtx { flex: 1; }
+  .ts-drow .rt { font-size: 13.5px; }
+  .ts-drow .rsub { font-size: 11.5px; }
+  .ts-dend { flex: none; text-align: right; min-width: 60px; }
+  .ts-delta { display: block; font-size: 13px; color: var(--neg); font-variant-numeric: tabular-nums; }
+  .ts-delta.flat { color: var(--muted); }
+  .ts-grade { display: block; font-size: 9.5px; letter-spacing: .07em; color: var(--muted); margin-top: 1px; white-space: nowrap; }
+  .ts-grade.bad { color: var(--neg); }
+  .ts-bnote { margin: 12px 0 4px; }
+  /* C · chart and lane */
+  .ts-chartcard { border: 1px solid var(--line-2); border-radius: 14px; background: var(--raise); padding: 8px 12px 7px; margin: 2px 0 8px; }
+  .ts-chart-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .ts-chart-h .gm-lbl { margin: 0; }
+  .ts-legend { display: flex; gap: 12px; font-size: 11px; color: var(--muted); }
+  .ts-legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .ts-legend i { display: inline-block; width: 16px; height: 0; border-top: 2px solid var(--you); }
+  .ts-legend .o { border-top: 2px dashed var(--bot); }
+  .ts-chart { display: block; width: 100%; height: auto; margin-top: 4px; }
+  .ts-chart .grid { stroke: var(--line); stroke-width: 1; }
+  .ts-chart .you { fill: none; stroke: var(--you); stroke-width: 1.8; stroke-linejoin: round; }
+  .ts-chart .opp { fill: none; stroke: var(--bot); stroke-width: 1.6; stroke-dasharray: 4 3; stroke-linejoin: round; }
+  .ts-chart .my { fill: var(--you); }
+  .ts-chart .their { fill: var(--bot); }
+  .ts-chart .hit { fill: var(--bg); stroke: var(--neg); stroke-width: 2; }
+  .ts-chart text { fill: var(--muted); font-size: 9px; font-family: inherit; font-variant-numeric: tabular-nums; }
+  .ts-chart text.big { fill: var(--neg); font-size: 9.5px; stroke: var(--bg); stroke-width: 3; paint-order: stroke; }
+  .ts-xlab { display: grid; grid-template-columns: repeat(8, 1fr); font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: -2px; padding: 0 4px; }
+  .ts-xlab span { text-align: center; }
+  .ts-trow { padding: 4px 0; border-bottom: 1px solid var(--line); }
+  .ts-trow .gm-turn { border-bottom: 0; align-items: start; }
+  .ts-trow .gm-tn, .ts-trow .gm-lp { padding-top: 1px; }
+  .ts-tline { display: block; font-size: 11.5px; color: var(--muted); line-height: 1.35; margin-top: 2px; }
+  .ts-trow .gm-lp .down { color: var(--neg); }
+  .ts-rawtog { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; margin-top: 14px; padding: 0 12px;
+    border: 1px solid var(--line-2); border-radius: 12px; color: var(--muted); font-size: 13px; text-align: left; background: var(--raise); }
+  .ts-rawtog b { flex: none; white-space: nowrap; color: var(--text); font-weight: 500; }
+  .ts-rawtog > span:not(.chev) { flex: 1; min-width: 0; line-height: 1.3; }
+  .ts-rawtog .chev { flex: none; margin-left: auto; }
+  .ts-rawtog .ak-ico, .ts-link .ak-ico, .gm-dec .ak-ico { width: 16px; height: 16px; }
+  .ts-rawtog[aria-expanded="true"] { border-color: rgba(var(--accent-rgb), .45); }
+  .ts-rawpanel { border: 1px solid var(--line-2); border-radius: 12px; padding: 4px 12px 12px; margin-top: 8px; background: var(--raise); }
+  .ts-rawhead { display: flex; align-items: baseline; justify-content: space-between; padding: 8px 0 2px; }
+  .ts-rawhead b { font-size: 13px; font-weight: 500; }
+  .ts-rawhead span { font-size: 11.5px; color: var(--muted); }
+  .ts-ev { display: grid; grid-template-columns: 34px 1fr; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 12.5px; line-height: 1.4; color: var(--text); }
+  .ts-ev .ts-ph { font-size: 10.5px; color: var(--muted); letter-spacing: .04em; }
+  .ts-rawpanel .gm-annav { margin: 6px 0 8px; }
+  .ts-rawpanel .gm-anturns { margin: 6px 0; }
+  .ts-rawpanel .gm-dec { font-size: 12.5px; }
+  .ts-note { margin: 10px 0 0; }
+  /* C flow · marks row, selection, review gate, open lane row, Watch at a decision */
+  .ts-marks { display: grid; grid-template-columns: repeat(8, 1fr); padding: 0 4px; margin-top: 3px; min-height: 18px; }
+  .ts-marks span { text-align: center; font-size: 12px; line-height: 18px; letter-spacing: 1px; }
+  .ts-markkey { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; color: var(--muted); margin-top: 5px; }
+  .ts-markkey .tsm { font-style: normal; margin-right: 4px; }
+  .tsm.good { color: var(--muted); } .tsm.inacc { color: var(--accent); } .tsm.mist { color: var(--bot-ink); } .tsm.blund { color: var(--neg); } .tsm.missed { color: var(--you-text); }
+  .ts-chart .selband { fill: rgba(var(--accent-rgb), .10); }
+  .ts-chart .selline { stroke: rgba(var(--accent-rgb), .6); stroke-width: 1; stroke-dasharray: 2 2; }
+  .ts-tip { border: 1px solid rgba(var(--accent-rgb), .45); border-radius: 10px; padding: 8px 10px; margin: 6px 0 2px; background: var(--bg); }
+  .ts-tip .ts-tiph { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; }
+  .ts-tip .ts-tiph span:last-child { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .ts-tip p { margin: 3px 0 0; font-size: 12px; line-height: 1.4; color: var(--muted); }
+  .ts-gate { display: flex; align-items: center; gap: 10px; border: 1px dashed var(--line-2); border-radius: 12px; padding: 10px 12px; margin: 8px 0 4px; }
+  .ts-gate p { flex: 1; margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+  .ts-gate p b { color: var(--text); font-weight: 500; }
+  .ts-gate .ak-btn { flex: none; min-height: 40px; }
+  .ts-prog { display: block; height: 3px; border-radius: 2px; background: var(--line-2); margin-top: 6px; overflow: hidden; }
+  .ts-prog i { display: block; height: 100%; width: 38%; background: var(--accent); }
+  .ts-trow.sel { padding-left: 8px; margin-left: -8px; background: rgba(var(--accent-rgb), .06); border-radius: 10px; box-shadow: inset 2px 0 0 var(--accent); }
+  .ts-trow .gm-turn .ts-cnt { display: inline-block; margin-left: 6px; font-size: 11px; letter-spacing: 1px; }
+  .ts-open { padding: 2px 0 8px 44px; }
+  .ts-open .ts-endb { padding: 4px 0 8px; }
+  .ts-open .ts-flags { border: 1px solid var(--line-2); border-radius: 10px; padding: 2px 4px; background: var(--raise); }
+  .ts-acts { display: flex; gap: 8px; margin-top: 8px; }
+  .ts-acts .ts-link { display: inline-flex; align-items: center; gap: 6px; }
+  /* Watch at a decision (the play screen is drawn by player.js; simplified here) */
+  .wx { height: 100vh; display: flex; flex-direction: column; background: var(--bg); }
+  .wx-top { display: flex; align-items: center; gap: 8px; padding: 8px 10px 6px 4px; border-bottom: 1px solid var(--line); }
+  .wx-top .gm-ht { flex: 1; }
+  .wx-top .wx-from { font-size: 11.5px; color: var(--muted); }
+  .wx-top h2 { font-size: 15px; margin: 0; font-weight: 500; }
+  .wx-exp { font-size: 12.5px; color: var(--muted); padding: 0 8px; min-height: 40px; display: inline-flex; align-items: center; }
+  .wx-pl { display: flex; align-items: baseline; gap: 10px; padding: 7px 16px 3px; font-size: 12px; letter-spacing: .14em; }
+  .wx-pl b { font-size: 17px; letter-spacing: 0; font-weight: 400; font-variant-numeric: tabular-nums; }
+  .wx-pl.o { color: var(--bot-ink); } .wx-pl.y { color: var(--you-text); }
+  .wx-board { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 5px; padding: 0 14px; }
+  .wx-row { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
+  .wx-z { aspect-ratio: 59/86; border: 1px solid var(--line); border-radius: 5px; position: relative; display: grid; place-items: center; font-size: 9px; letter-spacing: .1em; color: var(--muted); }
+  .wx-z .ts-th { --mw: 100%; --mh: 100%; width: 100%; height: 100%; }
+  .wx-z .ts-th .ab-mc { inset: 0; }
+  .wx-hand { display: flex; justify-content: center; gap: 5px; padding: 2px 0; }
+  .wx-hand .ts-th { --mw: 40px; --mh: calc(40px * 86 / 59); }
+  .wx-hand.y .ts-th { --mw: 50px; --mh: calc(50px * 86 / 59); }
+  .wx-ph { display: flex; justify-content: space-between; align-items: baseline; padding: 2px 4px; font-size: 13px; color: var(--muted); }
+  .wx-ph b { color: var(--text); font-weight: 400; }
+  .wx-dec { border-top: 1px solid var(--line-2); background: rgba(20, 19, 16, .97); padding: 10px 16px 8px; }
+  .wx-dh { display: flex; align-items: baseline; gap: 8px; }
+  .wx-dh .rmk { font-size: 17px; color: var(--neg); }
+  .wx-dh .wx-g { font-size: 11px; letter-spacing: .1em; color: var(--neg); }
+  .wx-dh .wx-d { margin-left: auto; font-size: 13px; color: var(--neg); font-variant-numeric: tabular-nums; }
+  .wx-dh .wx-d small { font-size: 9.5px; letter-spacing: .08em; color: var(--muted); margin-left: 4px; }
+  .wx-q { font-size: 14px; margin: 3px 0 6px; }
+  .wx-opt { display: flex; align-items: center; gap: 9px; padding: 5px 0; font-size: 13px; }
+  .wx-opt .ab-tag { margin-left: auto; }
+  .wx-why { font-size: 12px; color: var(--muted); font-style: italic; margin: 4px 0 8px; line-height: 1.4; }
+  .wx-nav { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .wx-nav .ak-btn { min-height: 44px; justify-content: center; }
+  .wx-bar { display: flex; align-items: center; justify-content: space-between; padding: 6px 16px 10px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); }
+  .wx-bar .wx-tr { display: flex; gap: 18px; color: var(--text); font-size: 16px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+// ---- sample data: one plausible Sky Striker vs Branded game (no runs/app/records/ on this machine) --------------
+const C = {
+  raye: [26077387, "Sky Striker Ace - Raye"], kagari: [63288573, "Sky Striker Ace - Kagari"],
+  shizuku: [90673288, "Sky Striker Ace - Shizuku"], hayate: [8491308, "Sky Striker Ace - Hayate"],
+  engage: [63166095, "Sky Striker Mobilize - Engage!"], anchor: [98338152, "Sky Striker Mecha - Widow Anchor"],
+  after: [99550630, "Sky Striker Maneuver - Afterburners!"], multirole: [24010609, "Sky Striker Mecha Modules - Multirole"],
+  area: [50005218, "Sky Striker Airspace - Area Zero"], shark: [51227866, "Sky Striker Mecha - Shark Cannon"],
+  ash: [14558127, "Ash Blossom & Joyous Spring"], maxx: [23434538, "Maxx \u0022C\u0022"],
+  veiler: [97268402, "Effect Veiler"], imperm: [10045474, "Infinite Impermanence"],
+  called: [24224830, "Called by the Grave"], talent: [25311006, "Triple Tactics Talent"],
+  desires: [35261759, "Pot of Desires"], aluber: [62962630, "Aluber the Jester of Despia"],
+  bfusion: [44362883, "Branded Fusion"], albaz: [68468459, "Fallen of Albaz"],
+  albion: [87746184, "Albion the Branded Dragon"], mirrorjade: [44146295, "Mirrorjade the Iceblade Dragon"],
+  lubellion: [70534340, "Lubellion the Searing Dragon"], masquerade: [6855503, "Masquerade the Blazing Dragon"],
+  opening: [36637374, "Branded Opening"], magnamhut: [33854624, "Bystial Magnamhut"],
+  garura: [11765832, "Garura, Wings of Resonant Life"], chimera: [11321089, "Guardian Chimera"],
+};
+const CHEV = '<svg class="ak-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
+const CHEVD = '<svg class="ak-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>';
+const BACK = '<svg class="ak-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>';
+const th = (c, opts) => {
+  opts = opts || {};
+  const [code, name] = c;
+  const cls = "ts-th" + (opts.big ? " big" : "");
+  const label = opts.back ? "Face-down card" : name;
+  const bg = opts.back ? "" : ' style="background-image:url(/data/cache/pics/small/' + code + '.jpg)"';
+  return '<span class="' + cls + '"><span class="ab-mc' + (opts.back ? " ab-back" : "") + '" role="img" aria-label="' +
+    label + '"' + bg + "></span></span>";
+};
+const emptyTh = '<span class="ts-th empty" role="img" aria-label="No cards"></span>';
+// The 30 px thumbnail the app's decision rows use (.gm-th).
+const mth = (c) => '<span class="gm-th"><span class="ab-mc" style="background-image:url(/data/cache/pics/small/' + c[0] +
+  '.jpg)" role="img" aria-label="' + c[1] + '"></span></span>';
+
+const TURNS = [
+  {n: 1, who: "Opponent", deck: "Branded", lp: "Both <b>8000</b>", move: "", sum: "Aluber found Branded Fusion; Albion and Lubellion ended on Mirrorjade.",
+    board: [C.mirrorjade, C.masquerade, C.opening], back: [false, false, true], flags: []},
+  {n: 2, who: "You", deck: "Sky Striker", lp: "Them <b class=\"down\">8000 \u2192 5000</b>", move: "",
+    sum: "Raye into Kagari recovered Engage!, then a stolen Mirrorjade hit for 3000.",
+    board: [C.kagari, C.area, C.shark], back: [false, false, true], flags: [12, 14]},
+  {n: 3, who: "Opponent", deck: "Branded", lp: "You <b class=\"down\">8000 \u2192 5200</b>", move: "",
+    sum: "Mirrorjade wiped your board; Masquerade and Albion hit for 2800.",
+    board: [C.mirrorjade, C.masquerade, C.albion], back: [false, false, false], flags: []},
+  {n: 4, who: "You", deck: "Sky Striker", lp: "Them <b class=\"down\">5000 \u2192 3500</b>", move: "",
+    sum: "Raye rebuilt into Shizuku; you kept Multirole and passed.",
+    board: [C.shizuku, C.multirole], back: [false, false], flags: [21]},
+  {n: 5, who: "Opponent", deck: "Branded", lp: "You <b class=\"down\">5200 \u2192 2100</b>", move: "",
+    sum: "Branded Fusion again; Mirrorjade banished Multirole and hit for 3100.",
+    board: [C.mirrorjade, C.lubellion, C.masquerade], back: [false, false, false], flags: [28]},
+  {n: 6, who: "You", deck: "Sky Striker", lp: "You <b>2100</b> \u00b7 Them <b>3500</b>", move: "",
+    sum: "No out to Mirrorjade left; you set Shark Cannon and passed.",
+    board: [C.shark], back: [true], flags: []},
+  {n: 7, who: "Opponent", deck: "Branded", lp: "You <b class=\"down\">2100 \u2192 0</b>", move: "",
+    sum: "Mirrorjade and Masquerade hit through your last set card for the game.",
+    board: [], back: [], flags: [30]},
+];
+const DECS = {
+  12: {turn: 2, k: 12, grade: ["BLUNDER", "blund", "\u2715"], delta: -18, forced: false,
+    sit: "Widow Anchor or Engage! first", you: "Widow Anchor \u2192 Mirrorjade", best: "Engage! first",
+    why: "Anchor first spent your only out before their follow-up."},
+  14: {turn: 2, k: 14, grade: ["MISTAKE", "mist", "\u25c7"], delta: -9, forced: false,
+    sit: "Widow Anchor's target", you: "Mirrorjade", best: "Masquerade",
+    why: "Taking Mirrorjade left Masquerade's burn alive."},
+  21: {turn: 4, k: 21, grade: ["MISTAKE", "mist", "\u25c7"], delta: -11, forced: false,
+    sit: "Multirole now or hold Raye", you: "Activate Multirole", best: "Hold Raye",
+    why: "Multirole used the Raye you needed for Shizuku."},
+  28: {turn: 5, k: 28, grade: ["MISSED RESPONSE", "missed", "\u2298"], delta: -7, forced: false,
+    sit: "Ash the Branded Fusion?", you: "Pass", best: "Ash Blossom",
+    why: "Ash would have stopped the Mirrorjade that ended the game."},
+  30: {turn: 7, k: 30, grade: ["INACCURACY", "inacc", "\u25b3"], delta: -6, forced: false,
+    sit: "Last out: Shark Cannon", you: "Pass", best: "Shark Cannon on Albaz",
+    why: "Shark Cannon was the only body that could still block."},
+  8: {turn: 2, k: 8, grade: ["GOOD", "good", "\u25cb"], delta: 2, forced: false,
+    sit: "Search with Engage!", you: "Raye", best: "Raye", why: "The line the bot would take."},
+  17: {turn: 4, k: 17, grade: ["GOOD", "good", "\u25cb"], delta: 0, forced: false,
+    sit: "Attack with Shizuku", you: "Shizuku direct", best: "Shizuku direct", why: "Chip damage, no downside."},
+  19: {turn: 3, k: 19, grade: ["GOOD", "good", "\u25cb"], delta: 0, forced: false, opponent: true,
+    sit: "Attack order", you: "Mirrorjade, then Masquerade", best: "Mirrorjade, then Masquerade", why: "Their best line."},
+  23: {turn: 5, k: 23, grade: ["GOOD", "good", "\u25cb"], delta: 0, forced: false, opponent: true,
+    sit: "Which set card to banish", you: "Multirole", best: "Multirole", why: "Their best line."},
+};
+const order = [12, 21, 14, 28, 30, 8, 17];
+
+function head(sub) {
+  return '<div class="gm-head"><button class="ak-ibtn" aria-label="Back">' + BACK + '</button><div class="gm-ht"><h2>Sky Striker vs Branded</h2>' +
+    '<div class="gm-hs">' + sub + '</div></div></div>';
+}
+function nav() {
+  return '<nav class="gm-annav" aria-label="Analysis sections">' +
+    '<button aria-pressed="false">Overview</button><button aria-pressed="true">Turns</button><button aria-pressed="false">Stats</button></nav>';
+}
+const deltaTxt = (d) => d < 0 ? "\u2212" + Math.abs(d) + "%" : d > 0 ? "+" + d + "%" : "0%";
+
+function rawToggle(expanded) {
+  return '<button class="ts-rawtog" aria-expanded="' + !!expanded + '"><b>Raw (for Ask)</b> <span>Events and decisions as the tools read them</span><span class="chev">' + (expanded ? CHEVD : CHEV) + "</span></button>";
+}
+function rawPanel(kind) {
+  const events = [
+    ["M1", "Opponent activates Branded Fusion."],
+    ["M1", "Albion the Branded Dragon is Fusion Summoned."],
+    ["EP", "Albion adds Branded in Red to the hand."],
+    ["M1", "You activate Sky Striker Mobilize - Engage!."],
+    ["M1", "Kagari returns Engage! to the hand."],
+    ["BP", "Kagari attacks directly. Opponent: 8000 \u2192 6500."],
+  ];
+  const ev = events.map(([p, t]) => '<div class="ts-ev"><span class="ts-ph">' + p + "</span><span>" + t + "</span></div>").join("");
+  const dec = '<div class="gm-decs">' +
+    '<button class="gm-dec gm-anchoice" aria-expanded="false"><span class="gm-dn">D12</span><span>Widow Anchor \u2192 Mirrorjade<span class="gm-pk">your Main 1 \u00b7 4 options</span></span>' + CHEV + "</button>" +
+    '<button class="gm-dec gm-anchoice" aria-expanded="true"><span class="gm-dn">D14</span><span>Widow Anchor\u2019s target<span class="gm-pk">your Main 1 \u00b7 3 options</span></span>' + CHEVD + "</button>" +
+    '<div class="gm-opts"><div class="gm-opt you">' + mth(C.mirrorjade) + '<span>Mirrorjade the Iceblade Dragon<span class="ab-tags"><span class="ab-tag ab-you">YOUR PICK</span></span></span></div>' +
+    '<div class="gm-opt">' + mth(C.masquerade) + '<span>Masquerade the Blazing Dragon</span></div></div></div>';
+  return '<div class="ts-rawpanel">' + '<div class="ts-rawhead"><b>Raw (for Ask)</b><span>turn 2 of 7 \u00b7 41 events \u00b7 18 decisions</span></div>' +
+    '<div class="gm-anturns"><select aria-label="Choose turn"><option>Turn 1 \u00b7 Opponent</option><option selected>Turn 2 \u00b7 You</option><option>Turn 3 \u00b7 Opponent</option><option>Turn 4 \u00b7 You</option><option>Turn 5 \u00b7 Opponent</option><option>Turn 6 \u00b7 You</option><option>Turn 7 \u00b7 Opponent</option></select>' +
+    '<button class="ak-btn gm-step">Watch turn</button></div>' +
+    '<nav class="gm-annav" aria-label="Turn details"><button aria-pressed="' + (kind === "events") + '">Events</button><button aria-pressed="' + (kind !== "events") + '">Decisions</button></nav>' +
+    (kind === "events" ? '<div class="gm-anev">' + ev + '</div><div class="gm-anpager"><button class="ak-btn">Previous</button><span>1\u20136 of 41</span><button class="ak-btn">Next</button></div>' : dec) +
+    '<p class="gm-note ts-note">The same JSON the Ask tools read: <code>timeline</code> and <code>decisions</code>. Every row still opens Watch at its step.</p></div>';
+}
+
+// ---- A · turn story --------------------------------------------------------------------------------------------
+function flagRow(k) {
+  const d = DECS[k];
+  return '<button class="ts-flag" aria-label="' + 'Turn ' + d.turn + ': ' + d.sit + '. You: ' + d.you + ', best: ' + d.best +
+    ', win chance ' + Math.abs(d.delta) + ' percent lower. Watch at step ' + d.k + '.">' +
+    '<span class="rmk ' + d.grade[1] + '" aria-hidden="true">' + d.grade[2] + "</span>" +
+    '<span class="ts-fx"><span class="ts-fq">' + d.sit + '</span><span class="ts-fp"><span>You <b>' + d.you +
+    "</b></span><span>Best <b>" + d.best + '</b></span></span><span class="ts-fw">' + d.why + "</span></span>" +
+    '<span class="ts-fd">' + deltaTxt(d.delta) + "<small>WIN CHANCE</small></span></button>";
+}
+function turnCard(t) {
+  const board = t.board.length
+    ? t.board.map((c, i) => th(c, {back: t.back[i]})).join("") + '<span class="ts-more">' + t.board.length + " on board</span>"
+    : emptyTh + '<span class="ts-more">empty board</span>';
+  const flags = t.flags.length ? '<div class="ts-flags">' + t.flags.map(flagRow).join("") + "</div>" : "";
+  return '<section class="ts-card"><button class="ts-cardhead" aria-label="' + ("Turn " + t.n + ", " + t.who + ". Watch this turn.") + '">' +
+    '<span class="ts-t">T' + t.n + '</span><span class="ts-who">' + t.who + "<small>" + t.deck + '</small></span><span class="ts-lp">' + t.lp + "</span>" +
+    '<span class="ts-sum" style="grid-column:1/-1">' + t.sum + "</span>" +
+    '<span class="ts-endb" style="grid-column:1/-1"><span class="ts-mini">End board</span>' + board + "</span>" +
+    '<span class="ts-foot" style="grid-column:1/-1"><span class="gm-note">' + (t.flags.length ? t.flags.length + " decision" + (t.flags.length > 1 ? "s" : "") + " to review" : "No fork worth flagging") +
+    '</span><span class="ts-link">Watch turn</span></span></button>' + flags + "</section>";
+}
+function screenA() {
+  const rows = TURNS.map(turnCard).join("");
+  return '<div class="alt-tag">A</div><div class="gm-analysis"><div class="alt-body">' + head("Bot \u00b7 Duel \u00b7 7 turns \u00b7 went 2nd \u00b7 2 h ago") + nav() +
+    '<h3 class="gm-lbl">Turn story</h3><p class="ts-intro">The game in <b>seven cards</b>: who acted, the life points that moved, the board they left, and the one or two decisions that mattered. ' +
+    "Tap a card to watch the turn; tap a decision to watch that step.</p>" + rows + rawToggle(false) + "</div></div>";
+}
+
+// ---- B · decisions that mattered -------------------------------------------------------------------------------
+function dRow(k) {
+  const d = DECS[k];
+  const opponent = !!d.opponent;
+  const delta = opponent ? '<span class="ts-delta flat">\u2014</span><span class="ts-grade">not graded</span>' : '<span class="ts-delta">' + deltaTxt(d.delta) + '</span><span class="ts-grade' + (d.delta <= -3 ? " bad" : "") + '">' + d.grade[0] + "</span>";
+  const label = "Turn " + d.turn + ": " + d.sit + ". " + (opponent ? "Opponent" : "You") + ": " + d.you + ", best: " + d.best + ". Watch at step " + d.k + ".";
+  return '<button class="rrow ts-drow" aria-label="' + label + '">' +
+    '<span class="rmk ' + d.grade[1] + '" aria-hidden="true">' + d.grade[2] + '</span><span class="ts-dturn">T' + d.turn + "</span>" +
+    '<span class="rtx"><span class="rt">' + d.sit + '</span><span class="rsub">' + (opponent ? "They: " : "You: ") + d.you + " \u00b7 best: " + d.best + "</span></span>" +
+    '<span class="ts-dend">' + delta + "</span></button>";
+}
+function screenB(filter) {
+  const all = filter === "all";
+  const rows = (all ? order : [12, 21, 14, 28, 30]).map(dRow).join("");
+  const chips = [["Mistakes", !all], ["All mine", all], ["Opponent's", false]].map(([l, sel]) =>
+    '<button class="' + (sel ? "sel" : "") + '" aria-pressed="' + sel + '">' + l + "</button>").join("");
+  return '<div class="alt-tag">B</div><div class="gm-analysis"><div class="alt-body">' + head("Bot \u00b7 Duel \u00b7 7 turns \u00b7 went 2nd \u00b7 2 h ago") + nav() +
+    '<h3 class="gm-lbl">Decisions that mattered</h3><p class="ts-intro">Only your <b>real forks</b>: two or more meaningful options, not forced, sorted by what they cost. ' +
+    "Each row opens Watch at that step.</p>" +
+    '<div class="gm-chips ts-filters" role="group" aria-label="Which decisions">' + chips + "</div>" +
+    '<p class="gm-note ts-bnote">' + (all ? "7 forks \u00b7 5 cost you points \u00b7 2 good" : "5 forks cost you points \u00b7 forced and single-option rows are hidden") + "</p>" +
+    rows + '<p class="gm-note">Win chance looks one step ahead with the bot on both sides: an estimate, not a solved line.</p>' +
+    rawToggle(false) + "</div></div>";
+}
+
+// ---- C · timeline and lane -------------------------------------------------------------------------------------
+const LP_YOU = [8000, 8000, 8000, 5200, 5200, 2100, 2100, 0];
+const LP_OPP = [8000, 8000, 5000, 5000, 3500, 3500, 3500, 3500];
+function chart(o) {
+  o = o || {};
+  const W = 360, H = 101, L = 28, R = 8, T = 10, B = 18;
+  const x = (i) => L + i * (W - L - R) / 7;
+  const y = (v) => T + (1 - v / 8000) * (H - T - B);
+  const line = (a) => a.map((v, i) => (i ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1)).join(" ");
+  const myMark = LP_YOU.map((v, i) => i ? '<circle class="my" cx="' + x(i).toFixed(1) + '" cy="' + y(v).toFixed(1) + '" r="3"' + (i === 7 ? ' opacity=".5"' : "") + "/>" : "").join("");
+  const theirMark = LP_OPP.map((v, i) => i && [2, 4].includes(i) ? '<rect class="their" x="' + (x(i) - 3).toFixed(1) + '" y="' + (y(v) - 3).toFixed(1) + '" width="6" height="6"/>' : "").join("");
+  // Ring the two swings that decided the game, with the number beside them.
+  const hits = '<circle class="hit" cx="' + x(3).toFixed(1) + '" cy="' + y(5200).toFixed(1) + '" r="6"/><text class="big" x="' + (x(3) + 11).toFixed(1) + '" y="' + (y(5200) + 15).toFixed(1) + '" text-anchor="start">\u22122800</text>' +
+    '<circle class="hit" cx="' + x(5).toFixed(1) + '" cy="' + y(2100).toFixed(1) + '" r="6"/><text class="big" x="' + (x(5) - 11).toFixed(1) + '" y="' + (y(2100) + 15).toFixed(1) + '" text-anchor="end">\u22123100</text>';
+  const grid = [0, 4000, 8000].map((v) => '<line class="grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v).toFixed(1) + '" y2="' + y(v).toFixed(1) + '"/>' +
+    '<text x="' + (L - 4) + '" y="' + (y(v) + 3).toFixed(1) + '" text-anchor="end">' + v + "</text>").join("");
+  return '<svg class="ts-chart" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Life points by turn: you fall from 8000 to 0 over seven turns; the opponent falls from 8000 to 3500. Biggest losses: 2800 on turn 3 and 3100 on turn 5.">' +
+    (o.sel ? '<rect class="selband" x="' + (x(o.sel) - 20).toFixed(1) + '" y="' + T + '" width="40" height="' + (H - T - B) + '"/>' +
+      '<line class="selline" x1="' + x(o.sel).toFixed(1) + '" x2="' + x(o.sel).toFixed(1) + '" y1="' + T + '" y2="' + (H - B) + '"/>' : "") +
+    grid + '<path class="opp" d="' + line(LP_OPP) + '"/><path class="you" d="' + line(LP_YOU) + '"/>' + theirMark + myMark + hits + "</svg>" +
+    '<div class="ts-xlab" aria-hidden="true">' + ["Start", "T1", "T2", "T3", "T4", "T5", "T6", "T7"].map((s) => "<span>" + s + "</span>").join("") + "</div>" +
+    (o.marks ? marksRow() : "");
+}
+// Review marks per turn, under the x labels (only after Review has run; good picks are not drawn).
+const TURN_MARKS = {2: [12, 14], 4: [21], 5: [28], 7: [30]};
+function marksRow() {
+  const cells = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => "<span>" + (TURN_MARKS[i] || []).map((k) =>
+    '<span class="tsm ' + DECS[k].grade[1] + '">' + DECS[k].grade[2] + "</span>").join("") + "</span>").join("");
+  return '<div class="ts-marks" aria-label="Your marked decisions: two on turn 2, one each on turns 4, 5 and 7">' + cells + "</div>" +
+    '<div class="ts-markkey" aria-hidden="true"><span><i class="tsm blund">✕</i>blunder</span>' +
+    '<span><i class="tsm mist">◇</i>mistake</span><span><i class="tsm inacc">△</i>inaccuracy</span>' +
+    '<span><i class="tsm missed">⊘</i>missed response</span></div>';
+}
+function tip(n) {
+  const t = TURNS[n - 1];
+  return '<div class="ts-tip" role="status"><div class="ts-tiph"><span>T' + t.n + " · " + t.who + "</span><span>" + t.lp.replace(/<[^>]+>/g, "") + "</span></div><p>" + t.sum + "</p></div>";
+}
+function laneRow(t, o) {
+  o = o || {};
+  const lp = t.lp.replace("LP ", "");
+  const marks = o.marks && t.flags.length ? '<span class="ts-cnt">' + t.flags.map((k) => '<span class="tsm ' + DECS[k].grade[1] + '">' + DECS[k].grade[2] + "</span>").join("") + "</span>" : "";
+  const open = o.open === t.n;
+  const body = open ? '<div class="ts-open">' +
+    '<span class="ts-endb"><span class="ts-mini">End board</span>' + t.board.map((c, i) => th(c, {back: t.back[i]})).join("") + '<span class="ts-more">' + t.board.length + " on board</span></span>" +
+    (o.marks && t.flags.length ? '<div class="ts-flags">' + t.flags.map(flagRow).join("") + "</div>" : "") +
+    '<div class="ts-acts"><span class="ts-link">Watch turn ' + t.n + '</span><span class="ts-link">Export turn</span></div></div>' : "";
+  return '<div class="ts-trow' + (o.sel === t.n ? " sel" : "") + '"><button class="gm-turn' + (open ? " open" : "") + '" aria-expanded="' + open + '" aria-label="Turn ' + t.n + ", " + t.who + '."><span class="gm-tn">T' + t.n + '</span>' +
+    '<span><span>' + t.who + ' <span class="gm-who">· ' + t.deck + "</span>" + marks + '</span><span class="ts-tline">' + t.sum + '</span></span>' +
+    '<span class="gm-lp">' + lp + "</span></button>" + body + "</div>";
+}
+// o: {marks: review has run, gate: "idle"|"running", sel: selected turn on the chart, open: expanded turn, raw}
+function screenC(o) {
+  o = o || {};
+  const gate = o.gate === "idle"
+    ? '<div class="ts-gate"><p><b>Mark your decisions.</b> Review scores your 18 decisions against the bot and puts the marks on this timeline.</p><button class="ak-btn">Review</button></div>'
+    : o.gate === "running"
+      ? '<div class="ts-gate"><p><b>Reviewing 7 of 18 decisions…</b> You can leave; it keeps going and saves the result.<span class="ts-prog"><i></i></span></p><button class="ak-btn">Cancel</button></div>' : "";
+  return '<div class="alt-tag">C</div><div class="gm-analysis"><div class="alt-body">' + head("Bot · Duel · 7 turns · went 2nd · 2 h ago") + nav() +
+    '<h3 class="gm-lbl">Timeline</h3>' +
+    '<div class="ts-chartcard"><div class="ts-chart-h"><span class="gm-lbl">Life points by turn</span><div class="ts-legend"><span><i></i>You</span><span><i class="o"></i>Opponent</span></div></div>' +
+    chart({marks: o.marks, sel: o.sel}) + (o.sel ? tip(o.sel) : "") + "</div>" + gate +
+    '<h3 class="gm-lbl">Turns</h3>' + TURNS.map((t) => laneRow(t, o)).join("") + rawToggle(o.raw) + (o.raw ? rawPanel("events") : "") + "</div></div>";
+}
+
+// ---- C · Watch at a decision (play screen, simplified; the decision panel is the new part) ----------------------
+function zone(c, back) { return '<span class="wx-z">' + (c ? th(c, {back}) : "") + "</span>"; }
+function lbl(t) { return '<span class="wx-z">' + t + "</span>"; }
+function screenWatch() {
+  const oppHand = [0, 1, 2, 3].map(() => th(C.raye, {back: true})).join("");
+  const myHand = [C.anchor, C.engage, C.ash, C.multirole].map((c) => th(c)).join("");
+  const d = DECS[12];
+  return '<div class="alt-tag">C</div><div class="wx">' +
+    '<div class="wx-top"><button class="ak-ibtn" aria-label="Back to Turns">' + BACK + '</button><div class="gm-ht"><h2>Sky Striker vs Branded</h2><div class="wx-from">From Turns · T2 · decision 12</div></div><span class="wx-exp">Export</span></div>' +
+    '<div class="wx-pl o">BRANDED <b>8000</b></div><div class="wx-hand">' + oppHand + "</div>" +
+    '<div class="wx-board">' +
+    '<div class="wx-row">' + lbl("") + zone(C.opening, true) + zone() + zone() + zone() + zone() + lbl("GY") + "</div>" +
+    '<div class="wx-row">' + lbl("EX") + zone(C.mirrorjade) + zone() + zone(C.masquerade) + zone() + zone() + lbl("FIELD") + "</div>" +
+    '<div class="wx-ph"><span><b>Main 1</b> · your turn</span><span>TURN <b>2</b></span></div>' +
+    '<div class="wx-row">' + lbl("FIELD") + zone() + zone(C.raye) + zone() + zone() + zone() + lbl("EX") + "</div>" +
+    '<div class="wx-row">' + lbl("GY") + zone() + zone() + zone() + zone() + zone() + lbl("") + "</div></div>" +
+    '<div class="wx-pl y">SKY STRIKER <b>8000</b></div><div class="wx-hand y">' + myHand + "</div>" +
+    '<div class="wx-dec" role="region" aria-label="Decision 12 of 18">' +
+    '<div class="wx-dh"><span class="rmk" aria-hidden="true">✕</span><span class="wx-g">BLUNDER</span><span class="wx-d">−18%<small>WIN CHANCE</small></span></div>' +
+    '<div class="wx-q">' + d.sit + "</div>" +
+    '<div class="wx-opt">' + mth(C.anchor) + '<span>Widow Anchor → Mirrorjade</span><span class="ab-tags"><span class="ab-tag ab-you">YOUR PICK</span></span></div>' +
+    '<div class="wx-opt">' + mth(C.engage) + '<span>Engage! first</span><span class="ab-tags"><span class="ab-tag">BEST</span></span></div>' +
+    '<div class="wx-why">' + d.why + "</div>" +
+    '<div class="wx-nav"><button class="ak-btn">‹ Previous mark</button><button class="ak-btn">Next mark ›</button></div></div>' +
+    '<div class="wx-bar"><span>Turn 2 of 7 · 12/18</span><span class="wx-tr"><span>‹</span><span>▶</span><span>›</span></span><span>1×</span></div></div>';
+}
+
+// ---- route -----------------------------------------------------------------------------------------------------
+const qs = new URLSearchParams(location.search);
+const v = qs.get("v") || "a";
+const screens = {
+  a: () => screenA(), "a-scrolled": () => screenA(),
+  b: () => screenB("mistakes"), "b-all": () => screenB("all"),
+  c: () => screenC({marks: true}), "c-raw": () => screenC({marks: true, raw: true}),
+  "c1-unreviewed": () => screenC({gate: "idle"}), "c2-reviewing": () => screenC({gate: "running"}),
+  "c3-reviewed": () => screenC({marks: true}), "c4-swing": () => screenC({marks: true, sel: 5, open: 5}),
+  "c5-turn": () => screenC({marks: true, open: 2}), "c6-watch": () => screenWatch(),
+};
+const full = v === "c6-watch";
+document.getElementById("root").innerHTML = full ? screens[v]() : '<div class="app"><div class="scroll">' + (screens[v] ? screens[v]() : screens.a()) + "</div></div>";
+</script>
+</body>
+</html>

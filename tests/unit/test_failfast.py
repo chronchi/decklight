@@ -10,10 +10,19 @@ from pathlib import Path
 import torch
 
 ROOT = Path(__file__).resolve().parents[2]
+def _script(name: str):
+    """Locate a script after the layout split (scripts/<group>/<name>.py)."""
+    for _group in ("", "train", "eval", "data", "app", "dev", "release"):
+        _p = ROOT / "scripts" / _group / f"{name}.py"
+        if _p.is_file():
+            return _p
+    raise FileNotFoundError(f"scripts/*/{name}.py: no such script")
+
+
 
 
 def _load(name: str):
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / f"{name}.py")
+    spec = importlib.util.spec_from_file_location(name, _script(name))
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     sys.modules[name] = mod
@@ -46,16 +55,16 @@ def test_relay_alerts_appends_only_new_lines(tmp_path, monkeypatch):
     remote = ["ALERT train-ft-dw: best.pt is the --init weights"]
 
     def fake_run(*a, **k):
-        return subprocess.CompletedProcess(a, 0, stdout="\n".join(remote) + "\n", stderr="")
+        return subprocess.CompletedProcess(a, 0, stdout="".join(f"/r/ALERT\t{x}\n" for x in remote), stderr="")
 
     monkeypatch.setattr(vast.subprocess, "run", fake_run)
     log = tmp_path / "launcher.log"
-    seen = vast.relay_alerts("h", 1, "/r", log, 0)
+    seen = vast.relay_alerts("h", 1, "/r", log, {})
     remote.append("playtest-ft-dw skipped")
     seen = vast.relay_alerts("h", 1, "/r", log, seen)
     seen = vast.relay_alerts("h", 1, "/r", log, seen)
     lines = log.read_text().splitlines()
-    assert seen == 2 and lines == ["ALERT train-ft-dw: best.pt is the --init weights", "ALERT playtest-ft-dw skipped"]
+    assert seen == {"/r/ALERT": 2} and lines == ["ALERT train-ft-dw: best.pt is the --init weights", "ALERT playtest-ft-dw skipped"]
 
 
 def test_selfwin_crashwatch_alerts_once(tmp_path):
@@ -65,7 +74,7 @@ def test_selfwin_crashwatch_alerts_once(tmp_path):
     (tmp_path / "window-1.txt").write_text("all good\n")
     env = dict(os.environ, CRASHWATCH_S="1")
     proc = subprocess.Popen(
-        ["bash", str(ROOT / "scripts/vast_selfwin.sh"), "--crashwatch-only", str(tmp_path)],
+        ["bash", str(ROOT / "scripts/train/vast/vast_selfwin.sh"), "--crashwatch-only", str(tmp_path)],
         env=env,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,

@@ -3,7 +3,7 @@ bound" (b)).
 
 The trunk is a PolicyNet (init from a policy checkpoint); each candidate code queries the encoder output (cards,
 chain, history tokens) by cross-attention. The output is a residual on the logit of the hypergeometric baseline the
-determinizer uses today (scripts/build_belief_shards.py), zero-initialized, so an untrained head reproduces the
+determinizer uses today (scripts/train/build_belief_shards.py), zero-initialized, so an untrained head reproduces the
 baseline exactly and any loss below it is information the model extracted from the state and history.
 """
 
@@ -34,6 +34,11 @@ class BeliefNet(nn.Module):
                 base_p: torch.Tensor) -> torch.Tensor:  # fmt: skip
         """Logits [B, K] of "code cand[:, k] is hidden"; padded candidates (cand == 0) are returned but meaningless."""
         _, enc, keep, _ = self.trunk.encode(obs)
+        return self.from_enc(enc, keep, cand, cand_n, base_p)
+
+    def from_enc(self, enc: torch.Tensor, keep: torch.Tensor, cand: torch.Tensor, cand_n: torch.Tensor,
+                 base_p: torch.Tensor) -> torch.Tensor:  # fmt: skip
+        """forward() on an encoder pass already made (heads sharing the trunk: scripts/eval/wsp/belief/train_heads.py)."""
         q = self.q_norm(self.trunk.text(cand.long()) + self.copies(cand_n.long().clamp(0, 4)))
         att, _ = self.cross(q, enc, enc, key_padding_mask=~keep)
         g = enc[:, :1].expand(-1, q.shape[1], -1)
@@ -81,3 +86,27 @@ def init_trunk(trunk: PolicyNet, state: dict[str, torch.Tensor]) -> list[str]:
         raise KeyError(f"checkpoint has parameters the trunk lacks: {missing_from_trunk[:5]}")
     trunk.load_state_dict(own)
     return fresh
+
+
+class ZoneBeliefNet(BeliefNet):
+    """B2 v2: per candidate code, logits [B, K, 2] of "a copy is among the opponent's hidden hand cards" and "among
+    its face-down field cards" (search/belief_labels.zone_target), each a residual on its zone's baseline logit
+    (zero-init). `maybe_n` (copies the client saw float in the hand before an unseen exit, 0-3) joins the query."""
+
+    def __init__(self, trunk: PolicyNet, heads: int = 4):
+        super().__init__(trunk, heads)
+        d = trunk.glob_tok.shape[0]
+        self.maybe = nn.Embedding(4, d)
+        nn.init.zeros_(self.maybe.weight)
+        self.mlp = nn.Sequential(nn.Linear(3 * d, d), nn.GELU(), nn.Linear(d, 2))
+        nn.init.zeros_(self.mlp[-1].weight)
+        nn.init.zeros_(self.mlp[-1].bias)
+
+    def forward(self, obs, cand, cand_n, maybe_n, base_p):
+        _, enc, keep, _ = self.trunk.encode(obs)
+        q = self.q_norm(self.trunk.text(cand.long()) + self.copies(cand_n.long().clamp(0, 4))
+                        + self.maybe(maybe_n.long().clamp(0, 3)))
+        att, _ = self.cross(q, enc, enc, key_padding_mask=~keep)
+        g = enc[:, :1].expand(-1, q.shape[1], -1)
+        resid = self.mlp(torch.cat([q + att, g, q * g], -1))
+        return torch.logit(base_p.float().clamp(EPS, 1 - EPS)) + resid

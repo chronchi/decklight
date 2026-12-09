@@ -1,0 +1,32 @@
+{
+ "canonical": {
+  "args": [
+   [
+    [
+     1,
+     0,
+     0
+    ]
+   ]
+  ],
+  "fn": "place"
+ },
+ "canonical_hex": "010000",
+ "form": "place",
+ "message": {
+  "class": "SelectPlace",
+  "count": 1,
+  "flag": 0,
+  "msg_type": 25,
+  "player": 1,
+  "raw_count": 0
+ },
+ "name": "SELECT_DISFIELD_cancel_count0",
+ "native_hex": "010000",
+ "native_len": 3,
+ "sources": [
+  "data/cache/mycard/src/core/playerop.cpp:443-476",
+  "data/cache/mycard/src/ygopro/gframe/event_handler.cpp:2602-2611"
+ ],
+ "why": "DISFIELD shares the place reader; the cancel triple preserves its player byte."
+}

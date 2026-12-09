@@ -219,6 +219,13 @@ export function planDurations(cues, baseChain) {
   return planSteps(cues, baseChain).filter((s) => s.dur > 0).map((s) => s.dur);
 }
 
+// The line under a revealed row: names joined on one visually truncated line, the full list in aria-label.
+// Pure so a test can check the words without the animation DOM.
+export function confirmCaption(cards) {
+  const names = (cards || []).filter((c) => c && (c.code || c.name)).map((c) => c.name || "#" + c.code);
+  return {names, text: names.join(", "), aria: "Revealed: " + names.join(", ")};
+}
+
 // ---------- spoken lines (screen readers: the polite live region) ----------
 
 // One sentence per visible scene, e.g. "decklight activates Ash Blossom, chain 2".
@@ -1110,6 +1117,7 @@ export function createCuePlayer(opts) {
     confirm(step) {
       const c = step.cues[0];
       const cards = (c.cards || []).filter((x) => x && x.code).slice(0, 5);
+      const capInfo = confirmCaption(c.cards);
       const a = appRect();
       const H = window.innerHeight;
       const n = cards.length;
@@ -1122,8 +1130,16 @@ export function createCuePlayer(opts) {
       const head = div(box, "kick", "Revealed");
       head.style.left = (a.x + a.w / 2) + "px";
       head.style.top = (cy - ch / 2 - 34) + "px";
+      const cap = capInfo.names.length ? div(box, "cue-cap", esc(capInfo.text)) : null;
+      if (cap) {
+        cap.setAttribute("aria-label", capInfo.aria);
+        cap.style.left = (a.x + a.w / 2) + "px";
+        cap.style.top = (cy + ch / 2 + 6) + "px";
+        cap.style.maxWidth = Math.max(0, a.w - 32) + "px";
+      }
       const els = cards.map((ref, i) => {
-        const el = cardNode(ref, n <= 2);
+        // A reveal is transient: small art is enough and costs the phone far less than full JPEGs.
+        const el = cardNode(ref, false);
         box.appendChild(el);
         place(el, {x: a.x + a.w / 2 - total / 2 + i * (cw + 12), y: cy - ch / 2, w: cw, h: ch});
         return el;
@@ -1134,6 +1150,7 @@ export function createCuePlayer(opts) {
           const o = inOut(step, t, 220, 240);
           head.style.opacity = o.toFixed(3);
           bnd.style.opacity = o.toFixed(3);
+          if (cap) cap.style.opacity = o.toFixed(3);
           els.forEach((el, i) => {
             const k = eOut(seg(t, i * 60, i * 60 + 300));
             el.style.opacity = Math.min(k, o).toFixed(3);

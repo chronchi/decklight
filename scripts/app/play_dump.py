@@ -5,7 +5,7 @@
     uv run python scripts/app/play_dump.py ... --compare OTHER.jsonl   # exit 2 on any mismatch
 
 One JSON line per decision, then one end line per game (see the brief). The choice stream is the
-same splitmix64 as rust/duel-cli (seeded by C^g, index = next() % num_options). Decks for --pairs
+same splitmix64 as rust/crates/duel-cli (seeded by C^g, index = next() % num_options). Decks for --pairs
 are looked up as paths first, then as decks/pool/<name>.ydk.
 """
 

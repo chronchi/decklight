@@ -1,8 +1,8 @@
 {
-  "version": 1,
-  "about": "Ask tab tools (v1 set plus P2 replay and bot_view) (docs/plans/ask-tab.md). Each tool is read-only and returns {summary, ref, block}: summary is compact JSON for the model, ref points at the source (card codes, deck id, record ids), block is what the app renders. Schemas follow the OpenAI function format.",
+  "version": 2,
+  "about": "Ask tab tools (v1 set plus P2 replay and bot_view, v2 adds the game-analysis reads over a saved game: board, belief, timeline, decisions, game_metrics, key_turns) (docs/plans/ask-tab.md). Each tool is read-only and returns {summary, ref, block}: summary is compact JSON for the model (lists capped at limits.rows_per_result), ref points at the source (card codes, deck id, record ids, step ids (turn, seat, k)), block is what the app renders. Schemas follow the OpenAI function format.",
   "limits": {
-    "tool_calls_per_answer": 8,
+    "tool_calls_per_answer": 32,
     "rows_per_result": 20
   },
   "tools": [
@@ -332,7 +332,7 @@
       "version": 1,
       "cost": "fast",
       "maps_to": "new: the match record (ADR 0010) replayed through the engine; the user's view only",
-      "description": "The user's saved games, replayed. Without `record`, lists the latest games (id, decks, who went first, result) and the sample games that ship with the app (`samples`, ids sample-1 to sample-3: example games, never the user's; say so when you use one). With `record` (an id from the list, or \"last\"), returns the game turn by turn: what each player did as the user saw it, and the numbers of the user's decisions. Add `turn` for every event and decision of one turn (options and the pick), or `decision` for the board at that decision (both fields, hand, graveyards, chain, the options and what the user picked). The opponent's hidden cards stay hidden.",
+      "description": "Replay the game identified by `record`: use the attached record ID when the user selected a game, \"last\" for the latest saved game, or \"history\" to list saved and sample games. Add `turn` for its events or `decision` for the board at a replay decision. The opponent's hidden cards stay hidden.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -393,6 +393,197 @@
         "summary": "{id, decision, turn, phase, prompt, win_chance_now, bot_top: [{option, bot_prob, win_chance}], you_picked: {option, bot_prob, win_chance}, note}",
         "ref": "{record: id, decision}",
         "block": "bot_view (later)"
+      }
+    },
+    {
+      "name": "board",
+      "version": 1,
+      "cost": "fast",
+      "maps_to": "new: decklight_analysis::view::board (record contract docs/design/analysis-v1.md)",
+      "description": "The board at one step of a saved game, as the user saw it: both sides' monsters, spells and traps, graveyards, banished cards and deck counts, the user's hand, the opponent's hand as a count plus the cards the user knows, LP, the chain and face-up continuous effects with their text. Give `step` (the `k` of a step id from decisions or key_turns) or `turn` with `when` (start = before the user's first decision of that turn, end = after its last message). A card the user never saw is shown as hidden and never carries a code or name. At most 20 cards or lines per list.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "record": {
+            "type": "string",
+            "description": "Game id from replay's list (a sample game's id too), or \"last\"."
+          },
+          "step": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The k of a step id: the board where that decision was pending."
+          },
+          "turn": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "when": {
+            "type": "string",
+            "enum": [
+              "start",
+              "end"
+            ],
+            "default": "start",
+            "description": "With turn: start (before the user's first decision of it) or end."
+          }
+        },
+        "required": [
+          "record"
+        ]
+      },
+      "result": {
+        "summary": "{record, seat, step: {kind, k, turn, note}, turn, phase, turn_player, lp: [you, opponent], you: {monsters, spells, hand, grave, banished, deck, extra}, opponent: {monsters, spells, hand: {count, cards}, grave, banished, deck, extra}, chain: [{link, card}], continuous: [{seat, zone, sequence, card, text}]}",
+        "ref": "{record, seat, step: {turn, seat, k} or {turn, at}, steps: [(turn, seat, k), ...]}",
+        "block": "analysis_board (screen: none yet, step 3e-3)"
+      },
+      "errors": "no step (give step or turn), both step and turn, a step or turn out of range, a seat record read for the other seat, a MyCard record without views (each says what to do)"
+    },
+    {
+      "name": "belief",
+      "version": 1,
+      "cost": "fast",
+      "maps_to": "new: decklight_analysis::view::belief (HandMemory: known slots, floating, maybe)",
+      "description": "What the user knew of the opponent's hand at one step: the hand count, which slots are known (with the card), the cards seen floating (known to be in hand, slot unknown), the cards maybe in hand, and every opponent card the user has identified so far. Never the opponent's deck list. Give `step` or `turn` + `when`, as board. At most 20 entries per list.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "record": {
+            "type": "string"
+          },
+          "step": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "turn": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "when": {
+            "type": "string",
+            "enum": [
+              "start",
+              "end"
+            ],
+            "default": "start"
+          }
+        },
+        "required": [
+          "record"
+        ]
+      },
+      "result": {
+        "summary": "{record, seat, step, opponent_hand: {count, known_slots, unknown_slots, slots: [{sequence, knowledge, code, name}], floating: [{code, name}], maybe: [{code, name}]}, seen_so_far: [{code, name, count}], not_known}",
+        "ref": "{record, seat, step}",
+        "block": "analysis_belief (screen: none yet, step 3e-3)"
+      }
+    },
+    {
+      "name": "timeline",
+      "version": 1,
+      "cost": "fast",
+      "maps_to": "new: decklight_analysis::view::timeline",
+      "description": "What happened each turn of a saved game, as the user saw it: the turn player, LP at the start and end, and every phase change, public action, LP change and decision, each with its step id. Give `from_turn` and `to_turn` for a range (default the whole game). At most 20 turns per result and 20 lines per turn.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "record": {
+            "type": "string"
+          },
+          "from_turn": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "to_turn": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "record"
+        ]
+      },
+      "result": {
+        "summary": "{record, seat, from_turn, to_turn, turns: [{turn, turn_player, lp_start, lp_end, lines: [{kind, step, text, cards, player, amount, lp}]}]}",
+        "ref": "{record, seat, steps: [(turn, seat, k), ...]}",
+        "block": "analysis_timeline (screen: none yet, step 3e-3)"
+      },
+      "errors": "a range outside the game, from after to, a seat record read for the other seat"
+    },
+    {
+      "name": "decisions",
+      "version": 1,
+      "cost": "fast",
+      "maps_to": "new: decklight_analysis::view::decisions",
+      "description": "Decisions from the saved viewer's seat. Give step (the integer k from key_turns or timeline) to inspect one choice, or turn to read that turn. Returns the pick, offered options, window, chain length and whether the row is judgeable. At most 20 rows per result and 20 options per row.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "record": {
+            "type": "string"
+          },
+          "turn": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "step": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "record"
+        ]
+      },
+      "result": {
+        "summary": "{record, seat, turn, rows: [{k, step, turn, window, chain, lp, options: [{kind, name, code, loc, seen}], pick, forced, judgeable}]}",
+        "ref": "{record, seat, steps: [(turn, seat, k), ...]}",
+        "block": "analysis_decisions (screen: none yet, step 3e-3)"
+      }
+    },
+    {
+      "name": "game_metrics",
+      "version": 1,
+      "cost": "fast",
+      "maps_to": "new: decklight_analysis::metrics::all_metrics + view::t1_end_board, view::lp_lost_own_turn",
+      "description": "The game-fact metrics of a saved game, read from the user's seat: how it ended, turn-1 length and plays, the opponent's turn-2 interaction, windows offered and used, cards held unused, main phases ended with plays left, attacks offered, per-turn resources, kill turn, cards used, the board at the end of turn 1, and the LP the user lost on their own turn with its source. A row with any valid false is shown, never judged. Lists are capped at 20 entries.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "record": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "record"
+        ]
+      },
+      "result": {
+        "summary": "{record, seat, metrics: {termination, t1_length, t1_plays, t2_interaction, interaction, held_unused, ended_with_plays, attack_when_able, resources, kill_turn, cards_used, key_turns, invalid_steps}, t1_end_board, lp_lost_own_turn, note}",
+        "ref": "{record, seat, steps: [(turn, seat, k), ...]}",
+        "block": "analysis_metrics (screen: none yet, step 3e-3)"
+      }
+    },
+    {
+      "name": "key_turns",
+      "version": 1,
+      "cost": "fast",
+      "maps_to": "new: decklight_analysis::metrics::key_turns (criteria chosen before the outcome is read)",
+      "description": "The key turns of a saved game for the user's seat, each hit with its step ids: (1) every activation window on the opponent's turn was used, (2) the user's last activation of an opponent's turn was followed by a chain window that offered no activation, (3) the first LP the user lost on their own turn, (4) a main phase ended while a summon or a hand activation was legal, (5) a decision that cannot be judged. Use the step ids with board or decisions. At most 20 hits.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "record": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "record"
+        ]
+      },
+      "result": {
+        "summary": "{record, seat, hits: [{criterion, turn, steps: [(turn, seat, k)], note}], invalid_steps, note}",
+        "ref": "{record, seat, steps: [(turn, seat, k), ...]}",
+        "block": "analysis_key_turns (screen: none yet, step 3e-3)"
       }
     }
   ]

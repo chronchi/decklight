@@ -2,10 +2,10 @@
 
 Primary path: OpenAI-compatible chat-completions endpoint (PLAN §4b), key
 read from `~/.local/share/opencode/auth.json` (structure inspected, key never
-printed or logged). Fallback: `opencode run --pure -m <model>` subprocess.
+printed or logged). Fallback: `opencode run -m <model>[#variant]` subprocess (opencode v2).
 Both paths share the same disk cache, so a cache hit never touches the net.
 
-Fastest path (opt-in): a long-running `opencode serve` (scripts/llm_server.sh) set in `YGO_OPENCODE_SERVER`, e.g.
+Fastest path (opt-in): a long-running `opencode serve` (scripts/dev/llm_server.sh) set in `YGO_OPENCODE_SERVER`, e.g.
 http://127.0.0.1:4097. One HTTP call per completion, no client process: about 1.5 s overhead instead of 7.5 s,
 ~0 client CPU instead of ~11 CPU-s and 600 MB per call (NOTEBOOK 2026-10-02 23:40).
 
@@ -226,8 +226,9 @@ def _post_server(model: str, system: str | None, prompt: str, variant: str | Non
     sid = _server_req("POST", "/session", {"title": "ygo-zero"}, 30)["id"]
     try:
         # No "tools" override: OpenCode's free tier rejects requests without its tool set (403 "free tier can only be
-        # used from within OpenCode"). Safety comes from the server's config instead (scripts/llm_server.sh:
-        # OPENCODE_CONFIG=config/opencode-llm.json with bash/edit/webfetch/... = "ask"; nobody answers, so a tool call stalls to the timeout).
+        # used from within OpenCode"). Safety comes from the server's config instead (scripts/dev/llm_server.sh sets
+        # OPENCODE_CONFIG to the private opencode config with bash/edit/webfetch/... = "ask"; nobody answers, so a tool
+        # call stalls to the timeout).
         body = {"model": {"providerID": provider, "modelID": model_id},
                 "parts": [{"type": "text", "text": prompt}]}  # fmt: skip
         # deepseek-v4.1-flash writes tool calls as plain text even with tools off (2026-10-23), so always say it
@@ -313,9 +314,10 @@ def _run_cli(model: str, system: str | None, prompt: str, timeout: int, variant:
 
 
 def _run_cli_locked(model: str, full: str, timeout: int, variant: str | None) -> str:
-    env = dict(os.environ, OPENCODE_CONFIG=str(ROOT / "config" / "opencode-llm.json"))
+    cfg = os.environ.get("OPENCODE_CONFIG")
+    env = dict(os.environ, **({"OPENCODE_CONFIG": cfg} if cfg else {}))
     proc = subprocess.run(
-        ["opencode", "run", "--pure", "-m", model, *(["--variant", variant] if variant else []), full],
+        ["opencode", "run", "-m", f"{model}#{variant}" if variant else model, full],  # opencode v2: no --pure/--variant
         capture_output=True,
         text=True,
         timeout=timeout,

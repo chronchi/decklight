@@ -1,6 +1,6 @@
-"""Parallel helpers for the demo pipeline (docs/lab/workflow.md cheap wins).
+"""Parallel helpers for the demo pipeline (the internal workflow notes' cheap wins).
 
-- scripts/verify_lines.py + scripts/expand_lines.py: ``map_ordered`` runs jobs in
+- scripts/train/verify_lines.py + scripts/train/expand_lines.py: ``map_ordered`` runs jobs in
   worker processes; results come back in serial (input) order.
 - demos/llm.py: ``complete_many`` runs prompts concurrently on the same disk
   cache; the HTTP endpoint is skipped after its first failure in a process.
@@ -16,10 +16,19 @@ from pathlib import Path
 from decklight.demos import llm
 
 ROOT = Path(__file__).resolve().parents[2]
+def _script(name: str):
+    """Locate a script after the layout split (scripts/<group>/<name>.py)."""
+    for _group in ("", "train", "eval", "data", "app", "dev", "release"):
+        _p = ROOT / "scripts" / _group / f"{name}.py"
+        if _p.is_file():
+            return _p
+    raise FileNotFoundError(f"scripts/*/{name}.py: no such script")
+
+
 
 
 def _load_script(name: str):
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / f"{name}.py")
+    spec = importlib.util.spec_from_file_location(name, _script(name))
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

@@ -1,0 +1,37 @@
+{
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "edopro_fields": {
+  "chain_count": 1,
+  "code": 59080,
+  "controller": 0,
+  "desc": 0,
+  "loc": {
+   "controller": 0,
+   "location": 8,
+   "position": 5,
+   "sequence": 0
+  },
+  "location": 8,
+  "sequence": 0
+ },
+ "expected_hex": "46c8e6000000080000000005000000000800000000000000000000000001000000",
+ "mycard_fields": {
+  "chain_count": 1,
+  "code": 59080,
+  "controller": 0,
+  "desc": 0,
+  "loc": {
+   "controller": 0,
+   "location": 8,
+   "position": 5,
+   "sequence": 0
+  },
+  "location": 8,
+  "sequence": 0
+ },
+ "mycard_length": 17,
+ "name": "CHAINING",
+ "type": 70,
+ "writer": "processor.cpp:4068-4075",
+ "writer_note": "Activation of the scripted spell: code u32 + old packed location, then triggering controller/location u8, triggering sequence u32, description u32 -> u64, chain count u8 -> u32 (processor.cpp:4068-4075)."
+}

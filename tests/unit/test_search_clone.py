@@ -15,18 +15,26 @@ import pytest
 if "decklight._ygoenv" in sys.modules:
     pytest.skip("default decklight._ygoenv already loaded; run this file standalone", allow_module_level=True)
 
-os.environ["YGO_CORE"] = "rust"
-pytest.importorskip("decklight._ygoenv_rs", reason="Rust extension not built (scripts/build_rust_core.sh)")
+_prev_core = os.environ.get("YGO_CORE")
+os.environ["YGO_CORE"] = "rust"  # only around the import that binds the core (see finally)
+try:
+    pytest.importorskip("decklight._ygoenv_rs", reason="Rust extension not built (scripts/dev/build_rust_core.sh)")
 
-from test_search_play import _cfg, _tiny_forward
+    from test_search_play import _cfg, _tiny_forward
 
-from decklight.engine import cpp_env
-from decklight.engine.duel import Engine
-from decklight.search import play as play_mod
-from decklight.search.honest import HonestRule
-from decklight.search.play import argmax_select, search_game_gen
-from decklight.search.turn1 import drive_many
-from decklight.search.window import WindowSearch
+    from decklight.engine import cpp_env
+    from decklight.engine.duel import Engine
+    from decklight.search import play as play_mod
+    from decklight.search.honest import HonestRule
+    from decklight.search.play import argmax_select, search_game_gen
+    from decklight.search.turn1 import drive_many
+    from decklight.search.window import WindowSearch
+finally:
+    # Do not leak the Rust default into every later test of this xdist worker (and its subprocesses).
+    if _prev_core is None:
+        os.environ.pop("YGO_CORE", None)
+    else:
+        os.environ["YGO_CORE"] = _prev_core
 
 
 @pytest.fixture(scope="module")

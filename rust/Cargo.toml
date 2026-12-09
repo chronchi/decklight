@@ -3,12 +3,12 @@
 # ygopro-core with Lua card scripts; `ygoenv-sys` builds it together with our C++ env for every target.
 [workspace]
 resolver = "2"
-members = ["decklight-core", "ygoenv-sys", "decklight-cards", "decklight-view", "decklight-record", "decklight-onnx", "decklight-server", "duel-cli", "decklight-edopro", "decklight-search"]
+members = ["crates/decklight-core", "ygoenv-sys", "crates/decklight-cards", "crates/decklight-view", "crates/decklight-record", "crates/decklight-onnx", "crates/decklight-deck", "crates/decklight-server", "crates/duel-cli", "crates/decklight-edopro", "crates/decklight-search", "crates/decklight-analysis", "crates/decklight-tools", "crates/decklight-catalog"]
 
 [workspace.package]
 edition = "2024"
 license = "AGPL-3.0-or-later"
-version = "0.1.0"
+version = "0.4.0"
 
 [profile.release]
 debug = 1

@@ -118,7 +118,7 @@ def test_remote_verify_over_fake_box(monkeypatch, tmp_path):
 
 
 def _load_vast_session():
-    spec = importlib.util.spec_from_file_location("vast_session", ROOT / "scripts" / "vast_session.py")
+    spec = importlib.util.spec_from_file_location("vast_session", ROOT / "scripts/dev/vast_session.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod

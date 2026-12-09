@@ -1,4 +1,4 @@
-"""deck_index.json (scripts/build_deck_index.py) is current and covers every lobby deck."""
+"""deck_index.json (scripts/data/build_deck_index.py) is current and covers every lobby deck."""
 
 import importlib.util
 import json
@@ -11,7 +11,7 @@ INDEX = ROOT / "src" / "decklight" / "web" / "deck_index.json"
 
 
 def test_committed_index_matches_a_rebuild():
-    spec = importlib.util.spec_from_file_location("bdi", ROOT / "scripts" / "build_deck_index.py")
+    spec = importlib.util.spec_from_file_location("bdi", ROOT / "scripts/data/build_deck_index.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     assert json.loads(INDEX.read_text()) == json.loads(json.dumps(mod.build()))

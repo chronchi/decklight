@@ -2,7 +2,7 @@
 
 We have no hint-conditioned policy, so "hinted -> unhinted" honestly means: the
 unhinted policy is fine-tuned on successes found with the search's help
-(`scripts/hint_bank.py` banks the actor's decisions from hinted games won on
+(`scripts/train/hint_bank.py` banks the actor's decisions from hinted games won on
 hard DAGS starts). This module loads such a bank for the RL auxiliary loss:
 `C x CE(policy(obs), banked action)` on a minibatch of banked decisions per PPO
 update (see `train_rl --hint-bank/--hint-coef`).

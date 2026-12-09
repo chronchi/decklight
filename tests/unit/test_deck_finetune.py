@@ -16,9 +16,19 @@ from decklight.decks import Deck
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
 
+def _script(name: str):
+    """Locate a script after the layout split (scripts/<group>/<name>.py)."""
+    for _group in ("", "train", "eval", "data", "app", "dev", "release"):
+        _p = SCRIPTS / _group / f"{name}.py"
+        if _p.is_file():
+            return _p
+    raise FileNotFoundError(f"scripts/*/{name}.py: no such script")
+
+
+
 
 def _load(name: str):
-    p = SCRIPTS / f"{name}.py"
+    p = _script(name)
     spec = importlib.util.spec_from_file_location(f"{name}_mod", p)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -197,7 +207,7 @@ def test_episode_brier_fake_episodes():
 
 
 def _load_audit(name: str):
-    p = SCRIPTS / "audit" / f"{name}.py"
+    p = SCRIPTS / "eval" / "audit" / f"{name}.py"
     spec = importlib.util.spec_from_file_location(f"{name}_mod", p)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -442,10 +452,10 @@ def test_summarize_zero_games_fail(tmp_path):
 
 def test_build_arm_cmd_has_device():
     dc = _load("deck_card")
-    cmd = dc.build_arm_cmd(Path("scripts/search_match.py"), Path("a.pt"), Path("v.pt"),
+    cmd = dc.build_arm_cmd(Path("scripts/eval/search_match.py"), Path("a.pt"), Path("v.pt"),
                            1, "T:O", Path("decks/gauntlet"), 8, 9000, 4, 0, Path("out/ft"), "cuda")
     assert "--device" in cmd and cmd[cmd.index("--device") + 1] == "cuda"
-    cmd0 = dc.build_arm_cmd(Path("scripts/search_match.py"), Path("a.pt"), None,
+    cmd0 = dc.build_arm_cmd(Path("scripts/eval/search_match.py"), Path("a.pt"), None,
                             0, "T:O", Path("decks/gauntlet"), 8, 9000, 4, 1, Path("out/base"), "cpu")
     assert "--device" in cmd0 and cmd0[cmd0.index("--device") + 1] == "cpu"
     assert "--raw" in cmd0
@@ -496,7 +506,7 @@ def test_export_snapshot_layout(tmp_path, monkeypatch):
 
 # --- Part C: ft_select ---
 
-FT_SELECT = SCRIPTS / "audit" / "ft_select.py"
+FT_SELECT = SCRIPTS / "eval/audit/ft_select.py"
 
 
 def _card(path: Path, diffs: dict[str, float], first: str = "base") -> Path:

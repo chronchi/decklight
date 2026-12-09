@@ -1,0 +1,14 @@
+{
+ "source": "core/playerop.cpp:345-379 writer; core/card.cpp:390-402 get_info_location",
+ "hex": "10010200000000000000000000006f00000000020000010000000000de0000000108010502000000",
+ "seat": 1,
+ "expect": {
+  "msg_type": 16,
+  "n_options": 2,
+  "codes": [111, 222],
+  "own_option": 1,
+  "opponent_option": 0,
+  "chain_codes_unchanged_by_hide_select": [111, 222],
+  "note": "MyCard SELECT_CHAIN carries both handlers' codes; legacy.hide_select leaves them. engine.obs masks the option code at the board layer: the opponent's hand row is not visible, so its actions[...,2] is 0, while the seat's own S/T row keeps 222."
+ }
+}

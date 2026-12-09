@@ -1,4 +1,4 @@
-"""Value over-trust audit (scripts/audit/value_overtrust.py): aggregation on fake rows.
+"""Value over-trust audit (scripts/eval/audit/value_overtrust.py): aggregation on fake rows.
 
 Fast: no engine, no networks, no real games.
 """
@@ -6,7 +6,7 @@ Fast: no engine, no networks, no real games.
 import importlib.util
 from pathlib import Path
 
-SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "audit"
+SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "eval" / "audit"
 
 
 def _load():

@@ -1,0 +1,19 @@
+{
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "edopro_fields": {
+  "desc": 1002,
+  "hint_type": 3,
+  "player": 0
+ },
+ "expected_hex": "020300ea03000000000000",
+ "mycard_fields": {
+  "desc": 1002,
+  "hint_type": 3,
+  "player": 0
+ },
+ "mycard_length": 7,
+ "name": "HINT",
+ "type": 2,
+ "writer": "libduel.cpp:3771-3774",
+ "writer_note": "Duel.Hint(HINT_SELECTMSG, 0, 1002): type u8, player u8, description u32 -> u64."
+}

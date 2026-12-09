@@ -171,6 +171,19 @@ export function phaseBtnsHTML(prompt, locked, hintByIndex, showHint, undo) {
   }).join("") + "</span>";
 }
 
+// The pass-until-end-of-turn chip (item 7): visible while the flag is on, with its own Undo.
+// The words carry the state (never colour alone) and the button is a 24 px target.
+export function passChipHTML(active) {
+  if (!active) return "";
+  return '<div id="passchip" data-key="passchip" role="status"><span>Passing until end of turn · </span>' +
+    '<button class="chipbtn" data-act="passturnoff" aria-label="Stop passing until the end of the turn">Undo</button></div>';
+}
+
+// The message both controls send; one place so the on/off pair cannot drift.
+export function passTurnMsg(on) {
+  return {t: "pass_turn", on: !!on};
+}
+
 export function barHTML(side, who, opts) {
   opts = opts || {};
   const frac = Math.max(0, Math.min(1, side.lp / 8000));
@@ -206,7 +219,7 @@ export function barHTML(side, who, opts) {
   }
   return (
     '<div class="pbar ' + who + (opts.active ? " active" : "") + '" data-key="bar-' + who + '">' +
-    '<div class="lpblock"><span class="pname">' + esc(name) + "</span>" +
+    '<div class="lpblock"><span class="pname' + (name === "decklight" ? " brand" : "") + '">' + esc(name) + "</span>" +
     '<span class="lp" data-lp="' + side.lp + '">' + side.lp + "</span>" +
     '<span class="lpbar" aria-hidden="true"><i style="width:' + Math.round(frac * 100) + '%"></i></span></div>' +
     '<div class="right">' + right + "</div></div>"

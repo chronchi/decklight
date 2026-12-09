@@ -1,9 +1,9 @@
-"""Python side of the A3a parity dump (the oracle for `rust/decklight-search`).
+"""Python side of the A3a parity dump (the oracle for `rust/crates/decklight-search`).
 
     uv run python scripts/app/search_parts_dump.py --pairs A:B C:D --games 40 --seed 0 --choice-seed 0 \
         --out data/cache/app/search_parts_py.jsonl.gz
 
-Plays the same seeded duels as `rust/decklight-search/src/bin/search_parts_dump.rs` (`auto_single=True`, the
+Plays the same seeded duels as `rust/crates/decklight-search/src/bin/search_parts_dump.rs` (`auto_single=True`, the
 `play_dump.py` splitmix64 choice stream), emits per decision `_masked`, the loop-guard-masked logits and state key,
 argmax, softmax confidence (bit pattern), semantic keys, merged candidates and synthetic honest-rule decisions. Every
 25th decision from turn 2 on builds a `Determinizer`, samples four worlds and records its proposals, counters and RNG

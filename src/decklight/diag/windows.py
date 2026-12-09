@@ -29,10 +29,18 @@ SOURCE_KINDS = ("labels", "starts", "starts-eval", "streams")
 
 
 def _audit(name: str):
-    """Import a `scripts/audit` module without making `scripts` a package."""
+    """Import a module from the private audit tree named by `YGO_AUDIT_DIR`."""
     import importlib
+    import os
 
-    for p in (ROOT / "scripts", ROOT / "scripts" / "audit"):
+    audit_dir = os.environ.get("YGO_AUDIT_DIR")
+    if not audit_dir:
+        raise RuntimeError(
+            "diag windows: this code path loads a private audit script; set YGO_AUDIT_DIR to that "
+            "directory (scripts/eval/diag.py --audit-dir sets it)"
+        )
+    d = Path(audit_dir).resolve()
+    for p in (d.parent, d):
         if str(p) not in sys.path:
             sys.path.insert(0, str(p))
     return importlib.import_module(name)
@@ -300,7 +308,7 @@ def build_label_windows(win_dir: Path, starts_path: Path, *, max_starts: int = 0
 def _scan(engine, st: dict, pol) -> list[tuple[list[int], dict]]:
     """(prefix, obs) for each decision of our seat on the start's first turn with a legal activation.
 
-    Mirrors `scripts/audit/window_gate.windows`: the opponent replays its script, our seat is played by `pol`.
+    Mirrors the private audit's `window_gate.windows`: the opponent replays its script, our seat is played by `pol`.
     """
     from decklight.rl.lines import LineTracker
 

@@ -1,0 +1,10 @@
+{
+ "consumer": "engine.messages.parse_one(SELECT_YESNO)",
+ "fields": {
+  "description": 305419896,
+  "player": 0,
+  "type": 13
+ },
+ "negative_control": "truncating the canonical description must raise in the consumer, never return a short frame",
+ "type": "SELECT_YESNO"
+}

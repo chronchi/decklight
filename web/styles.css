@@ -157,9 +157,19 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; background: var(--bg); }
+/* Atkinson Hyperlegible Next (Braille Institute, SIL OFL 1.1, assets/fonts/OFL-*.txt), a variable font bundled for
+   offline use; the decklight wordmark and the bot's name keep the brand face (--font-brand). */
+@font-face { font-family: "Atkinson Hyperlegible Next"; font-style: normal; font-weight: 200 800; font-display: swap;
+  src: url(assets/fonts/atkinson-next-latin.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Atkinson Hyperlegible Next"; font-style: normal; font-weight: 200 800; font-display: swap;
+  src: url(assets/fonts/atkinson-next-latinext.woff2) format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+:root { --font-brand: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+.hero h1, .lhead h1, #boot .bootword, .brand { font-family: var(--font-brand); }
 body {
   color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-family: "Atkinson Hyperlegible Next", var(--font-brand);
   font-size: 14px;
   font-weight: 400;
   line-height: 1.4;
@@ -366,6 +376,20 @@ html.short #app { height: var(--app-h); }
 }
 #chain::before { top: 0; }
 #chain::after { bottom: 0; }
+/* Pass-until-end-of-turn chip: visible state in words, with a one-tap Undo (item 7). */
+#passchip {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  width: max-content; max-width: calc(100% - 16px); margin: 4px auto 0;
+  padding: 3px 6px 3px 10px; border-radius: 999px;
+  font-size: 12px; color: var(--text); background: rgba(var(--panel-rgb), 0.94);
+  box-shadow: 0 0 0 1px var(--line-2);
+}
+#passchip .chipbtn {
+  min-height: 24px; min-width: 44px; padding: 0 9px; border-radius: 999px;
+  border: 1px solid var(--line-2); background: transparent; color: var(--text);
+  font: inherit; line-height: 22px; cursor: pointer;
+}
+#passchip .chipbtn:hover { border-color: var(--accent); }
 #chain .clabel { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 12px; color: var(--accent); }
 .link { position: relative; flex: 0 0 auto; }
 .link .thumb { width: calc((var(--card-h) - 10px) * 59 / 86); height: calc(var(--card-h) - 10px); opacity: 0.78; }
@@ -961,6 +985,8 @@ details.ydk textarea {
   font-size: 13px; line-height: 1.45; color: var(--muted); text-align: center;
 }
 .lstatus.fail { color: var(--text); text-align: left; }
+/* The selected bot strength's state, under Start (the lobby header keeps only the pre-lobby shell line). */
+.lstatus.startnote { margin: 0 0 10px; text-align: left; }
 .mocknav { margin-top: 24px; text-align: center; color: var(--muted); font-size: 12px; }
 
 /* ---------- rooms: People tab, waiting room, RPS (A2b-3c; docs/ui/mocks/room-ui.md) ----------
@@ -1424,6 +1450,14 @@ details.ydk textarea {
 }
 .cue-label::after { content: ""; display: block; height: var(--cue-lw, 2px); margin-top: 2px; opacity: 0.7; background: var(--you); }
 .cue-label.opp::after { background: var(--bot); }
+/* One caption line under a reveal's cards; the full list is in its aria-label. */
+.cue-cap {
+  position: absolute; transform: translateX(-50%); opacity: 0; text-align: center;
+  font-size: 12px; line-height: 16px; color: var(--text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  padding: 2px 10px 3px; border-radius: 6px; background: rgba(var(--panel-rgb), 0.9);
+  box-shadow: 0 0 0 1px var(--line);
+}
 .cue-banner {
   position: absolute; display: flex; align-items: center; gap: 14px; padding: 0 18px; opacity: 0;
   background: rgb(var(--panel-rgb)); box-shadow: 0 -1px 0 var(--line), 0 1px 0 var(--line);
@@ -1627,6 +1661,7 @@ details.ydk textarea {
 .rresult { font-size: 12px; color: var(--text); border: 1px solid var(--line-2); border-radius: 20px; padding: 4px 12px; margin-left: 8px; }
 .dchips { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 12px; }
 .dchips .chip { font-size: 12px; color: var(--muted); border: 1px solid var(--line-2); border-radius: 20px; padding: 4px 10px; }
+.rnote { font-size: 12.5px; line-height: 1.5; color: var(--muted); margin: 0 0 8px; }
 .rlist { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; }
 .rrow { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); text-align: left; }
 .rrow .rmk { font-size: 18px; width: 22px; text-align: center; flex: none; }
@@ -1825,6 +1860,11 @@ details.ydk textarea {
 .packpanel .packnote { font-size: 12.5px; color: var(--muted); margin: 2px 2px 6px; line-height: 1.5; }
 .packpanel .packnote.warn { color: var(--text); }
 .packpanel .packrow { margin-top: 8px; }
+.packpanel .packprog {
+  height: 6px; margin: 6px 2px 2px; border-radius: 999px; overflow: hidden;
+  background: var(--zone); box-shadow: inset 0 0 0 1px var(--line);
+}
+.packpanel .packprog i { display: block; height: 100%; background: var(--accent); }
 .packpanel .packrollback { min-height: 44px; display: inline-flex; align-items: center; }
 .packpanel [disabled] { opacity: 0.6; }
 

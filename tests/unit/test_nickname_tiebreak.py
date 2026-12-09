@@ -31,8 +31,9 @@ def test_no_context_or_tied_context_stays_unresolved():
     assert resolve_global_unique(NAMES, "Ecclessia", []) is None
     tied = ["Dogmatika Punishment", "Crusadia Testament"]
     assert resolve_global_unique(NAMES, "Maximus", tied) is None
-    # context with no archetype overlap also leaves it unresolved
-    assert resolve_global_unique(NAMES, "Maximus", ["Blue-Eyes White Dragon"]) is None
+    # context with no archetype overlap also leaves it unresolved (not Blue-Eyes since the 2026-11-20 card data:
+    # "Blue-Eyes Chaos MAXIMUM Dragon" overlaps "Maximus")
+    assert resolve_global_unique(NAMES, "Maximus", ["Sky Striker Ace - Raye"]) is None
 
 
 def test_unique_matches_unchanged_by_context():

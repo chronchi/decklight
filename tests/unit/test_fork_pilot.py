@@ -1,4 +1,4 @@
-"""Fork pilot (scripts/audit/fork_pilot.py): split-sample headroom, category tagging,
+"""Fork pilot (scripts/eval/audit/fork_pilot.py): split-sample headroom, category tagging,
 last_samples_all consistency. No GPU, no rollouts beyond tiny engine replays."""
 
 import importlib.util
@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def _load():
-    spec = importlib.util.spec_from_file_location("fork_pilot", ROOT / "scripts/audit/fork_pilot.py")
+    spec = importlib.util.spec_from_file_location("fork_pilot", ROOT / "scripts/eval/audit/fork_pilot.py")
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     sys.modules["fork_pilot"] = mod

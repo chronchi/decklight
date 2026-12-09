@@ -1,0 +1,1 @@
+{"commit": "ab45610", "evidence": "deb90fa", "generator": "provenance.py --adopt", "origin": "engine", "path": "tests/fixtures/puzzle_game.jsonl", "sha256": "f4f1a5439b46ad4de458be9aeb8c3909f545faf14e898496764cdf3f7fa72bc5"}

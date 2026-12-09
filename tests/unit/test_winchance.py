@@ -9,7 +9,6 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
-sys.path.insert(0, str(ROOT / "scripts"))
 
 from decklight.eval import winchance as W
 
@@ -82,7 +81,7 @@ def _synthetic_game(i: int, rng) -> tuple[dict, dict]:
 
 
 def test_fit_script_on_synthetic_jsonl(tmp_path, monkeypatch):
-    from fit_winchance import main
+    from scripts.train.fit_winchance import main
 
     rng = np.random.default_rng(7)
     arm = "hppo-p2"
@@ -120,7 +119,7 @@ def test_fit_script_on_synthetic_jsonl(tmp_path, monkeypatch):
 
 def test_fit_script_identity_fallback_on_worse_bucket(tmp_path, monkeypatch):
     """Strict gate: a bucket worse after calibration gets an identity map + exit 2."""
-    import fit_winchance
+    from scripts.train import fit_winchance
 
     from decklight.eval import winchance as W
 
@@ -157,7 +156,7 @@ def test_fit_script_identity_fallback_on_worse_bucket(tmp_path, monkeypatch):
 
 def test_fit_script_rejects_small_buckets(tmp_path, monkeypatch):
     """Too little data: the n >= 1000 gate must fail loudly (exit 2)."""
-    from fit_winchance import main
+    from scripts.train.fit_winchance import main
 
     rng = np.random.default_rng(11)
     arm = "hppo-p"

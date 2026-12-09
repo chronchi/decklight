@@ -399,6 +399,7 @@ def test_raw_agent_registered(monkeypatch):
         def obs(self):
             return {
                 "cards": np.zeros((160, 21), np.int32),
+                "global": np.zeros(32, np.int32),  # turn (col 2) and message (col 21) for the loop guard
                 "action_mask": np.array([True, False, True] + [False] * 61),
             }
 

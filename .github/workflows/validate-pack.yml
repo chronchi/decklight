@@ -17,7 +17,7 @@ jobs:
       - name: validate
         env:
           ISSUE_BODY: ${{ github.event.issue.body }}
-        run: uv run --no-project --with numpy --with safetensors python scripts/forge_ci.py --body-env ISSUE_BODY --fingerprint src/decklight/forge/fingerprints/r1.json --out comment.md
+        run: uv run --no-project --with numpy --with safetensors python scripts/data/forge_ci.py --body-env ISSUE_BODY --fingerprint src/decklight/forge/fingerprints/r1.json --out comment.md
       - name: comment
         env:
           GH_TOKEN: ${{ github.token }}

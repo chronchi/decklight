@@ -1,0 +1,28 @@
+{
+ "canonical": {
+  "args": [
+   0
+  ],
+  "fn": "int32"
+ },
+ "canonical_hex": "00000000",
+ "form": "int32",
+ "message": {
+  "card": [
+   123456,
+   0,
+   4,
+   1
+  ],
+  "class": "SelectEffectYn",
+  "description": 9,
+  "player": 0
+ },
+ "name": "EFFECTYN_no",
+ "native_hex": "00000000",
+ "native_len": 4,
+ "sources": [
+  "data/cache/mycard/src/core/playerop.cpp:175-214"
+ ],
+ "why": "EFFECTYN reads ivalue[0]; 0 = no."
+}

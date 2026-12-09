@@ -9,10 +9,19 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
+def _script(name: str):
+    """Locate a script after the layout split (scripts/<group>/<name>.py)."""
+    for _group in ("", "train", "eval", "data", "app", "dev", "release"):
+        _p = ROOT / "scripts" / _group / f"{name}.py"
+        if _p.is_file():
+            return _p
+    raise FileNotFoundError(f"scripts/*/{name}.py: no such script")
+
+
 
 
 def _load(name: str):
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / f"{name}.py")
+    spec = importlib.util.spec_from_file_location(name, _script(name))
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     sys.modules[name] = mod
@@ -511,7 +520,7 @@ def test_log_prints_turn_headers_and_decisions(tmp_path, monkeypatch, capsys):
 def test_deck_sheet_brief_truncates_text():
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location("deck_sheet", ROOT / "scripts" / "deck_sheet.py")
+    spec = importlib.util.spec_from_file_location("deck_sheet", ROOT / "scripts/data/deck_sheet.py")
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     sys.modules["deck_sheet"] = mod

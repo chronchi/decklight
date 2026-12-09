@@ -1,7 +1,7 @@
 """The Games screen (Play > Games, web/features/games/) in the real app against the real Rust server: the list with
 its stats and the sample games, a game's page (game card, a turn's play sequence, its decisions), a decision's page
 (the bot's view, all the options) and Check my decisions. No AI provider is used. The games come from
-`writes_demo_games` (rust/decklight-server/src/ask/replay.rs):
+`writes_demo_games` (rust/crates/decklight-server/src/ask/replay.rs):
 
     ASK_DEMO_DIR=<dir> cargo test --release -p decklight-server writes_demo_games -- --ignored
     uv run --no-project --with playwright==1.57.0 python -u scripts/app/games_check.py <dir>/records <out_dir>

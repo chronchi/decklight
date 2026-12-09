@@ -28,7 +28,7 @@ _TRAIN_RL = None
 def _train_rl_mod():
     global _TRAIN_RL
     if _TRAIN_RL is None:
-        p = Path(__file__).resolve().parents[2] / "scripts" / "train_rl.py"
+        p = Path(__file__).resolve().parents[2] / "scripts/train/train_rl.py"
         spec = importlib.util.spec_from_file_location("train_rl_ddp_mod", p)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)

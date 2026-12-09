@@ -1,5 +1,7 @@
 """Memory v2 step A, no engine needed: window transform, shard offsets, hist model."""
 
+from pathlib import Path
+
 import numpy as np
 import torch
 
@@ -149,6 +151,14 @@ def _confirm(viewer, entries):
     return out
 
 
+def _pos_change(code, con, loc, seq, prev, cur):
+    import struct
+
+    from decklight.engine import constants as C
+
+    return bytes([C.MSG_POS_CHANGE]) + struct.pack("<I", code) + bytes([con, loc, seq, prev, cur])
+
+
 def _shuffle(player, codes):
     import struct
 
@@ -282,3 +292,98 @@ def test_policy_known_false_loads_step_a_strict_and_known_runs():
         out2 = big(batch)
     assert not torch.equal(out, out2)
 
+
+
+def test_hand_memory_client_faithful_slots():
+    """A shuffle keeps "the other player knows an X is in the hand" (floating) but loses which card (slot); an unseen
+    exit turns floating codes into maybe codes; a public reveal of the code removes one (NOTEBOOK 2026-11-21)."""
+    from decklight.engine import constants as C
+    from decklight.engine.knowledge import HandMemory
+
+    m = HandMemory()
+    m.note(_draw(0, [101, 102, 103]))
+    # search 104: Deck -> hand + confirm: slot-known
+    m.note(_move(104, 0, C.LOCATION_DECK, 30, 0x8, 0, C.LOCATION_HAND, 3, 0xA))
+    m.note(_confirm(1, [(104, 0, C.LOCATION_HAND, 3)]))
+    assert m.slot[0] == [False, False, False, True] and m.floating(0) == []
+    # the core shuffles: 104 is still known to be in the hand, slot unknown
+    m.note(_shuffle(0, [104, 101, 103, 102]))
+    assert m.slot[0] == [False] * 4 and m.known[0] == [True, False, False, False]
+    assert m.floating(0) == [104] and m.maybe_codes(0) == []
+    # a card leaves to the GY: its code is public; not 104, so 104 still floats
+    m.note(_move(103, 0, C.LOCATION_HAND, 2, 0xA, 0, C.LOCATION_GRAVE, 0, 0x5))
+    assert m.floating(0) == [104]
+    # a Set (hand -> face-down SZONE): it may have been 104
+    m.note(_move(104, 0, C.LOCATION_HAND, 0, 0xA, 0, C.LOCATION_SZONE, 1, 0x8))
+    assert m.floating(0) == [] and m.maybe_codes(0) == [104] and m.known[0] == [False, False]
+    # the Set card is flipped up: the core sends MSG_POS_CHANGE (0x35), not a MOVE; 104 revealed, maybe cleared
+    m.note(_pos_change(104, 0, C.LOCATION_SZONE, 1, 0x8, 0x1))
+    assert m.maybe_codes(0) == []
+    # floating copy revealed from another slot: one floating copy is dropped
+    m.note(_move(105, 0, C.LOCATION_GRAVE, 1, 0x5, 0, C.LOCATION_HAND, 2, 0xA))
+    m.note(_shuffle(0, [105, 101, 102]))
+    assert m.floating(0) == [105]
+    m.note(_confirm(1, [(105, 0, C.LOCATION_HAND, 0)]))
+    assert m.floating(0) == [] and m.slot[0] == [True, False, False]
+    # guard resets every layer
+    assert not m.guard((2, 0))
+    assert m.slot[0] == [False, False] and m.maybe_codes(0) == []
+
+
+def test_hand_memory_maybe_one_copy_per_unseen_exit():
+    """Two floating copies of X, one unseen Set: at most one copy left the hand, so maybe[X] == 1, not 2 and not 3
+    (review F8: the leaving card's own code used to be counted again)."""
+    from decklight.engine import constants as C
+    from decklight.engine.knowledge import HandMemory
+
+    def two_floating():
+        m = HandMemory()
+        m.note(_draw(0, [201, 201, 101]))
+        m.note(_confirm(1, [(201, 0, C.LOCATION_HAND, 0), (201, 0, C.LOCATION_HAND, 1)]))
+        m.note(_shuffle(0, [201, 201, 101]))
+        assert m.floating(0) == [201, 201] and m.maybe_codes(0) == []
+        return m
+
+    # the Set is one of the two floating copies (known code, no slot)
+    m = two_floating()
+    m.note(_move(201, 0, C.LOCATION_HAND, 0, 0xA, 0, C.LOCATION_SZONE, 0, 0x8))
+    assert m.maybe_codes(0) == [201]
+    # the Set is a card whose code `me` never knew: each floating code becomes one maybe copy
+    m = two_floating()
+    m.note(_move(101, 0, C.LOCATION_HAND, 2, 0xA, 0, C.LOCATION_SZONE, 0, 0x8))
+    assert m.maybe_codes(0) == [201]
+
+
+def test_card_known_needs_slot_cpp_matches_python(engine):
+    """Over seeded self-play, the C++ duel's floating/maybe codes and card_known rows equal the Python reference's."""
+    import random
+
+    from decklight.decks import load_ydk
+    from decklight.engine.cpp_env import CppEnv
+    from decklight.engine.duel import DuelConfig
+    from decklight.engine.env import PyEnv
+
+    decks = sorted((Path(__file__).resolve().parents[2] / "decks/gauntlet").glob("*.ydk"))
+    n_float = n_maybe = 0
+    for g in range(6):
+        rng = random.Random(g)
+        d0, d1 = rng.sample(decks, 2)
+        cfg = DuelConfig(load_ydk(d0), load_ydk(d1), seed=1000 + g)
+        py, cp = PyEnv(engine, cfg, True), CppEnv(engine, cfg, True)
+        po, co = py.reset(), cp.reset()
+        for _ in range(400):
+            if po is None or co is None:
+                assert po is None and co is None
+                break
+            for p in (0, 1):
+                assert py.hand_floating(p) == list(cp.hand_floating(p))
+                assert py.hand_maybe(p) == list(cp.hand_maybe(p))
+                n_float += len(py.hand_floating(p))
+                n_maybe += len(py.hand_maybe(p))
+            assert (po["card_known"] == co["card_known"]).all() and (po["known_code"] == co["known_code"]).all()
+            legal = [i for i, ok in enumerate(po["action_mask"]) if ok]
+            c = rng.choice(legal)
+            po, co = py.step(c), cp.step(c)
+        assert cp.knowledge_resyncs == 0 and py.knowledge_resyncs == 0
+    assert n_float > 0, "no floating code in 6 games: tracking is dead"
+    print(f"floating codes summed over decisions {n_float}, maybe {n_maybe}")

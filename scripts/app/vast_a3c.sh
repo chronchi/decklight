@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# A3c played gate on a vast box (launcher: scripts/launch/launch-a3c.sh; plan and check: scripts/app/a3c_gate.py).
-# Runs after scripts/vast_setup.sh (uv venv, core, Python ext). Builds the Rust product_games here (the laptop binary
+# A3c played gate on a vast box (launcher kept internally; plan and check: scripts/app/a3c_gate.py).
+# Runs after scripts/dev/vast/vast_setup.sh (uv venv, core, Python ext). Builds the Rust product_games here (the laptop binary
 # needs a newer libstdc++ than the image), then runs the planned units in order until RUN_MIN minutes have passed.
 #   bash scripts/app/vast_a3c.sh <name>
 # Env: RUN_MIN (unit time, minutes, from the script's start), PAIRS (150), UNITS (5), SEED (61000), NPROC (nproc),

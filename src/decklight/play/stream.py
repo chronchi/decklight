@@ -29,6 +29,7 @@ from decklight.engine.obs import (
     Board,
     HistoryEntry,
     build_obs,
+    build_waiting_obs,
     history_entry,
 )
 from decklight.engine.query import CardState
@@ -46,6 +47,52 @@ def _loc_info(raw: bytes, off: int) -> tuple[int, int, int, int]:
     (seq,) = struct.unpack_from("<I", raw, off + 2)
     (pos,) = struct.unpack_from("<I", raw, off + 6)
     return con, loc, seq, pos
+
+
+_CANON: dict[tuple[int, int], int] = {}
+
+
+def canonical_code_kind(
+    code: int, cards: dict, code_map: dict[int, int] | None = None
+) -> tuple[int, str]:
+    """`(code in our DB's terms, how it got there)`: `same`, `remapped` (a known map: `code_map` or alias) or
+    `guessed` (the lowest code within 20, the alt-art convention of `card_use.alt_art_map`). A code with no
+    neighbour stays raw (`unknown`), so the caller can list it in `codes.unknown`.
+
+    Analysis-v1.md §1 `codes`: `codes.remapped` counts known maps and `codes.guessed` lists the guesses as
+    `[raw, mapped]`, kept apart because a guess is a hypothesis about the card, not a recorded identity.
+    """
+    if code in cards and (code_map is None or code not in code_map):
+        return code, "same"
+    base = code if code_map is None else code_map.get(code, code)
+    if base == code and code in cards:
+        return code, "same"
+    if base in cards:
+        return base, "remapped"
+    key = (id(cards), code)
+    hit = _CANON.get(key)
+    if hit is not None:
+        return hit, ("unknown" if hit == base else "guessed")
+    d = cards.get(code)
+    alias = getattr(d, "alias", 0) if d is not None else 0
+    if alias and alias in cards and abs(alias - base) < 20:
+        hit, kind = alias, "remapped"
+    else:
+        near = [c for c in cards if 0 < abs(c - base) < 20]
+        hit, kind = (min(near), "guessed") if near else (base, "unknown")
+    _CANON[key] = hit
+    return hit, kind
+
+
+def canonical_code(code: int, cards: dict, code_map: dict[int, int] | None = None) -> int:
+    """A card code in our DB's terms: the MyCard alt-art map (`code_map`), then the DB alias, then the lowest
+    code within 20 (the alt-art convention of `card_use.alt_art_map`); an unknown code stays raw.
+
+    Analysis-v1.md §1 `codes`: deck lists and option codes are remapped at import, and an unknown code is kept raw
+    and listed in `codes.unknown`, never a KeyError (`StreamReplay` called this on every decision). Use
+    [`canonical_code_kind`] when the caller must record whether the mapping was known or guessed.
+    """
+    return canonical_code_kind(code, cards, code_map)[0]
 
 
 def deck_card_state(code: int, cards: dict, controller: int, sequence: int) -> CardState:
@@ -183,7 +230,7 @@ class StreamState:
         loose = Counter(self.deck_loose)  # local copy: queries never mutate state
         out = []
         for seq, code in sorted(known.items(), key=lambda kv: (kv[1], kv[0])):
-            c = deck_card_state(code, self.cards_db, self.seat, seq)
+            c = self._deck_state(code, seq)
             if seq in stat:
                 c.status = stat[seq]
             else:
@@ -196,6 +243,20 @@ class StreamState:
                         break
             out.append(c)
         return out
+
+    def _deck_state(self, code: int, seq: int) -> CardState:
+        """One of our deck rows; a code our DB does not know is kept raw instead of raising (`_own_deck`).
+
+        A code the DB has no row for borrows the stats of the canonical alt-art card when one is within reach, but
+        the row keeps the raw id the stream's messages name, so board refreshes still line up.
+        """
+        canon = canonical_code(code, self.cards_db)
+        if canon in self.cards_db:
+            card = deck_card_state(canon, self.cards_db, self.seat, seq)
+            if canon != code:
+                card.code = code  # the row keeps the raw id the stream's messages name
+            return card
+        return CardState(self.seat, C.LOCATION_DECK, seq, code, owner=self.seat)
 
     def learn_deck_seqs(self, refs) -> None:
         """Record true deck sequences named by a message (search SELECTs)."""
@@ -331,10 +392,26 @@ class StreamState:
     def _update_data(self, raw: bytes) -> None:
         player, loc = raw[1], raw[2]
         cards = Q.parse_location(raw[3:], player, loc)
-        for c in cards:  # public servers query the extra deck without QUERY_LINK: the DB has it
-            if c is not None and c.type & C.TYPE_LINK and not c.link and c.code in self.cards_db:
+        # Public servers (Project Ignis) query without QUERY_OWNER: the owner stays the one this seat already
+        # knows for the same card at that place (a card whose control changed keeps its owner); a card new to
+        # the place is its controller's (`parse_location`). Rust `StreamState::update_data` is the same.
+        key = (player, loc)
+        before = list(self.slots[key]) if key in self.slots else list(self.lists.get(key, []))
+        carry_owner = not Q.location_has_owner(raw[3:])
+        k = 0  # (a list's rows are its non-empty records, in order)
+        for i, c in enumerate(cards):
+            if c is None:
+                continue
+            if c.type & C.TYPE_LINK and not c.link and c.code in self.cards_db:
+                # (public servers query the extra deck without QUERY_LINK: the DB has it)
                 d = deck_card_state(c.code, self.cards_db, player, c.sequence)
                 c.link, c.link_marker = d.link, d.link_marker
+            self._fill_db_scales(c, loc)
+            j = i if key in self.slots else k
+            b = before[j] if j < len(before) else None
+            if carry_owner and b is not None and c.code and b.code == c.code:
+                c.owner = b.owner
+            k += 1
         if (player, loc) in self.slots:
             self.slots[(player, loc)] = cards
         elif (player, loc) in self.lists:
@@ -381,11 +458,27 @@ class StreamState:
                     )
                     break
 
+    def _fill_db_scales(self, c, loc: int) -> None:
+        """A Pendulum card's scales outside the Pendulum Zone are its DB ones (card.cpp `get_lscale`), and Project
+        Ignis queries the field without QUERY_LSCALE/RSCALE (Rust `fill_db_scales`)."""
+        if loc == C.LOCATION_SZONE or not c.code or not c.type & C.TYPE_PENDULUM:
+            return
+        d = self.cards_db.get(c.code)
+        if d is not None:
+            c.lscale, c.rscale = d.lscale, d.rscale
+
     def _update_card(self, raw: bytes) -> None:
         player, loc, seq = raw[1], raw[2], raw[3]
         card = CardState(player, loc, seq, owner=player)
         Q.parse_card(raw[4:], 0, card)
+        self._fill_db_scales(card, loc)
         key = (player, loc)
+        if not Q.record_has_owner(raw[4:], 0):
+            # (no QUERY_OWNER, as `_update_data`: the same card at that place keeps the owner this seat knows)
+            cur = self.slots.get(key) if key in self.slots else self.lists.get(key)
+            prev = cur[seq] if cur is not None and seq < len(cur) else None
+            if prev is not None and card.code and prev.code == card.code:
+                card.owner = prev.owner
         if key in self.slots:
             slots = self.slots[key]
             while len(slots) <= seq:
@@ -519,6 +612,11 @@ class StreamState:
         if from_loc == C.LOCATION_DECK and from_con == self.seat:
             self._deck_remove(from_seq)
         card = self._take_from(from_con, from_loc, from_seq)
+        if card is None and not from_loc & (C.LOCATION_MZONE | C.LOCATION_SZONE):
+            # A card this seat held no row for (the opponent's deck) leaves one of its owner's piles: deck,
+            # hand, extra, grave and banished cards are always their owner's, so the owner is `from_con` (a
+            # card put on the other side's field keeps it; Rust `StreamState` is the same).
+            card = CardState(from_con, from_loc, from_seq, owner=from_con)
         if to_loc == C.LOCATION_DECK and to_con == self.seat:
             self._deck_insert(to_seq, code, card.status if card is not None else 0)
         self._put_to(card, code, to_con, to_loc, to_seq, to_pos)
@@ -731,12 +829,12 @@ def _mzone_code(state: StreamState, con: int, seq: int) -> int:
     return 0
 
 
-def history_from_message(state: StreamState, raw: bytes) -> list[HistoryEntry]:
+def history_from_message(state: StreamState, raw: bytes, both: bool = False) -> list[HistoryEntry]:
     """Opponent history entries rebuilt from a public message ([] when unmappable): the viewer's opponent's
-    `engine.events.public_events` (the engine envs build `obs_history` with the same rule)."""
+    `engine.events.public_events` (the engine envs build `obs_history` with the same rule); `both`: the viewer's too."""
     events = public_events(raw, state.turn, state.phase, state.turn_player, bool(state.chain),
                            lambda con, seq: _mzone_code(state, con, seq))  # fmt: skip
-    return [e for e in events if e.actor != state.seat]
+    return [e for e in events if both or e.actor != state.seat]
 
 
 def loc_id(location: int) -> int:
@@ -792,6 +890,10 @@ class StreamView:
         board = Board(self.state, self.state.seat)
         return build_obs(board, self._dec, self._opts, self._history, self.state)
 
+    def waiting_obs(self) -> dict:
+        """This seat's encoder inputs while the other seat decides (obs.build_waiting_obs)."""
+        return build_waiting_obs(Board(self.state, self.state.seat), self._history, self.state)
+
     def _side_effects(self, opt: Option) -> None:
         """Core state changes the engine applies when a pick is answered, before any
         message or refresh names them (ygopro-core Processors::{Idle,Battle,Quick}Effect
@@ -831,6 +933,19 @@ class StreamView:
             self._clear_deck_after = False
         return resp
 
+    def answer_outside(self, resp: bytes) -> None:
+        """The pending decision was answered by a response none of our options give (a human's idle shuffle-hand or
+        sort keep-order in a MyCard replay): close it unrecorded so the stream goes on. Also replaces a singleton
+        the view settled itself (`take_auto`) when the human's response is another one."""
+        if self._dec is None or (self._resp is not None and self._auto is None):
+            raise RuntimeError("no pending decision to answer")
+        self._opts = []
+        self._resp = resp
+        self._auto = None
+        if self._clear_deck_after:
+            self.state._demote_deck()
+            self._clear_deck_after = False
+
     def take_auto(self) -> bytes | None:
         """Next completed singleton response, if any (the `ClientSession` duel loop
         sends these before asking the agent; agent-completed responses ride `take`).
@@ -859,14 +974,7 @@ class StreamView:
         if not payload:
             return
         if payload[0] in M.SELECT_TYPES and payload[1] == self.state.seat:
-            if self.needs_answer:
-                raise RuntimeError("new SELECT while the previous decision is unanswered (desync)")
-            msg = M.parse_one(payload)
-            self._learn_select(msg)
-            self._dec = make_decision(msg, self._cards, lambda: self._known_pool(self.state.seat))
-            self._resp = None
-            self._auto = None
-            self._settle_singletons()
+            self.feed_select(M.parse_one(payload))
             return
         if payload[0] == C.MSG_WIN:
             self._winner = payload[1]
@@ -876,6 +984,17 @@ class StreamView:
             return
         self.state.feed(payload)
         self._history.extend(history_from_message(self.state, payload))
+
+    def feed_select(self, msg: M.Select) -> None:
+        """A parsed SELECT for our seat becomes the pending decision (also used by MyCard replays,
+        whose old-format selects are parsed by `decklight.mycard.legacy`)."""
+        if self.needs_answer:
+            raise RuntimeError("new SELECT while the previous decision is unanswered (desync)")
+        self._learn_select(msg)
+        self._dec = make_decision(msg, self._cards, lambda: self._known_pool(self.state.seat))
+        self._resp = None
+        self._auto = None
+        self._settle_singletons()
 
     def _settle_singletons(self) -> None:
         """Auto-take single-option steps without recording (`auto_single=True` semantics)."""

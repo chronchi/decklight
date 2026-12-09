@@ -4,8 +4,9 @@ Run from ygo-zero/: uv run --no-project --with playwright==1.57.0 python -u scri
 import subprocess, sys, time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-sys.path.insert(0, str(Path(__file__).parent)); from pal import P
+sys.path.insert(0, str(Path(__file__).resolve().parents[3])); from scripts.app.light_mocks.pal import P
 ROOT = Path.cwd(); out = Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)
+sys.path.insert(0, str(ROOT))
 def rgba(h, a): return f"rgba({int(h[1:3],16)}, {int(h[3:5],16)}, {int(h[5:7],16)}, {a})"
 def css(p):
     return (":root{" + f"--bg:{p['bg']};--felt:{p['felt']};--zone:{p['zone']};--sheet:{p['sheet']};--text:{p['text']};--muted:{p['muted']};"

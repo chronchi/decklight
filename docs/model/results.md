@@ -24,15 +24,53 @@ sha256sum -c <<'EOF'
 d4ad2a78b6a2a2c1a4560f8f12da6f4b3abb24735657115969e96d71a2364b10  data/models/0546_26550M.tflite
 7b96f32845710b62a2f5ac1aa2a8c22e3af0ca780b5069532a06204f7dbdde78  data/models/code_list.txt
 EOF
-. scripts/product.sh
-uv run python scripts/search_match.py --ckpt "$PRODUCT_CKPT" --value "$PRODUCT_VALUE" $PRODUCT_SEARCH \
+YGO_CORE=rust scripts/dev/build_ext.sh   # Rust-core extension for belief adoption; uses the fetched build/rust core
+. scripts/app/product.sh
+uv run python scripts/eval/search_match.py --ckpt "$PRODUCT_CKPT" --value "$PRODUCT_VALUE" $PRODUCT_SEARCH \
     --opp ygoagent --ga-seeds 6 --deal-seed0 9000 --out runs/my-card
 ```
 - That is 1,488 searched games: hours on a many-core box with a GPU (`--nproc/--proc` to shard).
 - `--device cuda` needs a CUDA build of PyTorch: the project pins the CPU wheel by default.
-- `scripts/audit/paired_sm.py` compares two runs on the same deals.
+- `scripts/eval/audit/paired_sm.py` compares two runs on the same deals.
 
 ## The product today
+**decklight = policy ppoB40 + value net value_p2 + belief search over a public opponent-deck prior + the honest
+override (`--ho`).** ppoB40 is the H22k++ line of the model card: 100k behaviour-cloning steps, then 40 PPO
+iterations on the history the player can observe, with league opponents and a belief-search bot, each step gated on
+paired no-loss games. The search samples belief worlds that are consistent with what the player has seen, drawing the
+opponent's list from a public prior of 500 tournament lists (YGOPRODeck data), and replaces the policy's move only
+when the win-chance gap of a searched alternative is statistically significant.
+
+| | vs ygo-agent | n | run |
+|---|---|---|---|
+| **decklight (ppoB40 + value_p2 + search + prior + ho)** | **0.599** | 744 | `product-ppob40-20261205-2159` |
+| tw40 + value_p2 + search + prior + ho (tw40: the unreleased policy between Y and ppoB40) | 0.586 | 744 | `product-ppob40-20261205-2159` |
+
+- Both arms are paired on the same 744 games (124 deck pairs, 3 seeds, both seats; gauntlet ring 4, seeds 9000-9002).
+  Going first, ppoB40 scores 0.573 and tw40 0.559; going second, 0.625 and 0.613.
+- **Why ppoB40 is the product:** paired, ppoB40 − tw40 = +1.3 pp [−2.6, +5.2] (bootstrap over 124 deck pairs). The
+  preregistered rule was a difference of at least 0 and a lower bound above −3 pp; it passed. That is "not worse" at
+  this sample size, not a demonstrated gain.
+- **Gate diagnostics:** the run's G1 diagnostic bands were exceeded (the S1 trigger share in both arms, triggered
+  decisions per game for ppoB40); these bands belong to an earlier gate, the product card's preregistered void rule is the
+  belief skip share > 0.40, and the skip shares were 0.239 / 0.228.
+- **Raw policy (no search):** ppoB40 0.538 against tw40 over 1,632 paired games. Against ygo-agent, 0.440 for ppoB40
+  and 0.437 for tw40 on 1,488 paired gauntlet games.
+- **Human move match** (the glossary's name for the share of decisions where the bot's pick matches the recorded
+  human's) on held-out demonstrations: 0.817 for ppoB40, 0.768 for tw40.
+
+**The opponent-deck prior.** The shipped prior is the 500-list public unit (public tournament lists from YGOPRODeck).
+A screen played it against an alternative prior on the same 124 deck pairings, both seats (248 games per arm)
+(`prior-screen-20261208-1411`):
+
+| comparison | difference | 95% CI | n |
+|---|---|---|---|
+| public prior − alternative prior | +1.21 pp | [−3.63, +6.05] | 248 games per arm |
+
+The clustered standard error is 2.40 pp. The fixed rule was to ship the public prior when the difference was at least
+−2 pp; it shipped. At this sample size the result is non-inferiority, not a gain.
+
+### The v0.3.0 product (policy Y)
 **decklight = policy Y + value net value_p2 + honest search with the honest override (`--ho`).**
 Y comes from r1 (the earlier policy P with 16 archetype specialists distilled into it, [The Forge](#the-forge)) through
 four more steps, each gated on paired games:
@@ -53,7 +91,7 @@ four more steps, each gated on paired games:
 | P + value_p2 + search, without the override rule | 0.629 [0.604, 0.653] | 1,488 | `value-p2-20261015-2044` |
 | P alone (no search) | 0.487 [0.456, 0.518] | 992 | `guardfix-20261014-1704` |
 
-- **Why Y is the product:** paired on the same 744 deals with search, X − r1 = +2.3 pp [−1.3, +5.9] and Y − X =
+- **Why Y is the product:** paired on the same 744 games with search, X − r1 = +2.3 pp [−1.3, +5.9] and Y − X =
   +0.7 pp [−2.8, +4.2]: level or better against ygo-agent, and stronger against the second bot and on the Forge
   archetypes. Y is also the policy the app runs (ONNX export, parity 9.5e-6).
 - **Why r1 replaced P:** against ygo-agent it is level with P (paired +0.1 pp, SE 1.3), and on the Forge archetypes
@@ -96,10 +134,10 @@ that period are fair; absolute numbers are understated.
   - new-card 0.514 [0.492, 0.536] (n 2,058).
 
 ## Fine-tuning on one deck
-`scripts/finetune_deck.py` continues the product's self-play PPO (policy and value head, KL-anchored to the base
+`scripts/train/finetune_deck.py` continues the product's self-play PPO (policy and value head, KL-anchored to the base
 model) with one deck in half the seats. The runs below started from P, the product at the time. Pilot: 0.75 GPU-hour
 per deck on an RTX 4060 Ti 16 GB (~66 iterations), then
-`scripts/deck_card.py`: the deck against the other 30 benchmark decks piloted by ygo-agent, both seats, the same deals
+`scripts/eval/deck_card.py`: the deck against the other 30 benchmark decks piloted by ygo-agent, both seats, the same deals
 for base and fine-tuned (paired).
 
 | deck | mode | games per model | base | fine-tuned | difference (95% CI) |
@@ -130,8 +168,8 @@ was then confirmed on the 480 deals above.
 
 ## The Forge
 Per-deck fine-tunes help one deck each. The Forge distills many of them back into the shared model, so a single
-release plays every deck better. Pipeline (`scripts/vast_forge_round.sh`):
-1. **Specialists:** one fine-tune per archetype (`finetune_deck.py`, ~1 GPU-hour), packed with `scripts/forge.py
+release plays every deck better. Pipeline (`scripts/train/vast/vast_forge_round.sh`):
+1. **Specialists:** one fine-tune per archetype (`finetune_deck.py`, ~1 GPU-hour), packed with `scripts/data/forge.py
    pack` (safetensors weights, deck lists, config, metrics).
 2. **Verify:** a sequential paired test per pack against the current release on its own decks (opponent: the
    release's raw policy, held-out deals). Stops early when the answer is clear (3.3× fewer games than a fixed size).

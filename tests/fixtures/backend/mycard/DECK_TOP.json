@@ -1,0 +1,24 @@
+{
+ "context": {
+  "position": 8
+ },
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "edopro_fields": {
+  "code": 62966332,
+  "count": 0,
+  "player": 0,
+  "position": 8
+ },
+ "expected_hex": "2600000000003ccac00308000000",
+ "mycard_fields": {
+  "code": 62966332,
+  "count": 0,
+  "face_up_bit": false,
+  "player": 0
+ },
+ "mycard_length": 7,
+ "name": "DECK_TOP",
+ "type": 38,
+ "writer": "card.cpp:1592-1606; field.cpp:996-1005; processor.cpp:5075-5091",
+ "writer_note": "MyCard's bit 31 means face-up defence only; the fixture's writer-time position is face-down defence, passed explicitly, never guessed."
+}

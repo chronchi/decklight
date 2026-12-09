@@ -13,7 +13,7 @@ Steps (each must hold, else exit 1):
 Writes every frame to DIR/frames.jsonl.gz and a summary to DIR/summary.json.
 
   --vs edopro-join: app A hosts, our standalone EDOPro client (`edopro-join`, StreamBot) joins and plays; one duel.
-  --vs multirole:   a local Multirole (scripts/multirole_local.sh, already built) holds a room created by
+  --vs multirole:   a local Multirole (scripts/dev/multirole_local.sh, already built) holds a room created by
                     `edopro-join --create`; app A joins it by `127.0.0.1:7911#<room id>` and plays; one duel.
 """
 

@@ -18,7 +18,11 @@ from decklight.model.policy_v3 import make_policy
 
 class ValueNet:
     def __init__(self, ckpt: str | Path, emb: str | Path, device: str = "cpu",
-                 batch: int = 512, threads: int = 2) -> None:  # fmt: skip
+                 batch: int = 512, threads: int = 2, observable: bool = False) -> None:  # fmt: skip
+        """`observable=True` feeds a full-history value the client's history window (`obs_history`: own decisions +
+        the opponent's public events) in place of the engine's decision history, which holds the opponent's private
+        prompts (wsp review F1, 2026-11-21). A distribution shift for a net trained on full history; a net trained
+        `--observable-history` already does this."""
         ckpt = Path(ckpt)
         a = _run_args(ckpt)
         if a and not a.get("value", False):
@@ -30,6 +34,10 @@ class ValueNet:
         state = torch.load(ckpt, map_location="cpu")
         state = state.get("model", state)
         self.model.load_state_dict({k: v.float() if v.is_floating_point() else v for k, v in state.items()})
+        if observable:
+            if self.hist > 0 or self.known:
+                raise ValueError("observable=True covers the v1 32-entry history window only (hist=0, known=False)")
+            self.model.observable = True
         self.device = torch.device(device)
         self.model.to(self.device).eval()
         self.batch = batch

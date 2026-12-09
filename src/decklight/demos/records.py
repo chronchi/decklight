@@ -1,4 +1,4 @@
-"""Verified-record dicts (moved out of scripts/verify_lines.py).
+"""Verified-record dicts (moved out of scripts/train/verify_lines.py).
 
 `make_record` builds exactly the record dict `verify_all` used to write, so
 `verify_lines.py` output stays byte-identical.

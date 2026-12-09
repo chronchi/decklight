@@ -1,0 +1,71 @@
+{
+ "summary": {
+  "record": "sample-1",
+  "seat": 0,
+  "step": {
+   "kind": "turn_start",
+   "k": null,
+   "turn": 1,
+   "note": "before the first decision of turn 1",
+   "limit": 40
+  },
+  "opponent_hand": {
+   "count": 5,
+   "known_slots": 0,
+   "unknown_slots": 5,
+   "slots": [
+    {
+     "sequence": 0,
+     "knowledge": "unknown",
+     "code": null,
+     "name": null
+    },
+    {
+     "sequence": 1,
+     "knowledge": "unknown",
+     "code": null,
+     "name": null
+    },
+    {
+     "sequence": 2,
+     "knowledge": "unknown",
+     "code": null,
+     "name": null
+    },
+    {
+     "sequence": 3,
+     "knowledge": "unknown",
+     "code": null,
+     "name": null
+    },
+    {
+     "sequence": 4,
+     "knowledge": "unknown",
+     "code": null,
+     "name": null
+    }
+   ],
+   "floating": [],
+   "maybe": []
+  },
+  "seen_so_far": [],
+  "not_known": "the opponent's deck list (only cards this seat saw are listed)"
+ },
+ "ref": {
+  "record": "sample-1",
+  "seat": 0,
+  "step": {
+   "kind": "turn_start",
+   "k": null,
+   "turn": 1,
+   "note": "before the first decision of turn 1",
+   "limit": 40
+  }
+ },
+ "block": {
+  "kind": "analysis_belief",
+  "record": "sample-1",
+  "seat": 0,
+  "screen": "step 3e-3"
+ }
+}

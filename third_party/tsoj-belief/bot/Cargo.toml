@@ -1,0 +1,37 @@
+# tsoj's bot crate, trimmed to the belief reconstruction (wsp: adopt the reconstructed duel).
+#
+# Source: https://github.com/tsoj/yugioh_ai, commit c3551dc7 (crates/bot), AGPL-3.0-or-later, used
+# with the author's permission (user, 2026-11-21: "We can use his code, he shared some ...").
+# Only the modules the reconstruction needs are compiled (`belief`, `rduel`, `paths`); the
+# strategies, searches, learned models and bot binaries are not copied. The sources are his,
+# unmodified apart from:
+#   - `lib.rs` / `belief/mod.rs`: the module list (no bot/check/flow/guesses; flow.rs needs the
+#     HiGHS solver, which the reconstruction path does not call);
+#   - `belief/completion.rs`: the corpus completion (a numpy index + `zip` crate) is not copied, and
+#     the `neural` arm stays out (it needs crates/deckmodels); `VanillaCompletion` is unchanged;
+#   - `belief/replay/{mod,step}.rs`: the response trace the ygo-zero export reads
+#     (`trace`, `trace_forces`, `trace_pos` in `BeliefReplay`, appended where a response is submitted);
+#   - `Cargo.toml`: the dependency paths point at our pinned ygopro-core-rust in this repo.
+# See ../README.md.
+[package]
+name = "bot"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+description = "tsoj's bot crate (belief reconstruction) against ygo-zero's ygopro-core-rust pin"
+
+[workspace]
+
+[lib]
+name = "bot"
+path = "lib.rs"
+
+[dependencies]
+ygo-core = { path = "../../ygopro-core-rust/ygo-core" }
+ygo-cards = { path = "../../ygopro-core-rust/ygo-cards" }
+ygo-arbiter = { path = "../../ygopro-core-rust/ygo-arbiter" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+indexmap = "2"
+regex = "1"
+highs = { path = "../highs" }

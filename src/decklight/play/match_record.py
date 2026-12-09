@@ -23,7 +23,7 @@ from decklight.engine.duel import Duel, DuelConfig, Engine, seed_words
 
 FORMAT = "decklight.match/1"
 ROOT = Path(__file__).resolve().parents[3]
-SCHEMA_PATH = ROOT / "docs" / "schemas" / "match-record-v1.json"
+SCHEMA_PATH = ROOT / "docs" / "design" / "schemas" / "match-record-v1.json"
 DERIVED = ("events", "annotations", "transcript")
 
 

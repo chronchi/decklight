@@ -1,0 +1,23 @@
+{
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "edopro_fields": {
+  "count": 1,
+  "opcodes": [
+   89631139
+  ],
+  "player": 0
+ },
+ "expected_hex": "8e0001a3a9570500000000",
+ "mycard_fields": {
+  "count": 1,
+  "opcodes": [
+   89631139
+  ],
+  "player": 0
+ },
+ "mycard_length": 7,
+ "name": "ANNOUNCE_CARD",
+ "type": 142,
+ "writer": "playerop.cpp:1008-1013",
+ "writer_note": "Duel.AnnounceCard(0, 89631139): MyCard writes player u8, count u8, then each declaration opcode u32 (playerop.cpp:1008-1013); third_party/ygopro-core/playerop.cpp:1078-1085 writes count u8 and each opcode u64. The literal card code is the one-element opcode list."
+}

@@ -81,6 +81,19 @@ class DuelConfig:
     # we pass the list index, so core field::add_card puts the second card at the bottom (sequence 1 = deck
     # bottom). Replays made by EDOPro servers need their way (NOTEBOOK 2026-11-01 "A2b-2").
     edopro_add: bool = False
+    # Card creation order for belief-replay worlds: (team, LOCATION_*, code), created at sequence 0,
+    # then `main_of(team)`/extra are applied as the pile orders. Card ids follow creation order (the
+    # order of simultaneous triggers). Rust-core CppEnv only; PyEnv/the C++ core raise.
+    creation: tuple[tuple[int, int, int], ...] = ()
+    # Pile orders by unique card id when known: [main0, extra0, main1, extra1] (empty = use the lists).
+    order_ids: tuple[tuple[int, ...], ...] = ()
+    # Observed coin/dice/shuffle/random-select outcomes (belief-replay worlds): queued before the
+    # duel starts. forced_shuffles: ((player, location, codes), ...) in stream order per pile.
+    forced_shuffles: tuple[tuple[int, int, tuple[int, ...]], ...] = ()
+    forced_set_shuffles: tuple[tuple[int, ...], ...] = ()
+    forced_coins: tuple[int, ...] = ()
+    forced_dice: tuple[int, ...] = ()
+    forced_random_selects: tuple[tuple[int, int, int, int], ...] = ()
 
     def main_of(self, team: int) -> list[int]:
         """Team `team`'s main deck in the order it is added to the duel (the top card is the last one)."""

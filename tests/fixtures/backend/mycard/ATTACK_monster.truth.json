@@ -1,0 +1,42 @@
+{
+ "consumer": "engine.events.public_events (ATTACK, monster target arg = 0)",
+ "direct_query": "capture.json ATTACK_monster checkpoint: 0:4 seq 0 attacker; 1:4 seq 0 and seq 1 both face-up attack (the legal redirect choices)",
+ "events": [
+  [
+   7,
+   -1,
+   0,
+   0,
+   0,
+   0,
+   10,
+   3,
+   0,
+   0
+  ]
+ ],
+ "field": {
+  "1:4": [
+   {
+    "code": 423706,
+    "position": 1,
+    "sequence": 0
+   },
+   {
+    "code": 423706,
+    "position": 1,
+    "sequence": 1
+   },
+   null,
+   null,
+   null,
+   null,
+   null
+  ]
+ },
+ "negative_control": "changing the canonical target sequence byte from 0 to 1 must stop the seq-0 row matching",
+ "public": [
+  true
+ ],
+ "type": 110
+}

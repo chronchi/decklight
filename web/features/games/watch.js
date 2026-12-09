@@ -7,6 +7,8 @@
 // Its DOM lives outside the app's re-rendered markup (the player's iframe must survive every render).
 import {esc} from "../../render/card.js";
 import {Player} from "../../lib/player.js";
+import {cardRowHTML, miniCard} from "../ask/blocks.js";
+import {MARK_META} from "../../render/stats.js";
 
 const KEY = "games:watch:";
 const HOLD = {"1": 1100, "2": 550};   // a pause on each play while playing (ms)
@@ -25,6 +27,63 @@ const I = {
 const reduced = () => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; } };
 const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 
+// The two read-only panels an analysis step adds to Watch, from the same tools the analysis page reads: what applies
+// now (`board.continuous`) and what the seat knows of the opponent's hand (`belief`). Card rows are the app's
+// (blocks.js cardRowHTML); a hidden card never shows a code or a name.
+export function panelsHTML(board, belief) {
+  let h = "";
+  if (board) {
+    h += '<section class="w-panel"><h2>What applies now</h2>';
+    if (board.pending) h += '<p class="w-note" role="status">Reading what applies…</p>';
+    else if (board.error) h += '<p class="w-note" role="alert">Could not read the board: ' + esc(board.error) + "</p>";
+    else {
+      const cards = ((board.summary && board.summary.continuous) || []).filter((c) => c && c.card);
+      h += cards.length ? '<div class="w-list">' + cards.map((c) => cardRowHTML(c.card, c.text || "")).join("") + "</div>"
+        : '<p class="w-note">No face-up card applies at this step.</p>';
+    }
+    h += "</section>";
+  }
+  if (belief) {
+    h += '<section class="w-panel"><h2>What you know of their hand</h2>';
+    if (belief.pending) h += '<p class="w-note" role="status">Reading what you know…</p>';
+    else if (belief.error) h += '<p class="w-note" role="alert">Could not read their hand: ' + esc(belief.error) + "</p>";
+    else {
+      const hand = (belief.summary && belief.summary.opponent_hand) || {};
+      const slots = (hand.slots || []).filter((s) => s && s.knowledge === "known");
+      const unknown = hand.unknown_slots != null ? hand.unknown_slots : Math.max(0, (hand.count || 0) - slots.length);
+      h += '<p class="w-note">' + esc((hand.count != null ? hand.count : 0) + " cards; " + slots.length + " known, " + unknown + " not seen") + "</p>";
+      let rows = slots.map((s) => cardRowHTML({code: s.code, name: s.name, seen: "revealed"}, "in their hand")).join("");
+      rows += (hand.floating || []).filter((c) => c && c.code).map((c) => cardRowHTML({code: c.code, name: c.name, seen: "revealed"}, "in their hand, slot unknown")).join("");
+      rows += (hand.maybe || []).filter((c) => c && c.code).map((c) => cardRowHTML({code: c.code, name: c.name, seen: "revealed"}, "maybe in their hand")).join("");
+      h += rows ? '<div class="w-list">' + rows + "</div>" : "";
+      if (unknown) h += '<p class="w-note">' + unknown + " card" + (unknown === 1 ? "" : "s") + " in their hand you have not seen.</p>";
+    }
+    h += "</section>";
+  }
+  return h;
+}
+
+// The decision panel when Watch opens from a Turns mark (`at.marks`, `at.mi`): the mark, the win-chance change, your
+// pick against the bot's, the review's note, and Previous/Next mark through the game's marked decisions.
+export function decisionPanelHTML(marks, mi) {
+  const e = marks && marks[mi];
+  if (!e) return "";
+  const m = MARK_META[e.mark] || {glyph: "○", cls: "good"};
+  const d = typeof e.win_pts_lost === "number" ? (e.win_pts_lost <= 0 ? "−" + Math.abs(e.win_pts_lost) : "+" + e.win_pts_lost) : "";
+  const pick = (x, tag, you) => {
+    const c = (x && x.card) || {};
+    const th = c.code ? '<span class="gm-th">' + miniCard(c.code, c.name) + "</span>" : '<span class="gm-th none" aria-hidden="true"></span>';
+    return '<div class="w-pick">' + th + "<span>" + esc((x && x.label) || "") + '</span><span class="ab-tag' + (you ? " ab-you" : "") + '">' + tag + "</span></div>";
+  };
+  return '<section class="w-panel w-dec" aria-label="' + esc("Decision " + (mi + 1) + " of " + marks.length + " marked: " + e.mark) + '">' +
+    '<div class="w-dh"><span class="rmk ' + m.cls + '" aria-hidden="true">' + m.glyph + '</span><b>' + esc(e.mark) + "</b><span>T" + esc(e.turn) + " · " + (mi + 1) + "/" + marks.length + "</span>" +
+    '<span class="w-dd" aria-label="' + esc(d + " pp win chance lost") + '">' + esc(d) + " <small>pp win chance lost</small></span>" +
+    '<button class="w-btn w-dx" data-w="mclose" aria-label="Hide the decision panel"><svg class="w-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></div>' +
+    pick(e.your, "YOUR PICK", true) + pick(e.agent, "BEST", false) + (e.note ? '<p class="w-note">' + esc(e.note) + "</p>" : "") +
+    '<div class="w-dnav"><button class="ak-btn" data-w="mprev"' + (mi > 0 ? "" : " disabled") + ">‹ Previous mark</button>" +
+    '<button class="ak-btn" data-w="mnext"' + (mi < marks.length - 1 ? "" : " disabled") + ">Next mark ›</button></div></section>";
+}
+
 export function watchView(ctx) {
   // ctx = {send(msg), mock, act(kind, el) (the Games feature's actions), exportFrom({id, title, lastTurn, turn, play, playsByTurn})}
   let n = 0;
@@ -37,7 +96,23 @@ export function watchView(ctx) {
     if (!ctx.mock) ctx.send({t: "ask_data", key: KEY + n, what: "watch", args: {record: w.id}});
   }
 
-  // at: {choice} (a still's play, a decision) or {turn}.
+  // An analysis step id's `k`: the server says which Watch frame it is (`analysis step_choice`; both seats' steps map
+  // to a frame). The same tools give the two panels at that step.
+  function askStep() {
+    n += 1;
+    w.stepReq = n;
+    w.data = {pending: true};
+    if (!ctx.mock) ctx.send({t: "ask_data", key: KEY + n, what: "analysis", args: {record: w.id, tool: "step_choice", k: +w.at.k}});
+  }
+  function askPanels(k) {
+    w.panelReq = {board: ++n, belief: ++n};
+    w.panels = {board: {pending: true}, belief: {pending: true}};
+    if (ctx.mock) return;
+    ctx.send({t: "ask_data", key: KEY + w.panelReq.board, what: "analysis", args: {record: w.id, tool: "board", step: k}});
+    ctx.send({t: "ask_data", key: KEY + w.panelReq.belief, what: "analysis", args: {record: w.id, tool: "belief", step: k}});
+  }
+
+  // at: {choice} (a still's play, a decision; with `marks` and `mi` from a Turns mark), {turn} or {k} (an analysis step id).
   function open(id, at) {
     if (w) close();
     if (typeof document === "undefined") return;
@@ -48,14 +123,14 @@ export function watchView(ctx) {
     root.setAttribute("aria-label", "Replay");
     root.setAttribute("data-close", "games:wclose");
     root.tabIndex = -1;
-    root.innerHTML = '<div class="w-stage"></div><div class="w-tap" aria-hidden="true"></div><div class="w-msg"></div><div class="w-bar"></div><div class="w-line" aria-hidden="true"><i></i></div><p class="w-sr" aria-live="polite"></p><div class="w-sheet"></div>';
+    root.innerHTML = '<div class="w-stage"></div><div class="w-tap" aria-hidden="true"></div><div class="w-msg"></div><div class="w-panels"></div><div class="w-bar"></div><div class="w-line" aria-hidden="true"><i></i></div><p class="w-sr" aria-live="polite"></p><div class="w-sheet"></div>';
     document.body.appendChild(root);
     root.addEventListener("click", onClick);
     // Tabbing into the hidden bar shows it, and it stays while a control has keyboard focus.
     root.addEventListener("focusin", (ev) => { if (w && w.playing && !w.shown && keyFocus()) reveal(); });
     w = {id, at: at || {}, i: 0, playing: false, shown: false, hideT: 0, speed: "1", busy: false, want: null, root, player: null,
-         opener: document.activeElement, data: null};
-    ask();
+         opener: document.activeElement, data: null, stepReq: null, panelReq: null, panels: null};
+    if (w.at.k != null) askStep(); else ask();
     paint();
     root.focus();
   }
@@ -73,7 +148,27 @@ export function watchView(ctx) {
   }
 
   function onReply(mkey, m) {
-    if (!w || +mkey !== w.req) return;
+    if (!w) return;
+    const k = +mkey;
+    if (w.stepReq != null && k === w.stepReq) {
+      w.stepReq = null;
+      if (m.error) { w.data = {error: m.error}; paint(); return; }
+      const step = m.result || {};
+      const stepK = +w.at.k;
+      w.at = step.choice != null ? {choice: step.choice} : {turn: step.turn || 1};
+      askPanels(stepK);
+      ask();
+      paint();
+      return;
+    }
+    if (w.panelReq && (k === w.panelReq.board || k === w.panelReq.belief)) {
+      const which = k === w.panelReq.board ? "board" : "belief";
+      w.panels = w.panels || {};
+      w.panels[which] = m.error ? {error: m.error} : m.result;
+      paint();
+      return;
+    }
+    if (k !== w.req) return;
     if (m.error) { w.data = {error: m.error}; paint(); return; }
     w.data = m.result;
     start().catch((e) => { if (w) { w.data = {error: String((e && e.message) || e)}; paint(); } });
@@ -178,9 +273,14 @@ export function watchView(ctx) {
 
   function onClick(ev) {
     // The export sheet inside Watch's layer: its games:* actions go to the Games feature (app.js only routes clicks
-    // inside the app's own markup).
-    const sa = ev.target.closest && ev.target.closest(".w-sheet [data-act]");
-    if (sa) { ctx.act(sa.getAttribute("data-act"), sa); return; }
+    // inside the app's own markup). A card row's ask:card click opens the app's card sheet (ctx.openCard, as the Ask feature's).
+    const sa = ev.target.closest && ev.target.closest(".w-sheet [data-act], .w-panels [data-act]");
+    if (sa) {
+      const act = sa.getAttribute("data-act");
+      if (act.startsWith("games:")) ctx.act(act, sa);
+      else if (act === "ask:card") ctx.openCard(+sa.getAttribute("data-code"));
+      return;
+    }
     if (ev.target.closest && ev.target.closest(".w-tap")) { reveal(); return; }
     // A control used while playing keeps the bar up for another SHOWN_MS.
     if (w && w.playing && ev.target.closest && ev.target.closest(".w-bar")) reveal();
@@ -189,7 +289,20 @@ export function watchView(ctx) {
     const a = b.getAttribute("data-w");
     const fs = frames();
     if (a === "close") { close(); return; }
-    if (a === "retry") { if (w.player) { w.player.destroy(); w.player = null; } w.ready = false; ask(); paint(); return; }
+    if (a === "mclose") { w.at.marks = null; paint(); return; }
+    if (a === "mprev" || a === "mnext") {
+      const mi = w.at.mi + (a === "mnext" ? 1 : -1);
+      const e = w.at.marks && w.at.marks[mi];
+      if (!e) return;
+      w.playing = false;
+      w.at.mi = mi;
+      w.at.choice = e.choice;
+      const k = fs.findIndex((f) => f.choice >= +e.choice);
+      go(k < 0 ? fs.length - 1 : k, false);
+      paint();
+      return;
+    }
+    if (a === "retry") { if (w.player) { w.player.destroy(); w.player = null; } w.ready = false; if (w.at.k != null && w.stepReq == null) { w.at = {k: w.at.k}; } if (w.at.k != null) askStep(); else ask(); paint(); return; }
     if (a === "export") { w.playing = false; paint(); ctx.exportFrom(exportInfo()); return; }
     if (a === "speed") { setSpeed(); return; }
     if (a === "play") { if (w.playing) { w.playing = false; paint(); } else play(); return; }
@@ -221,11 +334,14 @@ export function watchView(ctx) {
     if (!w) return;
     const R = w.root;
     const msg = R.querySelector(".w-msg"), bar = R.querySelector(".w-bar");
-    const d = w.data;
-    // The bar is drawn anew: the control that had focus gets it back (keyboard use lost it on every play).
+    // The bar and the decision panel are drawn anew: the control that had focus gets it back (keyboard use lost it on
+    // every play and every Next mark).
+    const pn = R.querySelector(".w-panels");
     const fa = typeof document !== "undefined" && document.activeElement;
-    const fk = fa && bar.contains(fa) ? fa.getAttribute("data-w") : null;
-    const refocus = () => { const b = fk && bar.querySelector('[data-w="' + fk + '"]'); if (b && !b.disabled) b.focus({preventScroll: true}); else if (fk) R.focus({preventScroll: true}); };
+    const fk = fa && (bar.contains(fa) || (pn && pn.contains(fa))) ? fa.getAttribute("data-w") : null;
+    const refocus = () => { const b = fk && R.querySelector('[data-w="' + fk + '"]'); if (b && !b.disabled) b.focus({preventScroll: true}); else if (fk) R.focus({preventScroll: true}); };
+    if (pn) pn.innerHTML = (w.ready && w.at.marks ? decisionPanelHTML(w.at.marks, w.at.mi) : "") + (w.panels ? panelsHTML(w.panels.board, w.panels.belief) : "");
+    const d = w.data;
     R.classList.toggle("hidebar", !!(w.ready && w.playing && !w.shown));
     const closeB = '<button class="w-btn w-x" data-w="close" aria-label="Close the replay">' + I.close + "</button>";
     const exportB = '<button class="w-btn w-xp" data-w="export" aria-label="Export"' + (w.ready ? "" : " disabled") + ">" + I.share + "</button>";
@@ -236,7 +352,7 @@ export function watchView(ctx) {
       return;
     }
     if (!w.ready) {
-      msg.innerHTML = '<div class="w-card" role="status">Replaying the game…</div>';
+      msg.innerHTML = '<div class="w-card" role="status">' + (w.stepReq != null ? "Reading the step…" : "Replaying the game…") + "</div>";
       bar.innerHTML = '<div class="w-row">' + closeB + exportB + "</div>";
       refocus();
       return;
@@ -267,7 +383,7 @@ export function watchView(ctx) {
   return {
     open, close, onReply,
     get isOpen() { return !!w; },
-    // The socket came back: a replay asked on the old one is asked again.
-    enter() { if (w && w.data && w.data.pending) ask(); },
+    // The socket came back: a replay (or the step read) asked on the old one is asked again.
+    enter() { if (!w) return; if (w.stepReq != null) askStep(); else if (w.data && w.data.pending) ask(); },
   };
 }

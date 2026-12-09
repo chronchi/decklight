@@ -1,6 +1,6 @@
 // Lobby deck browser (user 2026-10-31: "we have no idea how to properly filter based on decklist ... I have no idea
 // about their decklists"; chose a full-screen sheet and the Forge tag as the only strength signal).
-// Pure builders: state in, HTML out. The index comes from /deck_index.json (scripts/build_deck_index.py).
+// Pure builders: state in, HTML out. The index comes from /deck_index.json (scripts/data/build_deck_index.py).
 import {esc, imgUrl} from "./card.js";
 
 // Filter groups: OR inside a group, AND across groups.
@@ -20,18 +20,60 @@ function facets(d, meta) {
   return {forge: d.forge ? d.forge.level : "", mech: (meta && meta.mech) || [], era: eraOf(meta && meta.year)};
 }
 
-// A deck matches the query on its name, archetype, plan, or any card in its list (then `hit` names the card).
-function matchQuery(d, meta, names, q) {
-  if (!q) return {ok: true};
-  if (d.name.toLowerCase().includes(q)) return {ok: true};
-  if (meta && ((meta.arch || "").toLowerCase().includes(q) || (meta.about || "").toLowerCase().includes(q))) {
-    return {ok: true};
-  }
-  if (meta && names) {
-    for (const [c, n] of [...meta.main, ...meta.extra]) {
-      const nm = names[c] || "";
-      if (nm.toLowerCase().includes(q)) return {ok: true, hit: nm, n};
+// Deck workflow state (plan "Shared Draft and Ready decks"): a record is a draft or ready. Records written before
+// the states existed were playable lists, so a missing/unknown state is Ready; an import or a new deck passes "draft".
+export function deckState(deck, fallback) {
+  const s = deck && deck.state;
+  if (s === "draft" || s === "ready") return s;
+  return fallback === "draft" ? "draft" : "ready";
+}
+
+// The three parts of a deck, in the order the matcher visits them (Main, Extra, then Side).
+export const DECK_SECTIONS = [["main", "Main"], ["extra", "Extra"], ["side", "Side"]];
+
+// Flat codes -> [[code, count]] in first-appearance order: the grouped sections of the deck_list frame.
+export function groupCodes(codes) {
+  const seen = new Map();
+  for (const c of codes || []) seen.set(c, (seen.get(c) || 0) + 1);
+  return [...seen.entries()];
+}
+
+// Grouped sections from whichever frame carries them: deck_list's `sections`, the lobby's `meta` (Main/Extra today,
+// Side once the store's summary sends it), or a caller's own object.
+export function deckSections(deck) {
+  const s = (deck && (deck.sections || deck.meta)) || {};
+  return {main: s.main || [], extra: s.extra || [], side: s.side || []};
+}
+
+// One matcher for the Decks library and the lobby picker. The deck name wins; otherwise the first card in Main, then
+// Extra, then Side whose name contains the query is the hit and carries its section and copy count. An empty query
+// matches everything; a miss is {ok:false} (the caller shows its own empty state, no request).
+export function matchDeck(deck, names, q) {
+  const needle = String(q == null ? "" : q).trim().toLowerCase();
+  if (!needle) return {ok: true, by: "all"};
+  if (String((deck && deck.name) || "").toLowerCase().includes(needle)) return {ok: true, by: "name"};
+  const secs = deckSections(deck);
+  for (const [key, label] of DECK_SECTIONS) {
+    for (const entry of secs[key] || []) {
+      const [code, n] = Array.isArray(entry) ? entry : [entry, 1];
+      const nm = names ? names[code] : "";
+      if (nm && String(nm).toLowerCase().includes(needle)) {
+        return {ok: true, by: "card", code, section: label, sectionKey: key, name: nm, n: n || 0};
+      }
     }
+  }
+  return {ok: false};
+}
+
+// A deck matches the query on its name, archetype, plan, or any card in its list (then `hit` names the card and its
+// section). The name/card half is matchDeck, so the lobby picker and the Decks library agree.
+function matchQuery(d, meta, names, q) {
+  const qq = (q || "").trim().toLowerCase();
+  if (!qq) return {ok: true};
+  const m = matchDeck({name: d.name, sections: meta || {}}, names, qq);
+  if (m.ok) return m.by === "card" ? {ok: true, hit: m.name, n: m.n, section: m.section} : {ok: true};
+  if (meta && ((meta.arch || "").toLowerCase().includes(qq) || (meta.about || "").toLowerCase().includes(qq))) {
+    return {ok: true};
   }
   return {ok: false};
 }
@@ -59,7 +101,7 @@ export function filterDecks(decks, index, st) {
     }
     if (!ok) continue;
     const m = matchQuery(d, meta, names, q);
-    if (m.ok) out.push({d, meta, hit: m.hit, n: m.n});
+    if (m.ok) out.push({d, meta, hit: m.hit, n: m.n, section: m.section});
   }
   // Fine-tuned models' decks and this session's pasted decks first: they were chosen on purpose.
   const pin = (r) => (r.d.group === "saved" ? 0 : r.d.group === "user" || r.d.group === "tuned" ? 1 : 2);
@@ -99,7 +141,8 @@ function rowHTML(r, side, cur, names, art) {
     '<button class="dkpick" data-' + side + 'deck="' + esc(d.id) + '" aria-current="' + sel + '"><span class="dktext">' +
     '<span class="dktop"><span class="dkname">' + esc(d.name) + "</span>" + (side === "bot" ? tagHTML(d) : "") + "</span>" +
     (line ? '<span class="dksub' + (bad ? " bad" : "") + '">' + esc(line) + "</span>" : "") +
-    (r.hit ? '<span class="dkhit">Has ' + esc(r.hit) + (r.n > 1 ? " ×" + r.n : "") + "</span>" : art ? "" : sigHTML(meta, names, false)) +
+    (r.hit ? '<span class="dkhit">Has ' + esc(r.hit) + (r.n > 1 ? " ×" + r.n : "") +
+      (r.section ? " · " + esc(r.section) : "") + "</span>" : art ? "" : sigHTML(meta, names, false)) +
     "</span>" + (art ? sigHTML(meta, names, true) : "") + "</button>" +
     '<button class="dkinfo" data-act="decklist" data-deck="' + esc(d.id) + '" aria-label="' + esc("Deck list: " + d.name) + '">' +
     '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 5h9M6 10h9M6 15h9M3 5h.01M3 10h.01M3 15h.01"/></svg></button></li>';

@@ -1,0 +1,23 @@
+{
+ "canonical": {
+  "args": [
+   16
+  ],
+  "fn": "announce_attrib"
+ },
+ "canonical_hex": "10000000",
+ "form": "announce_attrib",
+ "message": {
+  "available": 48,
+  "class": "AnnounceAttrib",
+  "count": 1,
+  "player": 0
+ },
+ "name": "ANNOUNCE_ATTRIB_1bit",
+ "native_hex": "10000000",
+ "native_len": 4,
+ "sources": [
+  "data/cache/mycard/src/core/playerop.cpp:839-867"
+ ],
+ "why": "ATTRIB reads ivalue[0] as u32; one offered bit set."
+}

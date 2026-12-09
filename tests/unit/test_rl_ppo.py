@@ -11,7 +11,7 @@ from decklight.rl.ppo import SlotStore, gae, masked_log_softmax, ppo_loss
 
 
 def _train_rl_mod():
-    p = Path(__file__).resolve().parents[2] / "scripts" / "train_rl.py"
+    p = Path(__file__).resolve().parents[2] / "scripts/train/train_rl.py"
     spec = importlib.util.spec_from_file_location("train_rl_advfilter_mod", p)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

@@ -16,8 +16,10 @@ import sys
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(SCRIPTS))
-from web_screens import launch_kwargs, serve, menu_fits, INFO_UNDER_HAND_JS  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from scripts.app.web_screens import launch_kwargs, serve, menu_fits, INFO_UNDER_HAND_JS  # noqa: E402
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
 
 ERR = []
 # Indices in web/app.js MOCKS.
@@ -130,6 +132,27 @@ def main():
             check(page.evaluate("!document.querySelector('#menu')"), "cancel did not close the reopened panel")
             check(page.evaluate("document.activeElement && document.activeElement.getAttribute('data-uid')") == "yh1",
                   "focus did not return to the hand card")
+
+            # 3: holding a visible hand card opens its details, and the tap that ends the hold opens no menu.
+            page.goto(f"{base}?mock=1&i=1", wait_until="networkidle")
+            page.wait_for_timeout(400)
+            held = page.locator('#hand .card[data-hold="detail"][data-uid="yh1"]').first
+            check(held.count() == 1, "long press: the hand card carries data-hold=detail")
+            box = held.bounding_box()
+            if box:
+                cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+                page.mouse.move(cx, cy)
+                page.mouse.down()
+                page.wait_for_timeout(650)
+                page.mouse.up()
+                page.wait_for_timeout(300)
+                check(page.evaluate("!!document.querySelector('#detail')"), "long press: details did not open")
+                check(not page.evaluate("!!document.querySelector('#menu')"),
+                      "long press: the release tap also opened the action menu")
+                check(page.evaluate("!document.querySelector('#detail')?.closest('#menu')"),
+                      "long press: the detail is inside the action menu")
+            else:
+                check(False, "long press: the hand card has no box")
 
             # 85: a prompt's own pass option is shown instead of a plain Cancel.
             page.goto(f"{base}?mock=1&i={M85_ACTIONS_PASS}", wait_until="networkidle")

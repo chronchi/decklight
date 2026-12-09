@@ -143,3 +143,23 @@ def test_train_belief_runs_and_reports(engine, tmp_path, extra):
     assert recs[0]["splits"]["train"] > 0
     assert recs[-1]["final"] and np.isfinite(recs[-1]["val_ratio"])
     assert (out / "final.pt").is_file()
+
+
+def test_zone_target_floating_and_kinds():
+    """B2 v2 labels: a floating code is seen and fills a hand slot (base 1); face-down zones draw by kind."""
+    from decklight.search.belief_labels import zone_target
+
+    # list: 2x A(10, monster), 2x S(40, spell), 1x C(30, monster). Hidden: 2 hand cards (truth A, C), one face-down
+    # spell (truth S), one face-down monster (truth A). C is floating (searched, then the hand was shuffled).
+    rows = [(0, 2, 1, 0, 0, 0), (0, 2, 1, 0, 0, 0), (0, 4, 1, 0, 0, 0), (0, 3, 1, 0, 0, 0)]
+    obs = _obs(rows, [10, 30, 40, 10])
+    kinds = {10: "monster", 30: "monster", 40: "spell"}
+    cand, cand_n, maybe_n, y, base, ul = zone_target(obs, [10, 10, 40, 40, 30], [30], [40], kinds.get)
+    assert cand[:3].tolist() == [10, 30, 40] and ul == 0
+    assert y[:3].tolist() == [[1, 1], [1, 0], [0, 1]]
+    assert maybe_n[:3].tolist() == [0, 0, 1]
+    # pool A 2, C 0 (floating), S 2 -> N 4; hand slots left 1; monsters 2 for 1 face-down MZONE, spells 2 for 1 SZONE
+    assert base[1, 0] == 1.0  # floating: certainly in the hand
+    assert math.isclose(base[0, 0], 0.5, rel_tol=1e-6) and math.isclose(base[2, 0], 0.5, rel_tol=1e-6)
+    assert base[0, 1] == 1.0 and base[2, 1] == 1.0  # the only monster / spell copies left fill their zones
+    assert base[1, 1] == 0.0

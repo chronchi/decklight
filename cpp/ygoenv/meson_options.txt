@@ -1,2 +1,8 @@
 option('core', type : 'combo', choices : ['cpp', 'rust'], value : 'cpp',
   description : 'OCG core to link: the C++ libocgcore (default) or the Rust libocgcore_rs shim')
+option('belief', type : 'boolean', value : false,
+  description : 'Build the belief reconstruction bindings (wsp; needs -Dcore=rust and the shim built --features belief)')
+option('capi_only', type : 'boolean', value : false,
+  description : 'Build only the Rust-core env library libygoenv_capi_rs.so (no Python extension); the Android cross build')
+option('ocgcore_dir', type : 'string', value : '',
+  description : 'Directory holding libocgcore_rs.so (default build/rust; the Android cross build passes build/android/rust)')

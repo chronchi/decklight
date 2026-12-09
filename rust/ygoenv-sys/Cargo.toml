@@ -8,3 +8,15 @@ links = "ygoenv"
 
 [build-dependencies]
 cc = { version = "1.2", features = ["parallel"] }
+
+[features]
+default = []
+# Drive tsoj's Rust core from this binary through a dlopened libygoenv_capi_rs.so (src/rs.rs), next to the
+# statically linked C++ env. Off by default: the static path and the phone build are unchanged.
+dyn-rust-core = ["dep:libloading"]
+
+[dependencies]
+libloading = { version = "0.8", optional = true }
+
+[dev-dependencies]
+decklight-cards = { path = "../crates/decklight-cards" }

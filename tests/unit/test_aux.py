@@ -1,5 +1,5 @@
-"""Aux evaluator heads N3 (src/decklight/eval/aux.py, scripts/build_aux_shards.py,
-scripts/train_aux.py): target extraction on hand-made sequences, features() leaving
+"""Aux evaluator heads N3 (src/decklight/eval/aux.py, scripts/train/build_aux_shards.py,
+scripts/train/train_aux.py): target extraction on hand-made sequences, features() leaving
 forward_value unchanged (random-init tiny model), AuxHeads shapes/losses, and a
 2-epoch train_aux smoke run on stub games with a tiny random model.
 
@@ -17,6 +17,15 @@ import pytest
 import torch
 
 ROOT = Path(__file__).resolve().parents[2]
+def _script(name: str):
+    """Locate a script after the layout split (scripts/<group>/<name>.py)."""
+    for _group in ("", "train", "eval", "data", "app", "dev", "release"):
+        _p = ROOT / "scripts" / _group / f"{name}.py"
+        if _p.is_file():
+            return _p
+    raise FileNotFoundError(f"scripts/*/{name}.py: no such script")
+
+
 FIXTURES = ROOT / "tests" / "fixtures"
 
 sys.path.insert(0, str(ROOT / "src"))
@@ -25,7 +34,7 @@ from decklight.eval.aux import AUX_SPEC, AuxHeads, aux_losses, extract_targets
 
 
 def _load(name: str):
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / f"{name}.py")
+    spec = importlib.util.spec_from_file_location(name, _script(name))
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     sys.modules[name] = mod

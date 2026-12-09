@@ -1,6 +1,6 @@
-"""The product as `scripts/search_match.py` plays it, shared with the EDOPro host (EDOPro play D3).
+"""The product as `scripts/eval/search_match.py` plays it, shared with the EDOPro host (EDOPro play D3).
 
-`RouteWindowSearch`, `tag_game` and `seat_of` moved verbatim from `scripts/search_match.py`
+`RouteWindowSearch`, `tag_game` and `seat_of` moved verbatim from `scripts/eval/search_match.py`
 (D3: pure move, search_match imports them back so its behaviour stays bit-identical).
 `product_search_kwargs` + `build_search` + `load_policy`/`load_value` build the product
 (P + value_p2, honest k4 s4 h1, det-tries 32, det-fallback skip, conf-skip 0.9, honest override `ho`)
@@ -20,7 +20,7 @@ from decklight.search.window import WindowSearch
 
 ROOT = Path(__file__).resolve().parents[3]
 
-# The product (scripts/product.sh): honest k4 s4 h1, det-tries 32, skip, conf-skip 0.9, ho (search/honest.py
+# The product (scripts/app/product.sh): honest k4 s4 h1, det-tries 32, skip, conf-skip 0.9, ho (search/honest.py
 # HonestRule defaults = search_match --ho 1; adopted 2026-10-21, NOTEBOOK "Full-P + ho result").
 PRODUCT_K = 4
 PRODUCT_SAMPLES = 4
@@ -32,9 +32,9 @@ PRODUCT_ROLLOUT_TEMP = 1.0
 PRODUCT_EMB = ROOT / "data" / "cards" / "emb" / "qwen3-0.6b-d512.npz"  # same file search_match uses
 # Custom cards: $YGO_EMB points the product at a merged card-embedding npz (default: stock).
 EMB_ENV = "YGO_EMB"
-# Policy: Y since 2026-11-11 (cycle-1 league, observable history; scripts/product.sh history). Must match product.sh
-# (tests/unit/test_product_paths.py).
-PRODUCT_CKPT = ROOT / "data" / "cache" / "y_league" / "best.pt"
+# Policy: ppoB40 since v0.4.0 (H22k++ line, data/cache/ppoB40; tw40 and Y before; scripts/app/product.sh history).
+# Must match product.sh (tests/unit/test_product_paths.py).
+PRODUCT_CKPT = ROOT / "data" / "cache" / "ppoB40" / "best.pt"
 PRODUCT_VALUE = ROOT / "data" / "cache" / "value_p2" / "best.pt"
 
 
@@ -84,7 +84,7 @@ def seat_of(obs: dict) -> int:
 
 
 def product_search_kwargs(fast: bool = False) -> dict:
-    """The product's search_match args (scripts/product.sh); fast = raw P (conf-skip 0: never search)."""
+    """The product's search_match args (scripts/app/product.sh); fast = raw P (conf-skip 0: never search)."""
     return {
         "k": PRODUCT_K, "horizon": PRODUCT_HORIZON, "samples": PRODUCT_SAMPLES,
         "rollout_temp": PRODUCT_ROLLOUT_TEMP, "conf_skip": 0.0 if fast else PRODUCT_CONF_SKIP,
@@ -144,7 +144,7 @@ def sha256_file(path: str | Path) -> str:
 
 
 def resolve_product_paths(ckpt=None, value=None, emb=None) -> tuple[Path, Path | None, Path]:
-    """Product ckpt/value/emb paths (defaults: scripts/product.sh), all required to exist.
+    """Product ckpt/value/emb paths (defaults: scripts/app/product.sh), all required to exist.
 
     `emb` falls back to `$YGO_EMB` (a merged npz covering custom cards) before the stock file.
     """

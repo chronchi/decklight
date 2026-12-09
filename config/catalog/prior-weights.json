@@ -1,0 +1,30 @@
+{
+  "schema": "decklight.prior-weights/v2",
+  "half_life_days": 180,
+  "floor": 0.25,
+  "placement": {
+    "1": 1.0,
+    "2": 0.9,
+    "top4": 0.8,
+    "top8": 0.65,
+    "top16": 0.5,
+    "top32": 0.4,
+    "other": 0.3,
+    "unknown": 0.5
+  },
+  "min_weight": 0.0005,
+  "max_lists": 500,
+  "year_quota": 60,
+  "fill": "weight",
+  "undated": "exclude",
+  "sources_excluded": ["gauntlet-v0.3.0"],
+  "family": {
+    "key": "dominant_setcode",
+    "min_copies": 6,
+    "max_lists_fraction": 0.1,
+    "mass_alarm": 0.15
+  },
+  "label": {
+    "max_lists_per_label": 20
+  }
+}

@@ -1,0 +1,4 @@
+botgames/002	ValueError: client exits [3, 4], host exit 0 (see data/cache/fixtures-botgames/game-002/host.log)
+botgames/025	ValueError: client exits [3, 4], host exit 0 (see data/cache/fixtures-botgames/game-025/host.log)
+botgames/038	ValueError: client exits [3, 4], host exit 0 (see data/cache/fixtures-botgames/game-038/host.log)
+botgames/059	ValueError: client exits [4, 3], host exit 0 (see data/cache/fixtures-botgames/game-059/host.log)

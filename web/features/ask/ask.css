@@ -7,16 +7,38 @@
 .ak-ibtn { width: 44px; height: 44px; display: grid; place-items: center; color: var(--muted); border-radius: 10px; flex: none; }
 .ak-title { flex: 1; min-width: 0; margin: 0; padding: 0 4px; font-size: 15px; font-weight: 400; color: var(--text);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ak-thread { display: flex; flex-direction: column; gap: 12px; padding: 14px 0 6px; }
-.ak-turn { display: flex; flex-direction: column; gap: 12px; }
+.ak-thread { display: flex; flex-direction: column; gap: 12px; padding: 14px 0 6px; min-width: 0; max-width: 100%; }
+.ak-turn { display: flex; flex-direction: column; gap: 12px; min-width: 0; max-width: 100%; }
 .ak-qwrap { align-self: flex-end; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; max-width: 86%; }
 .ak-q { padding: 10px 13px; border-radius: 14px 14px 4px 14px; background: var(--indigo-2); border: 1px solid rgba(var(--you-rgb), 0.28);
   font-size: 14.5px; line-height: 1.45; color: var(--text); text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
-.ak-a { font-size: 14.5px; line-height: 1.6; color: var(--text); overflow-wrap: anywhere; }
-.ak-a p { margin: 0 0 8px; } .ak-a p.h { font-weight: 600; margin-top: 4px; }
-.ak-a b { color: var(--accent); font-weight: 500; }
+.ak-a { font-size: 14.5px; line-height: 1.6; color: var(--text); overflow-wrap: anywhere; min-width: 0; max-width: 100%; }
+.ak-a p { margin: 0 0 8px; } .ak-a p:last-child { margin-bottom: 0; }
+.ak-a p.h { font-weight: 600; margin-top: 4px; }
+.ak-a b, .ak-a strong { color: var(--accent); font-weight: 600; }
+.ak-a em { font-style: italic; }
+.ak-a h3, .ak-a h4, .ak-a h5, .ak-a h6 { margin: 12px 0 6px; color: var(--text); font-weight: 600; line-height: 1.25; }
+.ak-a h3 { font-size: 20px; } .ak-a h4 { font-size: 17px; } .ak-a h5 { font-size: 15.5px; } .ak-a h6 { font-size: 14.5px; }
 .ak-a code { font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--raise); padding: 1px 4px; border-radius: 4px; }
 .ak-a ul, .ak-a ol { margin: 0 0 8px; padding-left: 20px; } .ak-a li { margin: 2px 0; }
+.ak-a li > ul, .ak-a li > ol { margin: 2px 0; }
+.ak-a a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.ak-link-blocked { color: inherit; text-decoration: none; }
+.ak-a blockquote { margin: 8px 0; padding: 2px 0 2px 12px; border-left: 2px solid rgba(var(--accent-rgb), 0.55); color: var(--text-2); }
+.ak-a hr { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
+/* Fenced code and tables scroll locally: the page itself never turns sideways at 320 px. */
+.ak-a .ak-pre { max-width: 100%; margin: 8px 0; padding: 10px 12px; overflow-x: auto; overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch; background: var(--raise); border: 1px solid var(--line); border-radius: 8px;
+  font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--text-2); }
+.ak-a .ak-pre code { padding: 0; background: none; border-radius: 0; font: inherit; }
+.ak-a .ak-tablewrap { max-width: 100%; margin: 8px 0 4px; overflow-x: auto; overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch; border: 1px solid var(--line); border-radius: 8px; }
+.ak-a table { border-collapse: collapse; width: max-content; min-width: 100%; font-size: 13px; line-height: 1.35; }
+.ak-a th, .ak-a td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; white-space: nowrap; }
+.ak-a th { background: var(--raise); color: var(--text); font-weight: 600; }
+.ak-a td { color: var(--text-2); }
+.ak-a tbody tr:last-child td { border-bottom: 0; }
+.ak-table-hint { margin: 2px 0 0; color: var(--muted); font-size: 11.5px; line-height: 1.4; }
 /* Under an answer: icon actions left (36 px targets), quiet info right, one centred row. */
 .ak-meta { font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 2px; margin: -6px 0 0 -8px; }
 .ak-meta .act { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 8px; color: var(--muted); }
@@ -47,12 +69,12 @@
 .ak-trail .sum { display: flex; align-items: center; gap: 6px; min-height: 28px; color: var(--muted); font-size: 12px; }
 .ak-trail .ak-ico { width: 14px; height: 14px; }
 .ak-trail ol { list-style: none; margin: 0 0 0 3px; padding: 0 0 0 12px; border-left: 1px solid var(--line-2); }
-.ak-trail li { position: relative; }
-.ak-trail li > button { display: flex; align-items: center; gap: 6px; min-height: 26px; width: 100%; text-align: left; color: inherit; font-size: 12px; }
-.ak-trail li:not(.outli)::before { content: ""; position: absolute; left: -15.5px; top: 10px; width: 5px; height: 5px; border-radius: 50%;
+.ak-trail > ol > li { position: relative; }
+.ak-trail > ol > li > button { display: flex; align-items: center; gap: 6px; min-height: 26px; width: 100%; text-align: left; color: inherit; font-size: 12px; }
+.ak-trail > ol > li:not(.outli)::before { content: ""; position: absolute; left: -15.5px; top: 10px; width: 5px; height: 5px; border-radius: 50%;
   background: var(--bg); border: 1px solid var(--muted); }
 .ak-trail li.last::before { background: var(--accent); border-color: var(--accent); }
-.ak-trail li.err { color: var(--danger); } .ak-trail li.err::before { border-color: var(--danger); }
+.ak-trail li.failed { color: var(--danger); } .ak-trail li.failed::before { border-color: var(--danger); }
 .ak-trail .arg { color: var(--text-3); }
 .ak-trail li > button .ak-ico { margin-left: auto; }
 .ak-trail .now { display: flex; align-items: center; gap: 8px; min-height: 26px; }
@@ -61,6 +83,32 @@
   font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .ak-trail .out .row { display: flex; justify-content: space-between; gap: 10px; min-height: 18px; }
 .ak-trail .out .row span:last-child { color: var(--text); text-align: right; overflow-wrap: anywhere; }
+.ak-trail .ak-tool-out { padding: 0 12px; border-radius: 12px; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.ak-tool-out section { padding: 9px 0; }
+.ak-tool-out section + section, .ak-tool-out footer { border-top: 1px solid var(--line); }
+.ak-tool-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px 10px; }
+.ak-tool-heading strong { color: var(--text); font-size: 13px; font-weight: 600; }
+.ak-tool-heading > span { font-size: 11px; }
+.ak-tool-facts { margin: 4px 0 0; }
+.ak-tool-facts:empty { display: none; }
+.ak-tool-facts > div { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; }
+.ak-tool-facts dd { margin: 0; color: var(--text); text-align: right; }
+.ak-tool-list { margin: 5px 0 0; padding-inline-start: 15px; color: var(--text-2); }
+.ak-tool-list li + li { margin-top: 3px; }
+.ak-tool-note { margin: 4px 0 8px; }
+.ak-tool-cardhead { display: flex; flex-direction: column; gap: 2px; padding: 9px 0 2px; }
+.ak-tool-cardhead strong { color: var(--text); font-size: 14px; font-weight: 600; }
+.ak-tool-cardhead span { color: var(--muted); font-size: 12px; line-height: 1.4; }
+.ak-tour-rows { list-style: none; margin: 8px 0 2px; padding: 0; }
+.ak-tour-rows li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; padding: 7px 0; border-top: 1px solid var(--line); }
+.ak-tour-name { color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
+.ak-tour-place { color: var(--mark-gold); text-align: right; white-space: nowrap; }
+.ak-tour-detail { grid-column: 1 / -1; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.ak-diff .ak-tour-place { color: var(--text); }
+.ak-tool-out footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; }
+.ak-tool-link { min-height: 36px; text-align: left; color: var(--accent); }
+.ak-tool-data { max-height: 240px; margin: 0 0 10px; padding: 8px; overflow: auto; overscroll-behavior: contain;
+  white-space: pre-wrap; background: var(--bg); border-radius: 6px; color: var(--text-2); font: 11px/1.5 monospace; }
 .ak-trail .lim { margin-top: 4px; color: var(--muted); }
 /* Errors: what happened and what to do. */
 .ak-err { border: 1px solid rgba(var(--danger-rgb), 0.45); border-radius: 12px; padding: 12px 14px; background: rgba(var(--bot-rgb), 0.06); }
@@ -88,7 +136,6 @@
    script was wiped by every render, and the box flickered and cut its lines. */
 .ak-box { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; grid-template-areas: "att att att" "q q q" "plus model send";
   align-items: center; column-gap: 8px; padding: 4px 6px 6px; border: 1px solid var(--line-2); border-radius: 20px; background: var(--raise); }
-.ak-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .ak-box .ak-att { grid-area: att; margin: 6px 6px 2px; }
 .ak-box .ak-plus { grid-area: plus; } .ak-box .ak-send { grid-area: send; }
 .ak-box textarea { grid-area: q; display: block; width: 100%; box-sizing: border-box; min-height: 44px; max-height: calc(6 * 1.4em + 16px);
@@ -157,7 +204,7 @@
 /* A card name in an answer: opens the app's card details. Inline in a sentence, so it keeps the text's size. */
 .ak-card { font: inherit; color: inherit; padding: 0; text-decoration: underline; text-decoration-color: rgba(var(--accent-rgb), 0.55);
   text-decoration-thickness: 1px; text-underline-offset: 3px; text-align: inherit; display: inline; }
-.ak-a b .ak-card { color: var(--accent); }
+.ak-a b .ak-card, .ak-a strong .ak-card { color: var(--accent); }
 /* Jump to the latest message: shown once the thread is scrolled up. */
 .ak-composer { position: relative; }
 .ak-jump[hidden] { display: none; }
@@ -247,6 +294,10 @@
 .ab-gauge .ab-bar { flex: 1; height: 6px; border-radius: 3px; background: rgba(var(--bot-rgb), .35); overflow: hidden; }
 .ab-gauge .ab-bar i { display: block; height: 100%; background: var(--you); }
 .ab-acts { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+/* The analysis blocks (blocks.js keyTurnsHTML / metricsBlock): three headline numbers, then its actions. */
+.ab-metrics { display: flex; gap: 14px; margin-top: 10px; flex-wrap: wrap; }
+.ab-metrics span { display: flex; flex-direction: column; font-size: 11.5px; color: var(--muted); min-width: 0; }
+.ab-metrics b { font-size: 17px; font-weight: 500; color: var(--text); font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { .ab-mc { transition: none; } }
 
 /* On this device (mocks local-check / local-downloading) */
@@ -291,3 +342,23 @@
 .ak-prow .pn { font-size: 14.5px; }
 .ak-prow .ps { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .ak-prow > .ak-ico { color: var(--muted); width: 18px; height: 18px; flex: none; }
+/* A saved-deck card under an answer (ask/deck-block.js; approved mock ask-deck-states): name + workflow state, the
+   compact counts, one section of shared deck tiles (render/deck-tiles.js), the edit diff, then the two actions. */
+.ab-deck .ab-dh { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ab-dname { flex: 1; min-width: 0; font-size: 18px; font-weight: 300; letter-spacing: 0.01em; color: var(--text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ab-dcounts { margin: 2px 0 0; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ab-dseg { margin: 8px 0 0; padding: 0; gap: 6px; border-bottom: 0; }
+.ab-dseg button { min-height: 44px; font-size: 12.5px; }
+.ab-dgrid { margin-top: 10px; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; }
+.ab-dgrid .dbname { font-size: 8.5px; }
+.ab-dempty { margin: 12px 0 2px; font-size: 12.5px; color: var(--muted); }
+.ab-dmore { display: block; width: 100%; min-height: 44px; margin-top: 6px; text-align: left; font-size: 12.5px; color: var(--accent); }
+.ab-ddiff { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 10px 0 0; font-size: 12.5px; line-height: 1.4; }
+.ab-ddiff .add { color: var(--accent); }
+.ab-ddiff .del { color: var(--danger); }
+.ab-ddiff .chg { color: var(--text); }
+.ab-dnote { margin: 10px 0 0; font-size: 12px; line-height: 1.45; color: var(--muted); }
+.ab-dacts { display: flex; gap: 8px; margin-top: 12px; }
+.ab-dacts .ak-btn { flex: 1; min-height: 44px; }
+.ab-deck .ab-fail { padding: 8px 0 0; }

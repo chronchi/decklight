@@ -1,0 +1,368 @@
+{
+ "summary": {
+  "record": "sample-1",
+  "seat": 0,
+  "hits": [
+   {
+    "criterion": 4,
+    "turn": 1,
+    "steps": [
+     {
+      "turn": 1,
+      "seat": 0,
+      "k": 76
+     }
+    ],
+    "note": "the main phase ended while a summon or a hand activation was legal"
+   },
+   {
+    "criterion": 2,
+    "turn": 2,
+    "steps": [
+     {
+      "turn": 2,
+      "seat": 0,
+      "k": 114
+     },
+     {
+      "turn": 2,
+      "seat": 0,
+      "k": 117
+     },
+     {
+      "turn": 2,
+      "seat": 0,
+      "k": 127
+     },
+     {
+      "turn": 2,
+      "seat": 0,
+      "k": 129
+     },
+     {
+      "turn": 2,
+      "seat": 0,
+      "k": 131
+     },
+     {
+      "turn": 2,
+      "seat": 0,
+      "k": 135
+     },
+     {
+      "turn": 2,
+      "seat": 0,
+      "k": 137
+     },
+     {
+      "turn": 2,
+      "seat": 0,
+      "k": 140
+     },
+     {
+      "turn": 2,
+      "seat": 0,
+      "k": 142
+     },
+     {
+      "turn": 2,
+      "seat": 0,
+      "k": 144
+     },
+     {
+      "turn": 2,
+      "seat": 0,
+      "k": 146
+     },
+     {
+      "turn": 2,
+      "seat": 0,
+      "k": 148
+     },
+     {
+      "turn": 2,
+      "seat": 0,
+      "k": 150
+     },
+     {
+      "turn": 2,
+      "seat": 0,
+      "k": 152
+     },
+     {
+      "turn": 2,
+      "seat": 0,
+      "k": 155
+     },
+     {
+      "turn": 2,
+      "seat": 0,
+      "k": 157
+     },
+     {
+      "turn": 2,
+      "seat": 0,
+      "k": 159
+     },
+     {
+      "turn": 2,
+      "seat": 0,
+      "k": 161
+     },
+     {
+      "turn": 2,
+      "seat": 0,
+      "k": 163
+     },
+     {
+      "turn": 2,
+      "seat": 0,
+      "k": 165
+     },
+     "... 6 more"
+    ],
+    "note": "the last activation was followed by a chain window that offered no activation"
+   },
+   {
+    "criterion": 1,
+    "turn": 4,
+    "steps": [
+     {
+      "turn": 4,
+      "seat": 0,
+      "k": 284
+     },
+     {
+      "turn": 4,
+      "seat": 0,
+      "k": 290
+     }
+    ],
+    "note": "every activation window on the opponent's turn was used"
+   },
+   {
+    "criterion": 2,
+    "turn": 4,
+    "steps": [
+     {
+      "turn": 4,
+      "seat": 0,
+      "k": 290
+     },
+     {
+      "turn": 4,
+      "seat": 0,
+      "k": 292
+     },
+     {
+      "turn": 4,
+      "seat": 0,
+      "k": 296
+     },
+     {
+      "turn": 4,
+      "seat": 0,
+      "k": 300
+     },
+     {
+      "turn": 4,
+      "seat": 0,
+      "k": 302
+     },
+     {
+      "turn": 4,
+      "seat": 0,
+      "k": 306
+     },
+     {
+      "turn": 4,
+      "seat": 0,
+      "k": 315
+     },
+     {
+      "turn": 4,
+      "seat": 0,
+      "k": 318
+     },
+     {
+      "turn": 4,
+      "seat": 0,
+      "k": 327
+     },
+     {
+      "turn": 4,
+      "seat": 0,
+      "k": 329
+     },
+     {
+      "turn": 4,
+      "seat": 0,
+      "k": 331
+     },
+     {
+      "turn": 4,
+      "seat": 0,
+      "k": 335
+     },
+     {
+      "turn": 4,
+      "seat": 0,
+      "k": 338
+     },
+     {
+      "turn": 4,
+      "seat": 0,
+      "k": 341
+     },
+     {
+      "turn": 4,
+      "seat": 0,
+      "k": 343
+     },
+     {
+      "turn": 4,
+      "seat": 0,
+      "k": 356
+     },
+     {
+      "turn": 4,
+      "seat": 0,
+      "k": 363
+     },
+     {
+      "turn": 4,
+      "seat": 0,
+      "k": 365
+     },
+     {
+      "turn": 4,
+      "seat": 0,
+      "k": 368
+     },
+     {
+      "turn": 4,
+      "seat": 0,
+      "k": 370
+     },
+     "... 10 more"
+    ],
+    "note": "the last activation was followed by a chain window that offered no activation"
+   }
+  ],
+  "invalid_steps": [],
+  "note": "criteria: 1 answered board, 2 activation spent early, 3 first own-turn LP loss, 4 plays left, 5 not judgeable"
+ },
+ "ref": {
+  "record": "sample-1",
+  "seat": 0,
+  "steps": [
+   {
+    "turn": 1,
+    "seat": 0,
+    "k": 76
+   },
+   {
+    "turn": 2,
+    "seat": 0,
+    "k": 114
+   },
+   {
+    "turn": 2,
+    "seat": 0,
+    "k": 117
+   },
+   {
+    "turn": 2,
+    "seat": 0,
+    "k": 127
+   },
+   {
+    "turn": 2,
+    "seat": 0,
+    "k": 129
+   },
+   {
+    "turn": 2,
+    "seat": 0,
+    "k": 131
+   },
+   {
+    "turn": 2,
+    "seat": 0,
+    "k": 135
+   },
+   {
+    "turn": 2,
+    "seat": 0,
+    "k": 137
+   },
+   {
+    "turn": 2,
+    "seat": 0,
+    "k": 140
+   },
+   {
+    "turn": 2,
+    "seat": 0,
+    "k": 142
+   },
+   {
+    "turn": 2,
+    "seat": 0,
+    "k": 144
+   },
+   {
+    "turn": 2,
+    "seat": 0,
+    "k": 146
+   },
+   {
+    "turn": 2,
+    "seat": 0,
+    "k": 148
+   },
+   {
+    "turn": 2,
+    "seat": 0,
+    "k": 150
+   },
+   {
+    "turn": 2,
+    "seat": 0,
+    "k": 152
+   },
+   {
+    "turn": 2,
+    "seat": 0,
+    "k": 155
+   },
+   {
+    "turn": 2,
+    "seat": 0,
+    "k": 157
+   },
+   {
+    "turn": 2,
+    "seat": 0,
+    "k": 159
+   },
+   {
+    "turn": 2,
+    "seat": 0,
+    "k": 161
+   },
+   {
+    "turn": 2,
+    "seat": 0,
+    "k": 163
+   },
+   "... 39 more"
+  ]
+ },
+ "block": {
+  "kind": "analysis_key_turns",
+  "record": "sample-1",
+  "seat": 0,
+  "screen": "step 3e-3"
+ }
+}

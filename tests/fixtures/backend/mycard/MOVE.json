@@ -1,0 +1,41 @@
+{
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "edopro_fields": {
+  "code": 423706,
+  "from": {
+   "controller": 0,
+   "location": 2,
+   "position": 10,
+   "sequence": 0
+  },
+  "reason": 33555456,
+  "to": {
+   "controller": 0,
+   "location": 4,
+   "position": 1,
+   "sequence": 0
+  }
+ },
+ "expected_hex": "321a7706000002000000000a0000000004000000000100000000040002",
+ "mycard_fields": {
+  "code": 423706,
+  "from": {
+   "controller": 0,
+   "location": 2,
+   "position": 10,
+   "sequence": 0
+  },
+  "reason": 33555456,
+  "to": {
+   "controller": 0,
+   "location": 4,
+   "position": 1,
+   "sequence": 0
+  }
+ },
+ "mycard_length": 17,
+ "name": "MOVE",
+ "type": 50,
+ "writer": "field.cpp:265-267,300-302,340-347; operations.cpp:4095-4693",
+ "writer_note": "Normal summon from hand: MyCard writes code u32, the old packed from/to locations (con u8, loc u8, seq u8, pos u8) and reason u32; our writer writes 10-byte loc_info for both positions (field.cpp:265-347, operations.cpp:4150-4161). The reason 0x02000400 is the real writer value and matches EDOPro byte for byte."
+}

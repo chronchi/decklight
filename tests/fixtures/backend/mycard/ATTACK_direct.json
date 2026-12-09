@@ -1,0 +1,27 @@
+{
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "edopro_fields": {
+  "attacker": {
+   "controller": 0,
+   "location": 4,
+   "position": 1,
+   "sequence": 0
+  },
+  "target": null
+ },
+ "expected_hex": "6e0004000000000100000000000000000000000000",
+ "mycard_fields": {
+  "attacker": {
+   "controller": 0,
+   "location": 4,
+   "position": 1,
+   "sequence": 0
+  },
+  "target": null
+ },
+ "mycard_length": 9,
+ "name": "ATTACK_direct",
+ "type": 110,
+ "writer": "processor.cpp:2697-2704",
+ "writer_note": "Direct attack declaration: attacker old packed location (con u8, loc u8, seq u8, pos u8) and the all-zero target, canonical loc_info (processor.cpp:2697-2704). EDOPro writes the same bytes at the same decision."
+}

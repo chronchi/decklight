@@ -1,4 +1,4 @@
-# Forge tournament lists (scripts/forge_lists.py)
+# Forge tournament lists (scripts/data/forge_lists.py)
 
 Built 2026-10-30; 0 pages fetched. Only tournament lists. Held-out = the newest list of each archetype (3 train).
 

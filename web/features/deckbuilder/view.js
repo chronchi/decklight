@@ -2,6 +2,8 @@
 // HTML out. Actions are `db:*` (index.js handles them); inputs carry data-dbinput.
 import {esc, artImg} from "../../render/card.js";
 import {searchBarHTML, resultsHTML, localMatcher, filterSheetHTML, filterCount} from "../cards/search.js";
+import {matchDeck, deckState} from "../../render/decks.js";
+import {deckTileHTML} from "../../render/deck-tiles.js";
 
 const SECTIONS = [["main", "Main Deck"], ["extra", "Extra Deck"], ["side", "Side Deck"]];
 const I = {
@@ -11,16 +13,26 @@ const I = {
   plus: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>',
   minus: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12"/></svg>',
   chev: '<svg class="dbchev" viewBox="0 0 20 20" aria-hidden="true"><path d="m8 4 6 6-6 6"/></svg>',
+  search: '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4.5 4.5"/></svg>',
 };
 
 export function countsText(c) {
-  return "Main " + c.main + " · Extra " + c.extra + " · Side " + c.side;
+  const n = (x) => (Number.isFinite(x) ? x : 0);
+  const d = c || {};
+  return "Main " + n(d.main) + " · Extra " + n(d.extra) + " · Side " + n(d.side);
 }
 
-// One legality line: "Ready to play" or the first problem (+ how many more), always as text.
+// One workflow state, in words, next to the legality check (plan M4: "Ready" is never the legality line).
+export function stateHTML(deck) {
+  const s = deckState(deck);
+  return '<span class="dbstate" data-state="' + s + '">' + (s === "ready" ? "Ready" : "Draft") + "</span>";
+}
+
+// One legality line: "Legal" or the first problem (+ how many more), always as text. The structural check is not the
+// Ready/Draft state (review B M4).
 export function legalLine(legal) {
   if (!legal) return "";
-  if (legal.ok) return '<span class="dbok">Ready to play</span>';
+  if (legal.ok) return '<span class="dbok">Legal</span>';
   const p = legal.problems || [];
   const first = typeof p[0] === "string" ? p[0] : (p[0] && p[0].text) || "Not legal";
   return '<span class="dbbad">' + esc(first) + (p.length > 1 ? " · " + (p.length - 1) + " more" : "") + "</span>";
@@ -30,19 +42,73 @@ function cover(code, kind) {
   return '<span class="dbcover k-' + esc(kind || "monster") + '">' + (code ? artImg(code, "small", 'alt="" loading="lazy"') : "") + "</span>";
 }
 
-// The Decks tab (inside the lobby scroller).
+// The decks of the selected segment that match the in-memory query (no request, no network). A card hit carries the
+// card name, its section and its copy count from the same matcher the lobby picker uses.
+export function libraryRows(decks, st) {
+  const want = st.seg === "drafts" ? "draft" : "ready";
+  const q = st.libq || "";
+  const names = st.names || {};
+  const rows = [];
+  for (const d of decks || []) {
+    if (deckState(d) !== want) continue;
+    const m = matchDeck(d, names, q);
+    if (m.ok) rows.push({d, hit: m.by === "card" ? m : null});
+  }
+  return rows;
+}
+
+// The Decks tab (inside the lobby scroller): one search field, Ready | Drafts as one segmented control, the decks of the
+// selected state, and a floating New deck button that opens the Add a deck sheet (new, paste, tournament, file;
+// approved mock docs/ui/mocks/decks/decks-top-B.png).
 export function listHTML(st) {
+  return libraryHTML(st) + '<button class="dbfab" data-act="db:add" aria-haspopup="dialog">' + I.plus +
+    "<span>New deck</span></button>";
+}
+
+function libraryHTML(st) {
+  const decks = st.decks;
+  const ready = decks ? decks.filter((d) => deckState(d) === "ready").length : 0;
+  const drafts = decks ? decks.filter((d) => deckState(d) === "draft").length : 0;
+  const seg = st.seg === "drafts" ? "drafts" : "ready";
+  const q = (st.libq || "").trim();
   let h = '<h2 class="sr-only">Your decks</h2><p class="tabintro">Build decks, then play them against the bot or people.</p>' +
-    '<div class="dbtop"><button class="bigbtn" data-act="db:new">New deck</button>' +
-    '<button class="bigbtn" data-act="db:import">Import</button></div>';
-  if (st.decks === null) return h + '<p class="emptytx" role="status">Loading your decks…</p>';
-  if (!st.decks.length) {
+    '<div class="dbsearch">' + I.search + '<input class="dbsearchin" type="search" data-dbinput="libq" ' +
+    'aria-label="Search decks or cards" placeholder="Search decks or cards" autocomplete="off" spellcheck="false" value="' +
+    esc(st.libq || "") + '"></div>' +
+    '<div class="dbseg dblibseg" role="tablist" aria-label="Deck state">' +
+    [["ready", "Ready", ready], ["drafts", "Drafts", drafts]].map(([k, t, n]) =>
+      '<button role="tab" aria-selected="' + (seg === k) + '"' + (seg === k ? ' class="sel"' : "") +
+      ' data-act="db:seg" data-seg="' + k + '">' + t + ' <span class="dbn2">' + n + "</span></button>").join("") +
+    "</div>";
+  if (st.decksErr) {
+    return h + '<p class="emptytx" role="alert">' + esc(st.decksErr) + '</p>' +
+      '<div class="dbtop"><button class="bigbtn" data-act="db:reloadlist">Reload the deck list</button></div>';
+  }
+  if (decks === null) return h + '<p class="emptytx" role="status">Loading your decks…</p>';
+  if (!decks.length) {
     return h + '<p class="emptytx">No decks yet. Start a new one, or import a .ydk file or a copied deck list.</p>';
   }
-  return h + '<ul class="dbrows">' + st.decks.map((d) =>
+  const rows = libraryRows(decks, st);
+  const total = seg === "drafts" ? drafts : ready;
+  h += '<p class="csch-status" role="status">' + (q
+    ? rows.length + " of " + total + (total === 1 ? " deck matches" : " decks match")
+    : rows.length + (rows.length === 1 ? " deck" : " decks")) + "</p>";
+  if (!rows.length) {
+    if (q) {
+      return h + '<p class="emptytx">No decks match “' + esc(q) + '”. Search a deck name, or a card in Main, Extra or Side.</p>';
+    }
+    if (seg === "ready") {
+      return h + '<p class="emptytx">No ready decks yet.' + (drafts ? " " + drafts + (drafts === 1 ? " draft" : " drafts") + "." : "") +
+        '</p><div class="dbtop"><button class="bigbtn" data-act="db:seg" data-seg="drafts">Show drafts</button></div>';
+    }
+    return h + '<p class="emptytx">No drafts yet. New decks and imports start here.</p>' +
+      (ready ? '<div class="dbtop"><button class="bigbtn" data-act="db:seg" data-seg="ready">Show ready decks</button></div>' : "");
+  }
+  return h + '<ul class="dbrows">' + rows.map(({d, hit}) =>
     '<li><button class="dbrow" data-act="db:open" data-id="' + esc(d.id) + '">' + cover(d.cover, st.kindOf(d.cover)) +
     '<span class="dbtx"><span class="nm">' + esc(d.name) + '</span><span class="ln">' + countsText(d.counts) +
-    '</span><span class="lg">' + legalLine(d.legal) + "</span></span>" + I.chev + "</button></li>").join("") + "</ul>";
+    "</span>" + (hit ? '<span class="hit">Has ' + esc(hit.name) + " ×" + hit.n + " · " + esc(hit.section) + "</span>" : "") +
+    '<span class="lg">' + legalLine(d.legal) + "</span></span>" + I.chev + "</button></li>").join("") + "</ul>";
 }
 
 // Unique cards of one section in deck order, with their copy counts.
@@ -52,14 +118,11 @@ function groups(codes) {
   return [...seen.entries()];
 }
 
+// One tile in the deck grid, drawn by the shared renderer the chat's saved-deck card also uses.
 function tileHTML(sec, code, n, st) {
   const c = st.card(code);
-  const name = c ? c.name : "Card " + code;
-  return '<li class="dbtile"><button class="dbcard k-' + esc(c ? c.kind : "unknown") +
-    '" data-act="db:s-card" data-sec="' + sec + '" data-code="' + code + '" aria-haspopup="dialog" aria-label="' +
-    esc(name) + ", " + n + (n === 1 ? " copy" : " copies") + '">' + artImg(code, "small", 'alt="" loading="lazy"') +
-    '<span class="dbname" aria-hidden="true">' + esc(name) + "</span>" +
-    (n > 1 ? '<span class="dbn" aria-hidden="true">×' + n + "</span>" : "") + "</button></li>";
+  return deckTileHTML({code, name: c ? c.name : "Card " + code, count: n, kind: c ? c.kind : "unknown",
+    act: "db:s-card", data: {sec, code}, haspopup: true});
 }
 
 // The deck grid. With a query or chips from the shared search bar, only matching cards show (counts stay the deck's).
@@ -96,13 +159,20 @@ export function editorHTML(st) {
   const total = c.main + c.extra + c.side;
   // Saving takes well under a second, so only a failure is shown (the row no longer shifts while adding).
   const save = d.saveErr ? "Not saved: " + d.saveErr : "";
+  const conflict = d.conflict
+    ? '<div class="dbconflict" role="alert"><p>' + esc(d.conflict.error) +
+      '</p><div class="row"><button class="bigbtn" data-act="db:reload">Reload</button>' +
+      '<button class="bigbtn" data-act="db:savecopy">Save as copy</button></div></div>'
+    : "";
   let h = '<div id="lobby" class="dbedit" data-feature="deckbuilder"><header class="dbhead">' +
     '<button class="iconbtn" data-act="db:close" aria-label="Back to your decks">' + I.back + "</button>" +
     '<input class="dbtitle" data-dbinput="name" value="' + esc(d.name) + '" aria-label="Deck name" maxlength="60" spellcheck="false">' +
     '<button class="dbexport" data-act="db:export">Export</button>' +
     '<button class="iconbtn" data-act="db:menu" aria-label="More deck actions" aria-haspopup="menu">' + I.more + "</button></header>" +
-    '<div class="dbsub"><span class="ct">' + countsText(c) + '</span><span class="lg">' + legalLine(st.legal) + "</span>" +
-    '<span class="sv' + (d.saveErr ? " bad" : "") + '" role="status">' + esc(save) + "</span></div>" +
+    '<div class="dbsub">' + stateHTML(d) + '<span class="ct">' + countsText(c) + '</span><span class="lg">' + legalLine(st.legal) + "</span>" +
+    (d.stateErr ? '<span class="dbstateerr" role="alert">' + esc(d.stateErr) + "</span>" : "") +
+    (d.loadErr ? '<span class="dbload" role="status">' + esc(d.loadErr) + "</span>" : "") +
+    '<span class="sv' + (d.saveErr ? " bad" : "") + '" role="status">' + esc(save) + "</span></div>" + conflict +
     '<div class="dbseg" role="tablist" aria-label="Editor view">' +
     ['deck', 'add'].map((k) => '<button role="tab" aria-selected="' + (st.view === k) + '"' + (st.view === k ? ' class="sel"' : "") +
       ' data-act="db:view" data-view="' + k + '">' + (k === "deck" ? "Deck (" + total + ")" : "Add cards") + "</button>").join("") +
@@ -151,28 +221,51 @@ export function sheetHTML(st) {
       '<button class="linkbtn" data-act="db:copyydke">Copy as ydke:// link</button>');
   }
   if (s.kind === "import") {
-    return sheet("import", "Import a deck",
+    const file = '<input type="file" id="dbfile" accept=".ydk,text/plain" hidden data-dbinput="file">';
+    if ((s.view || "menu") === "menu") {
+      // Add a deck (docs/ui/mocks/decks/decks-top-A-sheet.png, from the import sheet docs/ui/mocks/ask/deck-import.png):
+      // a new empty deck, paste, the live tournament list, or a file. The live row appears only when the host has wired
+      // the seam; no inert control ships.
+      const rows = [
+        ["db:new", "New deck", "Start empty and add cards"],
+        ["db:importpaste", "Paste a list", "Paste deck text or .ydk content"],
+        ...(st.liveImport ? [["db:importlive", "Find a tournament deck", "Search and import a live decklist"]] : []),
+        ["db:pickfile", "Open a file", "Choose a .ydk file from your device"],
+      ];
+      return sheet("import", "Add a deck",
+        '<div class="dbimport">' + rows.map(([act, t, sub]) =>
+          '<button class="dbimportrow" data-act="' + act + '"><span class="tx"><span class="tt">' + esc(t) +
+          '</span><span class="ts">' + esc(sub) + "</span></span>" + I.chev + "</button>").join("") + "</div>" +
+        '<p class="dbhelp">New and imported decks open as drafts.</p>' + file,
+        "");
+    }
+    return sheet("import", "Paste a deck list",
       '<label class="dblabel" for="dbimpname">Name</label><input id="dbimpname" class="dbfield" data-dbinput="impname" ' +
       'maxlength="60" placeholder="Imported deck" value="' + esc(s.name || "") + '">' +
       '<label class="dblabel" for="dbimptext">Deck list (.ydk text or a ydke:// link)</label>' +
       '<textarea id="dbimptext" class="dbydk" data-dbinput="imptext" spellcheck="false" placeholder="#main&#10;14558128&#10;…">' +
-      esc(s.text || "") + "</textarea>" +
-      '<input type="file" id="dbfile" accept=".ydk,text/plain" hidden data-dbinput="file">' +
+      esc(s.text || "") + "</textarea>" + file +
       (s.note ? '<p class="dbnote" role="alert">' + esc(s.note) + "</p>" : ""),
       '<button class="primary" data-act="db:doimport"' + ((s.text || "").trim() ? "" : " disabled") + ">Import</button>" +
-      '<button class="bigbtn" data-act="db:pickfile">Open a .ydk file</button>');
+      '<button class="bigbtn" data-act="db:pickfile">Open a .ydk file</button>' +
+      '<button class="linkbtn" data-act="db:importback">Back to import options</button>');
   }
   if (s.kind === "menu") {
+    // Mark Ready needs a saved record: a new, unsaved deck gets its id from the autosave first.
+    const draft = deckState(st.edit) === "draft" && !!st.edit.id;
     return sheet("menu", st.edit.name,
       '<div class="dbmenu" role="menu">' +
+      (draft ? '<button role="menuitem" data-act="db:ready"' + (st.edit.statePending ? " disabled" : "") + ">Mark Ready</button>" : "") +
       '<button role="menuitem" data-act="db:duplicate">Duplicate</button>' +
       '<button role="menuitem" data-act="db:export">Export</button>' +
-      '<button role="menuitem" class="danger" data-act="db:askdelete">Delete…</button></div>');
+      '<button role="menuitem" class="danger" data-act="db:askdelete">Delete…</button></div>' +
+      (draft ? '<p class="dbhelp">Mark Ready runs the structural deck check on this list: counts and copies, no banlist.</p>' : ""));
   }
   if (s.kind === "delete") {
     return sheet("delete", "Delete " + st.edit.name + "?",
-      '<p class="dbhelp">The deck leaves your list. Its file is kept in the app’s trash folder, so it can be recovered.</p>',
-      '<button class="primary danger" data-act="db:delete">Delete deck</button>' +
+      '<p class="dbhelp">The deck leaves your list. Its file is kept in the app’s trash folder, so it can be recovered.</p>' +
+      (s.err ? '<p class="dbnote" role="alert">' + esc(s.err) + "</p>" : ""),
+      '<button class="primary danger" data-act="db:delete"' + (st.edit.deleting ? " disabled" : "") + ">Delete deck</button>" +
       '<button class="bigbtn" data-act="db:closesheet">Keep it</button>');
   }
   if (s.kind === "filters") {

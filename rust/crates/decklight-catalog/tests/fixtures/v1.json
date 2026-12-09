@@ -1,0 +1,241 @@
+{
+  "catalog_version": "fixture-v1",
+  "content_sha256": "90d02052ac51bf26b71bc9c0bf54a5a0c92f3297e7ac4e1d8da96dabebbf08ac",
+  "counts": {
+    "by_format": {
+      "tcg": 2,
+      "unknown": 2
+    },
+    "by_import": {
+      "sources_md": 1,
+      "ydk_header": 3
+    },
+    "records": 4
+  },
+  "notes": [
+    "fixture"
+  ],
+  "records": [
+    {
+      "archetype": "sky-striker",
+      "archetype_label": "Sky Striker",
+      "counts": {
+        "extra": 2,
+        "main": 4,
+        "side": 1
+      },
+      "date_source": "ydk_header",
+      "event": "Caracas WCQ Regional",
+      "event_date": "2026-09-26",
+      "fetched": "2026-10-03",
+      "format": null,
+      "format_source": "unknown",
+      "id": "ygoprodeck:100",
+      "import": "ydk_header",
+      "list_sha256": "24495c275d6df1988c95ecd04015d5cf943a3ef1de5fd9cdaf355822db2e9ee2",
+      "placement": "Top 4",
+      "placement_rank": 4,
+      "player": null,
+      "player_source": "unknown",
+      "provider": "ygoprodeck",
+      "record_sha256": "c26c72fc471ab06d593c03d107c754fd7acfa89870835ce39254bfda836bba60",
+      "sections": {
+        "extra": {
+          "cards": [
+            [
+              222,
+              2
+            ]
+          ],
+          "state": "present"
+        },
+        "main": {
+          "cards": [
+            [
+              111,
+              3
+            ],
+            [
+              999999999,
+              1
+            ]
+          ],
+          "state": "present"
+        },
+        "side": {
+          "cards": [
+            [
+              333,
+              1
+            ]
+          ],
+          "state": "present"
+        }
+      },
+      "source_path": "rust/crates/decklight-catalog/tests/fixtures/pool/ygoprodeck-100.ydk",
+      "url": "https://ygoprodeck.com/deck/test-100"
+    },
+    {
+      "archetype": "sky-striker",
+      "archetype_label": "Sky Striker",
+      "counts": {
+        "extra": 1,
+        "main": 2,
+        "side": null
+      },
+      "date_source": "ydk_header",
+      "event": "Thessaloniki WCQ Regional",
+      "event_date": "2026-09-27",
+      "fetched": "2026-10-03",
+      "format": "tcg",
+      "format_source": "sources_md",
+      "id": "ygoprodeck:200",
+      "import": "ydk_header",
+      "list_sha256": "127bad8b48c575a5b9e1b7633eb1a5f6ef0cb346d8408b7382a215075a4d4403",
+      "placement": "Winner",
+      "placement_rank": 1,
+      "player": null,
+      "player_source": "unknown",
+      "provider": "ygoprodeck",
+      "record_sha256": "7f46b9cb34e8e7c0d04d4ef64ea4c17efdd7327269a5e713091cc84c93cac4d9",
+      "sections": {
+        "extra": {
+          "cards": [
+            [
+              222,
+              1
+            ]
+          ],
+          "state": "present"
+        },
+        "main": {
+          "cards": [
+            [
+              111,
+              2
+            ]
+          ],
+          "state": "present"
+        },
+        "side": {
+          "cards": [],
+          "state": "absent"
+        }
+      },
+      "source_path": "decks/pool/ygoprodeck:200.ydk",
+      "url": "https://ygoprodeck.com/deck/test-200"
+    },
+    {
+      "archetype": "sky-striker-r-b",
+      "archetype_label": "Sky Striker R.B.",
+      "counts": {
+        "extra": 0,
+        "main": 3,
+        "side": 0
+      },
+      "date_source": "unknown",
+      "event": "Buenos Aires WCQ Regional",
+      "event_date": null,
+      "fetched": "2026-10-03",
+      "format": null,
+      "format_source": "unknown",
+      "id": "ygoprodeck:300",
+      "import": "sources_md",
+      "list_sha256": "406b593778411a7cb889c8648eda6289a93c54085d61bb2fac2adc39557d6c32",
+      "placement": null,
+      "placement_rank": null,
+      "player": null,
+      "player_source": "unknown",
+      "provider": "ygoprodeck",
+      "record_sha256": "c40ad5061bf13a55d589b2b6a77a4a14e1d3f2b9fe9686e040615f5172d951e4",
+      "sections": {
+        "extra": {
+          "cards": [],
+          "state": "empty"
+        },
+        "main": {
+          "cards": [
+            [
+              444,
+              3
+            ]
+          ],
+          "state": "present"
+        },
+        "side": {
+          "cards": [],
+          "state": "empty"
+        }
+      },
+      "source_path": "decks/pool/ygoprodeck:300.ydk",
+      "url": "https://ygoprodeck.com/deck/test-300"
+    },
+    {
+      "archetype": "radiant-typhoon",
+      "archetype_label": "Radiant Typhoon",
+      "counts": {
+        "extra": 0,
+        "main": 3,
+        "side": 2
+      },
+      "date_source": "ydk_header",
+      "event": "YCS Orlando",
+      "event_date": "2026-10-01",
+      "fetched": "2026-10-03",
+      "format": "tcg",
+      "format_source": "sources_md",
+      "id": "ygoprodeck:400",
+      "import": "ydk_header",
+      "list_sha256": "eb0d61c351bd5e106604af84eeb4c4e4a18a33f7331f12751f7b836700a84727",
+      "placement": "Top 8",
+      "placement_rank": 8,
+      "player": null,
+      "player_source": "unknown",
+      "provider": "ygoprodeck",
+      "record_sha256": "9f81731e34298fdfe6395748ebcc3374dd046ee8b39a642dc17c334f57bfb736",
+      "sections": {
+        "extra": {
+          "cards": [],
+          "state": "empty"
+        },
+        "main": {
+          "cards": [
+            [
+              555,
+              3
+            ]
+          ],
+          "state": "present"
+        },
+        "side": {
+          "cards": [
+            [
+              666,
+              2
+            ]
+          ],
+          "state": "present"
+        }
+      },
+      "source_path": "decks/pool/ygoprodeck:400.ydk",
+      "url": "https://ygoprodeck.com/deck/test-400"
+    }
+  ],
+  "schema": "decklight.tournament-catalog/v1",
+  "sources": [
+    {
+      "fetched": "2026-10-03",
+      "id": "headers",
+      "kind": "ydk_header",
+      "path": "decks/pool/*-meta*.ydk",
+      "records": 3
+    },
+    {
+      "fetched": "2026-11-10",
+      "id": "table",
+      "kind": "sources_md",
+      "path": "decks/meta-2026-11/SOURCES.md",
+      "records": 1
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "edopro_fields": {
+  "code": 423706,
+  "loc": {
+   "controller": 0,
+   "location": 4,
+   "position": 1,
+   "sequence": 0
+  }
+ },
+ "expected_hex": "401a77060000040000000001000000",
+ "mycard_fields": {
+  "code": 423706,
+  "loc": {
+   "controller": 0,
+   "location": 4,
+   "position": 1,
+   "sequence": 0
+  }
+ },
+ "mycard_length": 9,
+ "name": "FLIPSUMMONING",
+ "type": 64,
+ "writer": "operations.cpp:2015-2017",
+ "writer_note": "Flip summon of the monster set on turn 1 (reposition on turn 3): code u32 + old packed location -> code + loc_info."
+}

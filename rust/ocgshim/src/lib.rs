@@ -15,11 +15,31 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
+#[cfg(feature = "belief")]
+use serde_json::{Value, json};
 use ygo_core::api::{NewCardInfo, QueryInfo};
 use ygo_core::carddb::CardDb;
-use ygo_core::duel::{Duel, DuelOptions, PlayerOptions};
+use ygo_core::duel::{Duel, DuelOptions, PlayerOptions, Xoshiro256};
 use ygo_core::processor1::Status;
 use ygo_core::script::Scripts;
+
+/// tsoj's belief reconstruction, in this library (wsp: adopt its duel). Built only with
+/// `--features belief` (the phone app and default builds never compile it).
+#[cfg(feature = "belief")]
+pub mod belief;
+/// The viewer's observation stream for the reconstruction (the bridge's `items` mode, in-process).
+#[cfg(feature = "belief")]
+pub mod belief_items;
+/// A seat's card tracker: the codes its own stream showed it, for the blanks the server makes.
+#[cfg(feature = "belief")]
+pub mod seat_track;
+/// The standard (edo9300 C++ core) message formats, where the patched Rust core's differ.
+#[cfg(feature = "belief")]
+pub mod std_msgs;
+
+
+/// `LOCATION_DECK` (`third_party/ygopro-core/ocgapi_constants.h`), for the root reshuffle.
+const LOCATION_DECK: u32 = 0x01;
 
 #[allow(non_camel_case_types)] // the name is the OCG C API's
 pub type OCG_Duel = *mut c_void;
@@ -86,8 +106,22 @@ fn cdb_dir() -> PathBuf {
 
 fn global_db() -> Arc<CardDb> {
     static CELL: OnceLock<Arc<CardDb>> = OnceLock::new();
-    CELL.get_or_init(|| Arc::new(CardDb::load(&cdb_dir()).expect("ocgshim: cannot load card DB")))
-        .clone()
+    CELL.get_or_init(|| {
+        // CardDb::load of a folder without .cdb files is an empty DB, not an error: every duel then fails later
+        // with "card N is not in the card DB" (a core built in a removed worktree, NOTEBOOK 2026-11-25).
+        let dir = cdb_dir();
+        let has_cdb = std::fs::read_dir(&dir)
+            .map(|it| it.flatten().any(|e| e.path().extension().is_some_and(|x| x == "cdb")))
+            .unwrap_or(false);
+        assert!(
+            has_cdb,
+            "ocgshim: no card DB (.cdb files) in {}: set YGO_RS_CDB_DIR to a checkout's third_party/BabelCDB, \
+             or rebuild the full core in this checkout",
+            dir.display()
+        );
+        Arc::new(CardDb::load(&dir).expect("ocgshim: cannot load card DB"))
+    })
+    .clone()
 }
 
 fn global_scripts() -> Arc<Scripts> {
@@ -411,5 +445,230 @@ pub extern "C" fn OCG_DuelClone(duel: OCG_Duel, payload3: *mut c_void) -> OCG_Du
             query_buf: Vec::new(),
         };
         Box::into_raw(Box::new(h2)) as OCG_Duel
+    })
+}
+
+fn splitmix64(x: &mut u64) -> u64 {
+    *x = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    let mut z = *x;
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+fn seed_words(x: u64) -> [u64; 4] {
+    let mut x = x;
+    let mut out = [0u64; 4];
+    for w in out.iter_mut() {
+        *w = splitmix64(&mut x);
+    }
+    out
+}
+
+/// Root reshuffle of one deck (ygo-zero honest search, `cpp/ygoenv/engine.cpp`): Fisher-Yates over the
+/// cards still in `p`'s deck with a splitmix64 stream, no core RNG and no message, then reset their
+/// sequences and clear a pending core shuffle. `keep_top` leaves the top card (last) in place.
+/// Returns 1 on success, 0 when the handle is invalid (a panic is reported as a duel error).
+#[unsafe(no_mangle)]
+pub extern "C" fn OCG_DuelShuffleDeck(duel: OCG_Duel, p: u8, seed: u64, keep_top: u8) -> c_int {
+    with_handle(duel, 0, |h| {
+        let d = &mut h.duel;
+        {
+            let deck = &mut d.player[p as usize].list_main;
+            let n = deck.len() - usize::from(keep_top != 0 && !deck.is_empty());
+            let mut st = seed;
+            for k in (2..=n).rev() {
+                let j = (splitmix64(&mut st) % k as u64) as usize;
+                deck.swap(k - 1, j);
+            }
+        }
+        d.reset_sequence(p, LOCATION_DECK as u8);
+        d.core.shuffle_deck_check[p as usize] = false;
+        1
+    })
+}
+
+/// Adopt: the reconstruction runs in this library (`belief::world`), so the duel it builds is
+/// driven by the same `ygo-core` copy as every other duel of the env. Returns a JSON C string
+/// (free it with `OCG_ExtBeliefFreeStr`); on success it carries `handle` (an `OCG_Duel`; free it
+/// with `OCG_ExtBeliefFreeDuel` when no env took it).
+#[cfg(feature = "belief")]
+#[unsafe(no_mangle)]
+pub extern "C" fn OCG_ExtBeliefAdopt(req: *const u8, len: usize) -> *mut c_char {
+    let (duel, mut out) = catch_unwind(AssertUnwindSafe(|| {
+        if req.is_null() {
+            return (None, json!({"ok": false, "error": "adopt: null request"}));
+        }
+        let bytes = unsafe { std::slice::from_raw_parts(req, len) };
+        let v: Value = match serde_json::from_slice(bytes) {
+            Ok(v) => v,
+            Err(e) => return (None, json!({"ok": false, "error": format!("adopt: bad json: {e}")})),
+        };
+        match belief::world(&v) {
+            Ok((duel, j)) => (duel, j),
+            Err(e) => (None, json!({"ok": false, "error": e})),
+        }
+    }))
+    .unwrap_or_else(|_| (None, json!({"ok": false, "error": "adopt: the reconstruction panicked"})));
+    if let Some(duel) = duel {
+        let h = DuelHandle {
+            duel,
+            log_handler: None,
+            payload: std::ptr::null_mut(),
+            failed: false,
+            msg_buf: Vec::new(),
+            query_buf: Vec::new(),
+        };
+        out["handle"] = json!(Box::into_raw(Box::new(h)) as u64);
+    }
+    CString::new(out.to_string()).unwrap_or_default().into_raw()
+}
+
+/// The viewer's observation stream (`{"record", "responses", "viewer", "stop_after"}` in,
+/// `{items, init, prompts, ...}` or `{"fatal": ...}` out), as the bridge's `items` mode. A JSON C
+/// string; free it with `OCG_ExtBeliefFreeStr`.
+#[cfg(feature = "belief")]
+#[unsafe(no_mangle)]
+pub extern "C" fn OCG_ExtBeliefItems(req: *const u8, len: usize) -> *mut c_char {
+    let out = catch_unwind(AssertUnwindSafe(|| {
+        if req.is_null() {
+            return json!({"fatal": "items: null request"});
+        }
+        let bytes = unsafe { std::slice::from_raw_parts(req, len) };
+        match serde_json::from_slice::<Value>(bytes) {
+            Ok(v) => belief_items::dump_items(&v).unwrap_or_else(|e| json!({"fatal": e})),
+            Err(e) => json!({"fatal": format!("items: bad json: {e}")}),
+        }
+    }))
+    .unwrap_or_else(|_| json!({"fatal": "items: the replay panicked"}));
+    CString::new(out.to_string()).unwrap_or_default().into_raw()
+}
+
+/// The viewer's observation stream rebuilt from one seat's stream
+/// (`{"viewer", "events": [{"msg"|"response": hex}, ...]}` in, `{items, skipped, misses}` or
+/// `{"fatal": ...}` out): what a room client receives, with no duel and no record (shared-engine
+/// plan step 1). A JSON C string; free it with `OCG_ExtBeliefFreeStr`.
+#[cfg(feature = "belief")]
+#[unsafe(no_mangle)]
+pub extern "C" fn OCG_ExtBeliefSeatItems(req: *const u8, len: usize) -> *mut c_char {
+    let out = catch_unwind(AssertUnwindSafe(|| {
+        if req.is_null() {
+            return json!({"fatal": "seat_items: null request"});
+        }
+        let bytes = unsafe { std::slice::from_raw_parts(req, len) };
+        match serde_json::from_slice::<Value>(bytes) {
+            Ok(v) => belief_items::seat_items(&v).unwrap_or_else(|e| json!({"fatal": e})),
+            Err(e) => json!({"fatal": format!("seat_items: bad json: {e}")}),
+        }
+    }))
+    .unwrap_or_else(|_| json!({"fatal": "seat_items: the rebuild panicked"}));
+    CString::new(out.to_string()).unwrap_or_default().into_raw()
+}
+
+/// Free a string returned by `OCG_ExtBeliefAdopt`.
+#[cfg(feature = "belief")]
+#[unsafe(no_mangle)]
+pub extern "C" fn OCG_ExtBeliefFreeStr(p: *mut c_char) {
+    if p.is_null() {
+        return;
+    }
+    let _ = catch_unwind(AssertUnwindSafe(|| unsafe { drop(CString::from_raw(p)) }));
+}
+
+/// Drop an adopted duel no env took (the reconstruction succeeded but adoption failed).
+#[cfg(feature = "belief")]
+#[unsafe(no_mangle)]
+pub extern "C" fn OCG_ExtBeliefFreeDuel(duel: OCG_Duel) {
+    if duel.is_null() {
+        return;
+    }
+    let _ = catch_unwind(AssertUnwindSafe(|| unsafe { drop(Box::from_raw(duel as *mut DuelHandle)) }));
+}
+
+/// Set a player's pile order (deck or Extra Deck) to `codes` (bottom first): the belief-replay
+/// world export creates cards in the reconstruction's creation order and then applies its pile
+/// order. Returns 1 on success, 0 when the handle is invalid or the pile does not hold those codes.
+#[unsafe(no_mangle)]
+pub extern "C" fn OCG_ExtSetLocationOrder(duel: OCG_Duel, p: u8, loc: u32, codes: *const u32, n: usize) -> c_int {
+    with_handle(duel, 0, |h| {
+        let Some(codes) = (unsafe { codes.as_ref() }).map(|_| unsafe { std::slice::from_raw_parts(codes, n) }) else {
+            return 0;
+        };
+        h.duel.ext_set_location_order(p, loc, codes) as c_int
+    })
+}
+
+/// Queue forced shuffle outcomes (the belief-replay world's observed shuffles), so our replay of
+/// the same stream comes out the same. `codes` is the pile order. Returns 1.
+#[unsafe(no_mangle)]
+pub extern "C" fn OCG_ExtPushForcedShuffle(duel: OCG_Duel, p: u8, loc: u32, codes: *const u32, n: usize) -> c_int {
+    with_handle(duel, 0, |h| {
+        let Some(codes) = (unsafe { codes.as_ref() }).map(|_| unsafe { std::slice::from_raw_parts(codes, n) }) else {
+            return 0;
+        };
+        h.duel.ext_push_forced_shuffle(p, loc, codes);
+        1
+    })
+}
+
+/// Queue a forced face-down-cards shuffle (OCG_ExtPushForcedSetCardShuffle).
+#[unsafe(no_mangle)]
+pub extern "C" fn OCG_ExtPushForcedSetCardShuffle(duel: OCG_Duel, codes: *const u32, n: usize) -> c_int {
+    with_handle(duel, 0, |h| {
+        let Some(codes) = (unsafe { codes.as_ref() }).map(|_| unsafe { std::slice::from_raw_parts(codes, n) }) else {
+            return 0;
+        };
+        h.duel.ext_push_forced_set_card_shuffle(codes);
+        1
+    })
+}
+
+/// Queue forced coin/dice results (`kind`: 0 coin, 1 dice).
+#[unsafe(no_mangle)]
+pub extern "C" fn OCG_ExtPushForcedInts(duel: OCG_Duel, kind: u32, values: *const i32, n: usize) -> c_int {
+    with_handle(duel, 0, |h| {
+        let Some(values) = (unsafe { values.as_ref() }).map(|_| unsafe { std::slice::from_raw_parts(values, n) }) else {
+            return 0;
+        };
+        h.duel.ext_push_forced_ints(kind as usize, values);
+        1
+    })
+}
+
+/// Queue forced random selections (pairs of (con, loc, seq, pos + 1) — the core's ForcedLoc).
+#[unsafe(no_mangle)]
+pub extern "C" fn OCG_ExtPushForcedRandomSelect(duel: OCG_Duel, locs: *const u32, n: usize) -> c_int {
+    with_handle(duel, 0, |h| {
+        let Some(locs) = (unsafe { locs.as_ref() }).map(|_| unsafe { std::slice::from_raw_parts(locs, n) }) else {
+            return 0;
+        };
+        let v: Vec<ygo_core::ext::ForcedLoc> = locs
+            .chunks_exact(4)
+            .map(|c| ygo_core::ext::ForcedLoc { con: c[0] as u8, loc: c[1] as u8, seq: c[2], overlay_seq: c[3] })
+            .collect();
+        h.duel.ext_push_forced_random_select(&v);
+        1
+    })
+}
+
+/// Set a player's pile order by unique card id (bottom first): the belief-replay world export does
+/// this so duplicate codes keep the reconstruction's copy identities. Returns 1 on success.
+#[unsafe(no_mangle)]
+pub extern "C" fn OCG_ExtSetLocationOrderById(duel: OCG_Duel, p: u8, loc: u32, ids: *const u32, n: usize) -> c_int {
+    with_handle(duel, 0, |h| {
+        let Some(ids) = (unsafe { ids.as_ref() }).map(|_| unsafe { std::slice::from_raw_parts(ids, n) }) else {
+            return 0;
+        };
+        h.duel.ext_set_location_order_by_id(p, loc, ids) as c_int
+    })
+}
+
+/// Replace the duel's RNG state (ygo-zero honest search: one future coin/dice stream per world; the C
+/// core has no API for this). Returns 1 on success, 0 when the handle is invalid.
+#[unsafe(no_mangle)]
+pub extern "C" fn OCG_DuelReseed(duel: OCG_Duel, seed: u64) -> c_int {
+    with_handle(duel, 0, |h| {
+        h.duel.random = Xoshiro256::new(seed_words(seed));
+        1
     })
 }

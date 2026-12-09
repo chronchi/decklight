@@ -1,5 +1,5 @@
 // The composer's + (mocks ask-attach, ask-attach-game, ask-attached; approved 2026-11-14): a deck, a game, a card or a
-// photo of a card goes with the question. The server reads them for the model (rust/decklight-server/src/ask/attach.rs).
+// photo of a card goes with the question. The server reads them for the model (rust/crates/decklight-server/src/ask/attach.rs).
 import {esc} from "../../render/card.js";
 import {I, DMARK, errHTML} from "./view.js";
 

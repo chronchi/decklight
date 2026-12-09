@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# LiteRT-LM v0.19.1 for on-device Gemma (rust/decklight-server/src/ask/ondevice.rs, NOTEBOOK 2026-11-15 15:55):
+# LiteRT-LM v0.19.1 for on-device Gemma (rust/crates/decklight-server/src/ask/ondevice.rs, NOTEBOOK 2026-11-15 15:55):
 # the C API library and the GPU accelerators, pinned by sha256, into the APK's jniLibs. The release's liblitert-lm.so
 # has no SONAME, so Android's linker refuses anything linked against it ("cannot find ... from verneed"); a copy gets
 # one with patchelf. Everything lands in data/cache/litert/ first (not in git), then jniLibs (gitignored *.so).

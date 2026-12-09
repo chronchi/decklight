@@ -46,7 +46,10 @@ def test_base_is_always_first(tmp_path):
 
 
 def test_shipped_bundles_listed_by_default():
-    models = discover_models([ROOT / "runs"], DECKS, None, None)
+    # `config/bots/` holds the bundles in git (the default also scans the user's own `bots/`,
+    # which is gitignored and machine-specific: v0, no guarantee about its content).
+    models = discover_models([ROOT / "runs"], DECKS, None, None,
+                             bundle_dirs=[ROOT / "config" / "bots"])
     bundles = [m for m in models if m["kind"] == "bundle"]
     assert {m["id"] for m in bundles} >= {"bundle-random-snake-eye", "bundle-raw-blueeyes"}
     raw = next(m for m in bundles if m["id"] == "bundle-raw-blueeyes")

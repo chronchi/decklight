@@ -9,7 +9,7 @@ const {gamesFeature} = await import('../../web/features/games/index.js');
 function feature() {
   const sent = [];
   const asked = [];
-  const g = gamesFeature({send: (m) => sent.push(m), render: () => {}, mock: false, play: () => {}, ask: (t) => asked.push(t)});
+  const g = gamesFeature({send: (m) => sent.push(m), render: () => {}, mock: false, play: () => {}, ask: (t, att) => asked.push({t, att})});
   return {g, sent, asked};
 }
 const el = (attrs) => ({getAttribute: (k) => (k in attrs ? attrs[k] : null)});
@@ -64,12 +64,13 @@ test('a game page folds zone choices, a check marks decisions, errors offer a re
   g.onMessage({t: 'ask_data', key: 'games:check:g1', progress: {done: 1, total: 2}});
   assert.match(g.panelHTML(), /Checking… <small>1 \/ 2<\/small>/);
   g.onMessage({t: 'ask_data', key: 'games:check:g1', result: {decisions: [
-    {decision: 1, delta: -20, mark: 'Blunder', view: {}}, {decision: 2, delta: -9, mark: 'Mistake', view: {}}]}});
+    {decision: 1, win_pts_lost: -20, mark: 'Blunder', view: {}}, {decision: 2, win_pts_lost: -9, mark: 'Mistake', view: {}}]}});
   h = g.panelHTML();
   assert.match(h, /−20 · BLUNDER/);
   assert.match(h, /D2</, 'a marked zone choice is listed');
   g.act('games:askgame', el({}));
-  assert.match(asked[0], /my game g1/);
+  assert.match(asked[0].t, /What decided this game/);
+  assert.deepEqual([asked[0].att.kind, asked[0].att.id], ['game', 'g1'], 'the game goes to Ask as an attachment');
   assert.equal(g.back(), true);
   assert.match(g.panelHTML(), /Loading your games|gm-chips/);
 });

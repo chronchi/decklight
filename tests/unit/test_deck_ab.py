@@ -1,4 +1,4 @@
-"""Paired deck A/B harness (scripts/deck_ab.py): power calc, identical-deck noise check, report shape."""
+"""Paired deck A/B harness (scripts/eval/deck_ab.py): power calc, identical-deck noise check, report shape."""
 
 import importlib.util
 import json
@@ -13,7 +13,7 @@ FIX = ROOT / "tests" / "fixtures" / "decks"
 
 
 def _mod():
-    spec = importlib.util.spec_from_file_location("deck_ab_mod", ROOT / "scripts" / "deck_ab.py")
+    spec = importlib.util.spec_from_file_location("deck_ab_mod", ROOT / "scripts/eval/deck_ab.py")
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     sys.modules["deck_ab_mod"] = mod

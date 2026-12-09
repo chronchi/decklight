@@ -21,7 +21,7 @@ _TRAIN_RL = None
 def _train_rl_mod():
     global _TRAIN_RL
     if _TRAIN_RL is None:
-        p = Path(__file__).resolve().parents[2] / "scripts" / "train_rl.py"
+        p = Path(__file__).resolve().parents[2] / "scripts/train/train_rl.py"
         spec = importlib.util.spec_from_file_location("train_rl_league_mod", p)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
@@ -208,3 +208,32 @@ def test_league_fail_checks():
     lg.add_snapshot("snap:80", object())
     tr.league_fail_checks(80, {"opp_games": 1, "opp_learner_samples": 5}, lg, 40, 6, calls.append)
     assert len(calls) == 2
+
+
+def test_turn_window_vs_league_opponents(engine):
+    """--turn-window with --league 1 (defence run 2026-11-19): only the learner seat is stored, so every
+    boundary is the learner's own next decision past the turn (sign +1), and the windowed batch trains."""
+    from decklight.rl.ppo import OBS_KEYS
+
+    decks = [load_ydk(p) for p in sorted(FIXTURES.glob("*.ydk"))]
+    model, ref = _tiny(decks, True), _tiny(decks, False)
+    league = League(0.0, 0.0, 6, np.random.default_rng(5))
+    vec = VecEnv(engine, decks, 8, 2, seed=5)
+    vec.set_max_decisions(60)
+    store = SlotStore(8000, gather(vec.buf, np.arange(1), 0, False))
+    col = Collector(vec, model, ref, store, 0, False, torch.device("cpu"), 0.3, -0.5, 2,
+                    np.random.default_rng(5), "fp32", league, StubYgo(), turn_window=(1, 2))
+    finished, st = col.collect(400)
+    assert st["opp_games"] == st["games"] > 0 and len(st["fin_bound"]) == len(finished) > 0
+    turns = store.obs["global"][:, 2].astype(np.int64)
+    for (s, _), entry in zip(finished, st["fin_bound"], strict=True):
+        for k, (bslot, sign) in enumerate(entry):
+            if bslot >= 0:
+                assert sign == 1 and bslot in s and turns[bslot] > 1 + k
+    tr = _train_rl_mod()
+    keys = [k for k in OBS_KEYS if k in store.obs]
+    stats: dict = {}
+    vb = tr.turn_boundary_values(store, st["fin_bound"], model, keys, torch.device("cpu"))
+    slots, adv, _, _ = tr.turn_window_batch(store, finished, st["fin_bound"], vb, 0.95, 1, 2, stats)
+    assert len(slots) == stats["tw_samples"] > 0 and np.isfinite(adv).all()
+    assert ((turns[slots] >= 1) & (turns[slots] <= 2)).all()

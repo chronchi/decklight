@@ -27,12 +27,12 @@ MAX_CANDS = 5
 MAX_LOOKAHEAD = 32
 
 
-def mark_for_delta(delta_pts: float) -> str:
-    if delta_pts >= -3:
+def mark_for_win_pts_lost(win_pts_lost: float) -> str:
+    if win_pts_lost >= -3:
         return MARK_GOOD
-    if delta_pts >= -7:
+    if win_pts_lost >= -7:
         return MARK_INACC
-    if delta_pts >= -15:
+    if win_pts_lost >= -15:
         return MARK_MIST
     return MARK_BLUND
 
@@ -309,7 +309,7 @@ def review_game(engine, cfg, rec, launcher, calib, *, max_steps: int = MAX_LOOKA
         agent_idx = int(cands[best_j])
         human_p = float(est[cands.index(int(d["choice"]))][0])
         agent_p = float(est[best_j][0])
-        delta_pts = round((human_p - agent_p) * 100, 1)
+        win_pts_lost = round((human_p - agent_p) * 100, 1)
         # Missed response: passed (incl. auto-passed) while an ACTIVATE existed,
         # the policy would activate (>= 0.5 mass on activating) and activating rates higher.
         had_act = any(kd == Kind.ACTIVATE for kd in d["opt_kinds"])
@@ -323,7 +323,7 @@ def review_game(engine, cfg, rec, launcher, calib, *, max_steps: int = MAX_LOOKA
         ]
         act_better = any(est[j][0] > human_p for j in act_cands)
         missed = bool(d["is_chain"] and had_act and human_pass and p_activate >= 0.5 and act_better)
-        mark = MARK_MISSED if missed else mark_for_delta(delta_pts)
+        mark = MARK_MISSED if missed else mark_for_win_pts_lost(win_pts_lost)
         prompt = build_prompt(env, hs, 1)
         opt_by_idx = {o["index"]: o for o in (prompt["options"] if prompt else [])}
         your_o = opt_by_idx.get(int(d["choice"]), {})
@@ -337,7 +337,7 @@ def review_game(engine, cfg, rec, launcher, calib, *, max_steps: int = MAX_LOOKA
                 "phase": d["phase"],
                 "kind": d["kind"],
                 "mark": mark,
-                "delta_pts": delta_pts,
+                "win_pts_lost": win_pts_lost,
                 "your": {
                     "label": your_o.get("label", f"option {d['choice']}"),
                     "card": {"code": your_card.get("code", 0), "name": your_card.get("name")},
@@ -352,7 +352,7 @@ def review_game(engine, cfg, rec, launcher, calib, *, max_steps: int = MAX_LOOKA
                 "auto_passed": bool(d["auto"]),
                 "note": (
                     "You passed; the agent would activate "
-                    + f"{agent_o.get('label', '')} ({delta_pts:+.1f} pts)"
+                    + f"{agent_o.get('label', '')} ({win_pts_lost:+.1f} pp)"
                     if missed
                     else ""
                 ),
@@ -365,12 +365,12 @@ def review_game(engine, cfg, rec, launcher, calib, *, max_steps: int = MAX_LOOKA
     counts = {MARK_GOOD: 0, MARK_INACC: 0, MARK_MIST: 0, MARK_BLUND: 0, MARK_MISSED: 0}
     for e in entries:
         counts[e["mark"]] = counts.get(e["mark"], 0) + 1
-    acc = (sum(max(0.0, 100.0 + e["delta_pts"]) for e in entries) / len(entries)) if entries else 100.0
+    kept = (sum(max(0.0, 100.0 + e["win_pts_lost"]) for e in entries) / len(entries)) if entries else 100.0
     dt = time.monotonic() - t0
     return {
         "decisions": entries,
         "counts": counts,
-        "accuracy": round(acc, 1),
+        "winchance_kept": round(kept, 1),
         "missed": sum(1 for e in entries if e["missed_response"]),
         "timing": {
             "seconds": round(dt, 2),

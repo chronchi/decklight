@@ -27,8 +27,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts" / "app"))
-from product_games_compare import diff, strip  # noqa: E402
+sys.path.insert(0, str(ROOT))
+from scripts.app.product_games_compare import diff, strip  # noqa: E402
 
 
 def plan(args) -> int:

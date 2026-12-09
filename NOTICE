@@ -7,14 +7,44 @@ Public License version 3 as published by the Free Software Foundation (see LICEN
 Third-party components
 ----------------------
 - ygopro-core (edo9300, https://github.com/edo9300/ygopro-core), AGPL-3.0. A git submodule at
-  third_party/ygopro-core; we apply the patches in third_party/patches/ when building.
+  third_party/ygopro-core; we apply the patches in third_party/patches/ when building. Its C++ engine is
+  redistributed in the APK, the desktop app and the CLI tarball.
 - CardScripts and BabelCDB (Project Ignis, https://github.com/ProjectIgnis), AGPL-3.0. Card scripts and the card
-  database, as git submodules; they are not redistributed in this repository.
-- third_party/edopro-strings.conf: the Project Ignis English locale file (EDOPro), AGPL-3.0.
+  database, as git submodules; redistributed in the APK, the desktop app and the CLI tarball; the card pack carries
+  the changed card rows and scripts taken from those upstream files.
+- third_party/edopro-strings.conf: the Project Ignis English locale file (EDOPro), AGPL-3.0; redistributed.
+- ygopro-core-rust (tsoj, https://github.com/tsoj/ygopro-core-rust), AGPL-3.0-or-later. The Rust port of the duel
+  engine behind the belief search; redistributed as the native core library in the APK, the desktop install and
+  the `decklight-serve` tarball.
+- tsoj's belief reconstruction (https://github.com/tsoj/yugioh_ai, commit c3551dc7), AGPL-3.0-or-later, used
+  with the author's permission; vendored in third_party/tsoj-belief and redistributed in the same native core
+  library.
+- HiGHS 1.12.0 (https://github.com/ERGO-Code/HiGHS), MIT License, Copyright (c) 2024 HiGHS. Vendored with the
+  belief reconstruction and redistributed in the native core library.
+- Lua 5.4.8 (https://www.lua.org), MIT License, Copyright (C) 1994-2025 Lua.org, PUC-Rio. Its table semantics
+  and the C sources linked into the C++ engine are redistributed in the APK, the desktop app, the CLI tarball and
+  the server tarball.
+- onnxruntime 1.31.1 (Microsoft, https://onnxruntime.ai), MIT License. Loaded dynamically by the app and the
+  desktop server; `libonnxruntime.so` is redistributed in the APK and the `decklight-serve` tarball.
+- LiteRT-LM / ai-edge-litert 2.2.0 (Google, https://github.com/google-ai-edge/LiteRT), Apache License 2.0.
+  `liblitert-lm.so` is redistributed in the APK for the on-device language model.
+- web/vendor/markdown-it/: markdown-it 15.0.3 browser ESM build (https://github.com/markdown-it/markdown-it), MIT
+  License, Copyright (c) 2014 Vitaly Puzrin, Alex Kocharin. The license text is vendored beside the file;
+  redistributed in the web client.
+- Lucide (https://lucide.dev), ISC License. Icons copied into web/app.js and web/render/board.js. Copyright (c) for
+  portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT). All other copyright (c) for Lucide
+  are held by Lucide Contributors 2022.
+- Phosphor icons (@phosphor-icons/core 2.1.1, https://phosphoricons.com), MIT License, Copyright (c) 2023 Phosphor
+  Icons. Hand icons copied into web/render/room.js.
+- Atkinson Hyperlegible Next (https://github.com/googlefonts/atkinson-hyperlegible-next), SIL Open Font License
+  Version 1.1; the license text is in web/assets/fonts/OFL-Atkinson-Hyperlegible-Next.txt. Redistributed with the
+  app's web client.
 - decks/gauntlet/: deck lists from ygo-agent (https://github.com/sbl1996/ygo-agent), MIT License,
   Copyright (c) 2024 Hastur. ygo-agent's model is used only as an evaluation opponent and is not redistributed.
 - Card embeddings in the release bundle were computed with Qwen3-0.6B (Alibaba Cloud), Apache-2.0, over card text
   from BabelCDB.
+- Tournament deck data from YGOPRODeck (https://ygoprodeck.com/). The tournament lists in config/catalog/ are
+  reproduced from that source with credit; each provider record carries its own page URL.
 - Card images are not included. The web client can optionally show images from YGOPRODeck (https://ygoprodeck.com),
   fetched on demand when the user enables "Card art".
 
@@ -24,4 +54,4 @@ non-commercial research project, not affiliated with or endorsed by Konami.
 Contributed Forge packs
 -----------------------
 Specialist packs distilled into a release are licensed CC BY 4.0 by their contributors; each release's notes list
-them (scripts/forge.py credits). None yet.
+them (scripts/data/forge.py credits). None yet.

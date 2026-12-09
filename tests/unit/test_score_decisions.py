@@ -1,4 +1,4 @@
-"""Unit tests for scripts/score_decisions.py + the --values annotation path.
+"""Unit tests for scripts/eval/score_decisions.py + the --values annotation path.
 
 No torch, no trained model: scoring runs with a fake value object returning a
 deterministic function of obs, on a short random engine game built with the
@@ -15,10 +15,19 @@ import numpy as np
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
+def _script(name: str):
+    """Locate a script after the layout split (scripts/<group>/<name>.py)."""
+    for _group in ("", "train", "eval", "data", "app", "dev", "release"):
+        _p = ROOT / "scripts" / _group / f"{name}.py"
+        if _p.is_file():
+            return _p
+    raise FileNotFoundError(f"scripts/*/{name}.py: no such script")
+
+
 
 
 def _load(name: str):
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / f"{name}.py")
+    spec = importlib.util.spec_from_file_location(name, _script(name))
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     sys.modules[name] = mod
@@ -97,7 +106,7 @@ def _run_score(monkeypatch, games_dir: Path, out: Path, extra=()):
     import decklight.eval.value as V
 
     monkeypatch.setattr(V, "ValueNet", FakeValue)
-    import render_showcase as R
+    from scripts.app import render_showcase as R
 
     fixtures = ROOT / "tests" / "fixtures" / "decks"
     # score_decisions resolves decks through render_showcase.deck_path (pool|gauntlet|newcards);
@@ -218,7 +227,7 @@ def _tiny_value_and_aux(tmp_path: Path):
 
 
 def _run_score_real(monkeypatch, games_dir: Path, out: Path, emb: Path, vckpt: Path, extra=()):
-    import render_showcase as R
+    from scripts.app import render_showcase as R
 
     fixtures = ROOT / "tests" / "fixtures" / "decks"
     monkeypatch.setattr(R, "deck_path", lambda n: fixtures / f"{n}.ydk")
@@ -269,7 +278,7 @@ def test_aux_sha_mismatch_exits_2(engine, decks, tmp_path, monkeypatch):
     torch.save({"model": {k: v for k, v in AuxHeads(8).state_dict().items()},
                 "aux_spec": AUX_SPEC, "value_sha256": "0" * 64}, bad)
     games_dir = _write_games_dir(tmp_path, engine, decks, n_games=1)
-    import render_showcase as R
+    from scripts.app import render_showcase as R
 
     fixtures = ROOT / "tests" / "fixtures" / "decks"
     monkeypatch.setattr(R, "deck_path", lambda n: fixtures / f"{n}.ydk")

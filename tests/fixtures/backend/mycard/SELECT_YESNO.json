@@ -1,0 +1,17 @@
+{
+ "derived_by": "tests/fixtures/backend/pack_expected.py:pack",
+ "edopro_fields": {
+  "description": 305419896,
+  "player": 0
+ },
+ "expected_hex": "0d007856341200000000",
+ "mycard_fields": {
+  "description": 305419896,
+  "player": 0
+ },
+ "mycard_length": 6,
+ "name": "SELECT_YESNO",
+ "type": 13,
+ "writer": "playerop.cpp:202-204",
+ "writer_note": "Duel.SelectYesNo(0, 0x12345678): MyCard writes player u8 + description u32 (MSEL_YESNO length 5 after the type); third_party/ygopro-core/playerop.cpp:192-195 writes player u8 + description u64, so the re-encode widens only the description."
+}
