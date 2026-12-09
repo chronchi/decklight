@@ -84,6 +84,17 @@ export function decisionPanelHTML(marks, mi) {
     '<button class="ak-btn" data-w="mnext"' + (mi < marks.length - 1 ? "" : " disabled") + ">Next mark ›</button></div></section>";
 }
 
+// A missing image must not be silent (AGENTS): when card art is on but the background sync is waiting for Wi-Fi and
+// not everything is saved, the replay says so and points at the action. The note is transient (ART_NOTE_MS) so it
+// does not sit over the board for the whole replay.
+export const ART_NOTE_MS = 12000;
+export function artNotice(art, on) {
+  if (!on || !art || art.state !== "waiting_wifi") return "";
+  const have = art.have || 0, total = art.total || 0;
+  if (!total || have >= total) return "";
+  return "Some card art is not on this device yet: the download waits for Wi-Fi. Turn on Download on mobile data in Settings to fetch it now.";
+}
+
 export function watchView(ctx) {
   // ctx = {send(msg), mock, act(kind, el) (the Games feature's actions), exportFrom({id, title, lastTurn, turn, play, playsByTurn})}
   let n = 0;
@@ -123,12 +134,12 @@ export function watchView(ctx) {
     root.setAttribute("aria-label", "Replay");
     root.setAttribute("data-close", "games:wclose");
     root.tabIndex = -1;
-    root.innerHTML = '<div class="w-stage"></div><div class="w-tap" aria-hidden="true"></div><div class="w-msg"></div><div class="w-panels"></div><div class="w-bar"></div><div class="w-line" aria-hidden="true"><i></i></div><p class="w-sr" aria-live="polite"></p><div class="w-sheet"></div>';
+    root.innerHTML = '<div class="w-stage"></div><div class="w-tap" aria-hidden="true"></div><div class="w-msg"></div><p class="w-art" role="status"></p><div class="w-panels"></div><div class="w-bar"></div><div class="w-line" aria-hidden="true"><i></i></div><p class="w-sr" aria-live="polite"></p><div class="w-sheet"></div>';
     document.body.appendChild(root);
     root.addEventListener("click", onClick);
     // Tabbing into the hidden bar shows it, and it stays while a control has keyboard focus.
     root.addEventListener("focusin", (ev) => { if (w && w.playing && !w.shown && keyFocus()) reveal(); });
-    w = {id, at: at || {}, i: 0, playing: false, shown: false, hideT: 0, speed: "1", busy: false, want: null, root, player: null,
+    w = {id, at: at || {}, i: 0, playing: false, shown: false, hideT: 0, noteT: 0, speed: "1", busy: false, want: null, root, player: null,
          opener: document.activeElement, data: null, stepReq: null, panelReq: null, panels: null};
     if (w.at.k != null) askStep(); else ask();
     paint();
@@ -140,6 +151,7 @@ export function watchView(ctx) {
     const o = w.opener;
     w.playing = false;
     clearTimeout(w.hideT);
+    clearTimeout(w.noteT);
     if (w.player) w.player.destroy();
     w.root.remove();
     w = null;
@@ -188,6 +200,13 @@ export function watchView(ctx) {
       i = k < 0 ? 0 : k;
     }
     w.i = i;
+    const note = artNotice(ctx.artState && ctx.artState(), ctx.artOn && ctx.artOn());
+    const noteEl = w.root.querySelector(".w-art");
+    if (note && noteEl) {
+      noteEl.textContent = note;
+      const owner = w;
+      w.noteT = setTimeout(() => { if (w === owner) { const el = w.root.querySelector(".w-art"); if (el) el.textContent = ""; } }, ART_NOTE_MS);
+    }
     w.player = new Player(w.root.querySelector(".w-stage"), {title: "Replay board"});
     paint();
     const me = w;

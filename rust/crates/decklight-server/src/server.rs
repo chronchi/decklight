@@ -2604,7 +2604,15 @@ impl Inner {
                             *app2.pack_status.lock().unwrap() = r.status.clone();
                             json!({"t": "packs", "packs": r.status, "update_url": frame_url, "installed": true})
                         }
-                        Err(e) => json!({"t": "error", "text": format!("card pack update failed: {e}")}),
+                        Err(e) => {
+                            // Say what happened and what the user can do (AGENTS); a draft release has no asset yet.
+                            let text = if e.contains("HTTP 404") {
+                                "No card pack is published at the pack address yet (HTTP 404). The built-in cards stay in use; try again later.".to_string()
+                            } else {
+                                format!("Card pack update failed: {e}. The cards already on this device stay in use; try again later.")
+                            };
+                            json!({"t": "error", "text": text})
+                        }
                     };
                     if let Some(tx) = tx {
                         let _ = tx.send(Outgoing::Frame(frame));

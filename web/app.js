@@ -90,6 +90,36 @@ function say(text) {
 const logside = document.getElementById("logside");
 const readside = document.getElementById("readside");
 const banner = document.getElementById("banner");
+// Transient app notices (errors, a refused request): dismissable by tap or the × button, cleared by the next
+// successful action, and hidden after NOTICE_MS so an error never sits over the screen for good (user 2026-12-09,
+// bug 3: "card pack update failed: HTTP 404" never went away).
+const NOTICE_MS = 12000;
+let noticeTimer = 0;
+let noticeShownFor = null;   // the message object whose error notice is already up (render() must not re-show it)
+function hideNotice() {
+  clearTimeout(noticeTimer);
+  noticeTimer = 0;
+  if (!banner.dataset.notice) return;
+  banner.hidden = true;
+  banner.textContent = "";
+  delete banner.dataset.notice;
+  banner.removeAttribute("role");
+}
+function showNotice(text) {
+  if (IS_REPLAY) return;
+  clearTimeout(noticeTimer);
+  banner.dataset.notice = "1";
+  banner.hidden = false;
+  banner.setAttribute("role", "alert");
+  banner.innerHTML = '<span class="banner-text"></span><button type="button" class="banner-x" aria-label="Dismiss">×</button>';
+  banner.querySelector(".banner-text").textContent = text || "Something went wrong. Try again.";
+  noticeTimer = setTimeout(hideNotice, NOTICE_MS);
+}
+banner.addEventListener("click", (ev) => {
+  if (ev.target.closest && ev.target.closest("#usehere")) return;   // the takeover banner's own action
+  hideNotice();
+  banner.hidden = true;   // reconnect/takeover: a tap dismisses too
+});
 // Persistent overlay containers: each is morphed separately so an open
 // drawer/menu/detail is never re-created (no re-animation, no lost focus).
 function ov(id) {
@@ -233,6 +263,10 @@ try {
   cardArtChosen = saved !== null;
   cardArt = saved === null ? true : saved === "1";
 } catch (e) { /* private mode: stay on */ }
+// The replay iframe (index.html?replay=embed) has no lobby/state frames to learn the main document's choice from:
+// web/lib/player.js carries it in the URL, so the play screen and the replay cannot disagree (bug 4, 2026-12-09).
+const artParam = qs.get("cardart");
+if (artParam === "0" || artParam === "1") { cardArt = artParam === "1"; cardArtChosen = true; }
 setCardArt(cardArt);
 // Background art sync (Rust server only): null until its first `art_sync` frame, so the
 // Python server's client hides the whole section. `artDeleteArm` is the two-tap delete.
@@ -359,6 +393,8 @@ const ask = askFeature({send: (m) => { if (ws) ws.send(m); }, render: () => rend
 const games = gamesFeature({send: (m) => { if (ws) ws.send(m); }, render: () => render(), mock: MOCK,
   play: () => { lobbyTab = playSub = "play"; saveSetting("ygo-lobbytab", lobbyTab); render(); },
   ask: (text, game) => { lobbyTab = "ask"; saveSetting("ygo-lobbytab", lobbyTab); ask.compose(text, game); ask.enter(); render(); },
+  // Watch says when card art is on but the background sync is waiting for Wi-Fi (bug 4, 2026-12-09).
+  artState: () => artSync, artOn: () => cardArt,
   // A chat block's "Open the analysis": the same tab switch the bottom bar and the Games sub-tab use (the feature
   // has already opened the page; no hidden control in #app, no second router).
   openCard: (code, name) => openCodeDetail(code, name),
@@ -2706,8 +2742,8 @@ function render() {
       : msg.caption && msg.caption.text ? msg.caption.text + " · decklight" : "decklight";
     manageFocus();
   } else if (msg.t === "error") {
-    banner.hidden = false;
-    banner.textContent = msg.text || "error";
+    // One notice per error frame: a later render (resize, another paint) must not bring a dismissed error back.
+    if (noticeShownFor !== msg) { noticeShownFor = msg; showNotice(msg.text || "Something went wrong. Try again."); }
   }
 }
 
@@ -4353,6 +4389,7 @@ function applyState(m, info) {
 // One state frame from the server (or a mock test hook). While paused, frames
 // wait in pauseQueue: no board change, prompt or cue is applied until Resume.
 function handleState(m) {
+  hideNotice();   // a state frame is a successful action: the last error notice can go
   if (inLobby) return;   // Back to lobby: ignore states until the next new_game
   // A room duel: the opponent gets their name; "you" stays second person (render/board.js, cues.js).
   if (m.room) m.names = [null, m.room.opponent || "Opponent"];
@@ -4456,7 +4493,9 @@ async function loadMock(i) {
     else if (av === "wifi") artSync = Object.assign({}, base, {state: "waiting_wifi", have: 1204, bytes: 35600000});
     else if (av === "done") artSync = Object.assign({}, base, {state: "done", have: 14755, bytes: 428100000});
   }
-  if (artSync) { cardArt = true; setCardArt(true); }
+  // Screenshot hooks show art regardless of a saved choice; a real launch keeps the user's switch (an override here
+  // left the main screen on and replays off, user 2026-12-09, bug 4).
+  if (MOCK && artSync) { cardArt = true; setCardArt(true); }
   focusUid = qs.get("focus") || null;
   pileOpen = msg.openPile || qs.get("pile") || null;
   if (qs.get("menu") && msg.t === "state") {
@@ -4850,6 +4889,8 @@ async function boot() {
   watchReady();
   ws = connectWS(TOKEN, {
     onOpen() {
+      hideNotice();
+      delete banner.dataset.notice;
       banner.hidden = true;
       // A request lost with the old socket never gets its answer: unlock Host/Join and the scan.
       roomForm.busy = null;
@@ -4864,12 +4905,16 @@ async function boot() {
     },
     onDrop() {
       hideBoot();  // the "Reconnecting…" banner must be seen
+      clearTimeout(noticeTimer);
+      delete banner.dataset.notice;
       banner.hidden = false;
       banner.textContent = "Reconnecting…";
       packBusy = false;
     },
     onTakenOver() {
       hideBoot();
+      clearTimeout(noticeTimer);
+      delete banner.dataset.notice;
       banner.hidden = false;
       banner.innerHTML = 'Open in another window. <button type="button" id="usehere">Use here</button>';
       packBusy = false;
@@ -4901,6 +4946,7 @@ async function boot() {
         render();
         return;
       } else if (m.t === "lobby") {
+        hideNotice();   // the lobby loaded: clear a stale error notice
         lobby = MOCK ? mockSavedDecks(m) : m;
         dm.refresh();
         startupPending = false;
@@ -4988,6 +5034,7 @@ async function boot() {
         if (lobby && typeof m.update_url === "string") lobby.pack_update_url = m.update_url;
         const p = m.packs || {};
         if (m.progress) { render(); return; }   // byte progress: the panel updates, no repeated announcement
+        hideNotice();   // the update/rollback succeeded: its error notice, if any, is no longer true
         if (m.busy) say("Checking for a card pack update.");
         else say(m.installed ? "Card pack installed. Restart the server to use it."
           : m.rolled_back ? "Rolled back to the previous card pack."
@@ -5021,9 +5068,9 @@ async function boot() {
       } else {
         if (m.t === "error") { undoPending = false; hintLoading = false; primerLoading = false; starting = false; packBusy = false; }   // the request was refused
         if (m.t === "error" && (!msg || msg.t === "lobby")) {
-          // A refused lobby request: say so, but keep the lobby (render() draws no lobby for an error frame).
-          banner.hidden = false;
-          banner.textContent = m.text || "error";
+          // A refused lobby request: say so with a dismissable notice, but keep the lobby (render() draws no lobby
+          // for an error frame).
+          showNotice(m.text || "Something went wrong. Try again.");
           renderLobby();
           return;
         }

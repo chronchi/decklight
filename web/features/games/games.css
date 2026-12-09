@@ -26,14 +26,14 @@
 .gm-res.gm-l { color: var(--danger); border-color: rgba(var(--danger-rgb), 0.45); }
 .gm-res.gm-s, .gm-res.gm-u { color: var(--muted); border-color: var(--line-2); }
 .gm-tx { display: flex; flex-direction: column; min-width: 0; }
-.gm-ti { font-size: 14px; color: var(--text); }
-.gm-mi { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.gm-ti { font-size: 14px; color: var(--text); overflow-wrap: anywhere; }
+.gm-mi { font-size: 12px; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
 .gm-row svg { width: 64px; height: 26px; }
 .gm-row svg path { fill: none; stroke-width: 1.4; }
 .gm-y { stroke: var(--you); }
 .gm-o { stroke: var(--bot); stroke-dasharray: 3 2; }
 .gm-tag { font-size: 9.5px; letter-spacing: 0.08em; color: var(--muted); border: 1px solid var(--line-2); border-radius: 5px; padding: 0 4px; margin-left: 6px; vertical-align: 1px; }
-.gm-note { font-size: 12.5px; color: var(--muted); line-height: 1.45; margin: 6px 0 4px; }
+.gm-note { font-size: 12.5px; color: var(--muted); line-height: 1.45; margin: 6px 0 4px; overflow-wrap: anywhere; }
 .gm-acts { display: flex; gap: 8px; margin: 10px 0 4px; flex-wrap: wrap; }
 /* A game's actions: equal tiles under the game card, Watch in the accent (mock D, 2026-11-16). */
 .gm-tiles { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; margin: 12px 0 6px; }
@@ -201,6 +201,12 @@
 /* The Export sheet's host: its sheet and scrim are fixed, so the host takes no room (it took 24 px above the board). */
 #watch .w-sheet { position: absolute; width: 0; height: 0; }
 #watch .w-msg { position: absolute; left: 16px; right: 16px; top: 40%; z-index: 4; }
+/* A note that some card art is not on the device yet (the background sync waits for Wi-Fi): visible for a few seconds
+   over the board when the replay opens, so a missing image is never silent. */
+#watch .w-art { position: absolute; left: 12px; right: 12px; top: calc(env(safe-area-inset-top) + 8px); z-index: 4; margin: 0;
+  padding: 6px 10px; border: 1px solid var(--line-2); border-radius: 10px; background: rgba(var(--panel-rgb), 0.9);
+  color: var(--muted); font-size: 12px; line-height: 1.35; text-align: center; pointer-events: none; }
+#watch .w-art:empty { display: none; }
 #watch .w-card { max-width: 420px; margin: 0 auto; padding: 16px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--sheet);
   font-size: 14px; color: var(--muted); text-align: center; }
 #watch .w-card b { color: var(--text); font-weight: 500; } #watch .w-card p { margin: 6px 0 12px; }
@@ -260,8 +266,8 @@
 .gm-tchart .sl { stroke: rgba(var(--accent-rgb), .6); stroke-width: 1; stroke-dasharray: 2 2; }
 .gm-tchart text { fill: var(--muted); font-size: 9px; font-variant-numeric: tabular-nums; }
 .gm-tchart text.big { fill: var(--neg); font-size: 9.5px; stroke: var(--bg); stroke-width: 3; paint-order: stroke; }
-.gm-tx, .gm-tmk { position: relative; height: 16px; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.gm-tx span, .gm-tmk > span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.gm-taxis, .gm-tmk { position: relative; height: 16px; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.gm-taxis span, .gm-tmk > span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
 .gm-tmk { height: 18px; margin-top: 2px; }
 .gm-tg { font-size: 12px; margin-left: 2px; }
 .gm-tg.good { color: var(--muted); } .gm-tg.inacc { color: var(--accent); } .gm-tg.mist { color: var(--bot-ink); }

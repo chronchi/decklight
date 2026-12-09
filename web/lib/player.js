@@ -3,6 +3,8 @@
 // chat's stills snapshot it: the document is copied into an SVG image (all its CSS, the card sizes app.js set on
 // <html>, every image inlined as a data URL) and drawn on a canvas.
 
+import {cardArtOn} from "../render/card.js";
+
 const XHTML = "http://www.w3.org/1999/xhtml";
 const art = new Map();   // url -> data URL ("" when it failed: the card shows without its art)
 
@@ -45,7 +47,9 @@ export class Player {
     o = o || {};
     const f = document.createElement("iframe");
     const t = new URLSearchParams(location.search).get("t");
-    f.src = "index.html?replay=embed" + (t ? "&t=" + encodeURIComponent(t) : "");
+    // The replay is a second document (index.html?replay=embed) with no lobby/state frames, so it cannot learn the
+    // main document's art choice. Carry it explicitly (user 2026-12-09, bug 4: main showed art, replays did not).
+    f.src = "index.html?replay=embed&cardart=" + (cardArtOn() ? "1" : "0") + (t ? "&t=" + encodeURIComponent(t) : "");
     f.title = o.title || "Replay";
     f.setAttribute("tabindex", "-1");   // the board only shows; the page around it has the controls
     if (o.hidden) f.setAttribute("aria-hidden", "true");

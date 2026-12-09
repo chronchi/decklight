@@ -48,6 +48,14 @@ const kindWord = (g) => (g.kind === "practice" ? "Practice" : g.kind === "puzzle
 const oppWord = (g) => (g.opponent === "remote" ? "Multiplayer" : "Bot");
 const lostPp = (d) => "−" + Math.abs(Math.round(d));
 
+// The review's model key is a 64-character sha256 (rust/crates/decklight-server/src/server.rs review_model_key). A
+// full hash has no word breaks and widened the page (user 2026-12-09, bug 2): show a short form and keep the full
+// key in the title.
+function shortModel(m) {
+  const s = String(m == null ? "" : m);
+  return s.length > 12 ? s.slice(0, 12) + "…" : s;
+}
+
 // The small LP chart of a list row: you solid, the opponent dashed (the chat's game card in miniature).
 function lpMini(lp) {
   if (!Array.isArray(lp) || lp.length < 2) return '<span class="gm-nolp"></span>';
@@ -93,6 +101,7 @@ export function gamesFeature(ctx) {
   const xp = exportSheet({send: (m) => ctx.send(m), render: () => ctx.render(), mock: ctx.mock});
   // Watch (watch.js) sits over every tab; its Export opens the sheet inside Watch's own layer.
   const wv = watchView({send: (m) => ctx.send(m), mock: ctx.mock, act: (k, el) => act(k, el), openCard: (code) => ctx.openCard && ctx.openCard(code),
+    artState: () => ctx.artState && ctx.artState(), artOn: () => ctx.artOn && ctx.artOn(),
     exportFrom: (info) => { xp.open({ids: [info.id], info, turn: info.turn, play: info.play, what: "turn"}); ctx.render(); focusSoon(".gx h2"); }});
   try { st.hideSamples = localStorage.getItem(SAMPLES_KEY) === "hide"; } catch (e) { /* ignore */ }
   let timer = 0;
@@ -693,7 +702,7 @@ export function gamesFeature(ctx) {
       (big.length ? " Biggest losses: " + big.map((s) => s.lost + " by " + (s.k === seat ? "you" : "the opponent") + " on turn " + turns[s.i - 1].turn).join(", ") + "." : "");
     const every = Math.ceil(n / 8);
     const pos = (i) => (100 * x(i) / W).toFixed(2) + "%";
-    const labels = '<div class="gm-tx" aria-hidden="true"><span style="left:' + pos(0) + '">Start</span>' +
+    const labels = '<div class="gm-taxis" aria-hidden="true"><span style="left:' + pos(0) + '">Start</span>' +
       turns.map((t, i) => ((i + 1) % every === 0 || i === n - 1) ? '<span style="left:' + pos(i + 1) + '">T' + t.turn + "</span>" : "").join("") + "</div>";
     let marks = "";
     if (entries) {
@@ -870,7 +879,7 @@ export function gamesFeature(ctx) {
       h += reviewPanelHTML(data, {winChance: true, filter: st.analysis.reviewFilter || "all",
         rowAct: "games:watchat", filterAct: "games:reviewfilter", showResult: false,
         emptyText: "No review has been computed for this game.", autoFlags: data.auto_flags});
-      if (data.model) h += '<p class="gm-note">Reviewed with ' + esc(data.model) + ".</p>";
+      if (data.model) h += '<p class="gm-note" title="' + esc(data.model) + '">Reviewed with ' + esc(shortModel(data.model)) + ".</p>";
     }
     return h + "</div>";
   }
