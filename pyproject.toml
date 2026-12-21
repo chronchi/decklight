@@ -67,6 +67,7 @@ markers = [
     "unit: fast, no built artifacts",
     "engine: needs build/core/libocgcore.so",
     "gpu: vast only",
+    "integration: requires staged binaries and runtime fixtures",
     "slow: longer than 60 s even on a fast laptop (e.g. full-duel loopback); deselected by default (suite budget 10 min), run with -m slow",
     "artifact: checks a runs/ or data/ artifact that is not in git (deselected by default; the failure message names the restore or build command). Run it with -m artifact",
     "lab: the private suite (not in the public export); run it from its own directory",

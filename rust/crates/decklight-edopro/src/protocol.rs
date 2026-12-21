@@ -58,6 +58,9 @@ pub const STOC_HS_PLAYER_ENTER: u8 = 0x20;
 pub const STOC_HS_PLAYER_CHANGE: u8 = 0x21;
 pub const STOC_HS_WATCH_CHANGE: u8 = 0x22;
 
+/// Multirole's MSG_WIN reason when a duelist's connection is lost.
+pub const WIN_REASON_CONNECTION_LOST: u8 = 0x04;
+
 pub const MODE_SINGLE: u8 = 0x0;
 
 pub const PLAYERCHANGE_READY: u8 = 0x9;
@@ -202,6 +205,45 @@ pub fn encode_name(s: &str, units: usize) -> Vec<u8> {
         out.resize(want, 0);
     }
     out
+}
+
+/// One fixed-width UTF-16 field with a required NUL terminator (R1): `units` is the field's capacity in UTF-16
+/// units (`20` for EDOPro's `u16 name[20]`), so at most `units - 1` units of text fit. The output is exactly
+/// `units * 2` bytes: the text, one NUL, then zero padding.
+///
+/// Unlike [`encode_name`] this never truncates and refuses text Multirole would cut at a delimiter (NUL, CR, LF),
+/// so a password can never become a different, shorter one on the wire.
+pub fn encode_field_exact(s: &str, units: usize) -> Result<Vec<u8>, String> {
+    if units == 0 {
+        return Err("a field needs at least one UTF-16 unit for its terminator".into());
+    }
+    let mut out = Vec::with_capacity(units * 2);
+    let mut count = 0usize;
+    for unit in s.encode_utf16() {
+        if unit == 0 || unit == b'\r' as u16 || unit == b'\n' as u16 {
+            return Err("a field cannot contain NUL, CR or LF".into());
+        }
+        count += 1;
+        if count >= units {
+            return Err(format!("a field holds at most {} UTF-16 units, got {count}+", units - 1));
+        }
+        out.extend_from_slice(&unit.to_le_bytes());
+    }
+    out.resize(units * 2, 0);
+    Ok(out)
+}
+
+/// Notes as EDOPro's `char notes[200]`: at most 199 UTF-8 bytes plus the NUL, padded to exactly 200 (R1).
+pub fn encode_notes_exact(s: &str) -> Result<Vec<u8>, String> {
+    if s.len() > 199 {
+        return Err(format!("notes hold at most 199 UTF-8 bytes, got {}", s.len()));
+    }
+    if s.contains('\0') {
+        return Err("notes cannot contain NUL".into());
+    }
+    let mut out = s.as_bytes().to_vec();
+    out.resize(200, 0);
+    Ok(out)
 }
 
 pub fn decode_name(b: &[u8]) -> String {
@@ -436,6 +478,22 @@ pub fn pack_create_game(info: &HostInfo, name: &str, password: &str, notes: &str
     o.resize(o.len() + (200 - raw.len()), 0);
     debug_assert_eq!(o.len(), 348);
     o
+}
+
+/// The create packer the app uses (R1): every variable field is validated and NUL-terminated, never truncated, so
+/// the password that leaves the app is exactly the one the sheet showed. The CLI keeps [`pack_create_game`].
+pub fn pack_create_game_checked(
+    info: &HostInfo,
+    name: &str,
+    password: &str,
+    notes: &str,
+) -> Result<Vec<u8>, String> {
+    let mut o = info.pack();
+    o.extend_from_slice(&encode_field_exact(name, 20)?);
+    o.extend_from_slice(&encode_field_exact(password, 20)?);
+    o.extend_from_slice(&encode_notes_exact(notes)?);
+    debug_assert_eq!(o.len(), 348);
+    Ok(o)
 }
 
 /// `STOC_CREATE_GAME` payload -> the new room id.
@@ -770,5 +828,66 @@ mod tests {
         assert_eq!(ProtocolConfig::parse_version("41.0.11.0").unwrap(), (41, 0, 11, 0));
         assert!(ProtocolConfig::parse_version("1.2.3").is_err());
         assert_eq!(ProtocolConfig::from_windbot_version(40 | 1 << 8 | 10 << 16).version_int(), 40 | 1 << 8 | 10 << 16);
+    }
+
+    /// UTF-16LE bytes of `s` (no terminator): what an EDOPro name field holds.
+    fn utf16le(s: &str) -> Vec<u8> {
+        s.encode_utf16().flat_map(u16::to_le_bytes).collect()
+    }
+
+    #[test]
+    fn exact_fields_have_offsets_terminators_and_a_boundary() {
+        // A full 19-unit name: text, one NUL, no padding; exactly 40 bytes.
+        let full = encode_field_exact(&"a".repeat(19), 20).unwrap();
+        assert_eq!(full.len(), 40);
+        assert_eq!(&full[..38], utf16le(&"a".repeat(19)).as_slice());
+        assert_eq!(&full[38..], [0, 0]);
+        // A supplementary character is two UTF-16 units. Nine fit (18 + terminator); ten need 21 slots.
+        let nine = encode_field_exact(&"😀".repeat(9), 20).unwrap();
+        assert_eq!(nine.len(), 40);
+        // The ninth character's surrogate pair ends at byte 36; the terminator and one spare unit follow.
+        assert_eq!(u16::from_le_bytes([nine[32], nine[33]]), 0xD83D);
+        assert_eq!(u16::from_le_bytes([nine[34], nine[35]]), 0xDE00);
+        assert_eq!(&nine[36..], [0, 0, 0, 0]);
+        assert!(encode_field_exact(&"😀".repeat(10), 20).is_err());
+        // Delimiters are refused, never silently cut by the server.
+        for bad in ["a\0b", "a\rb", "a\nb", &"a".repeat(20)] {
+            assert!(encode_field_exact(bad, 20).is_err(), "{bad:?}");
+        }
+        assert_eq!(encode_field_exact("", 20).unwrap(), vec![0u8; 40]);
+    }
+
+    #[test]
+    fn checked_create_payload_is_exactly_348_bytes_at_wire_offsets() {
+        let info = HostInfo { lflist: 390_338_427, rule: 1, start_lp: 8000, ..HostInfo::default() };
+        let name = "Kai";
+        let password = "s3cret";
+        let notes = "note";
+        let body = pack_create_game_checked(&info, name, password, notes).unwrap();
+        assert_eq!(body.len(), 348);
+        assert_eq!(&body[..HOSTINFO_SIZE], info.pack().as_slice());
+        let name_at = HOSTINFO_SIZE;
+        let pass_at = HOSTINFO_SIZE + 40;
+        let notes_at = HOSTINFO_SIZE + 80;
+        assert_eq!(&body[name_at..name_at + 6], utf16le("Kai").as_slice());
+        assert_eq!(&body[name_at + 6..name_at + 8], [0, 0], "name NUL");
+        assert_eq!(&body[pass_at..pass_at + 12], utf16le("s3cret").as_slice());
+        assert_eq!(&body[pass_at + 12..pass_at + 14], [0, 0], "password NUL");
+        assert_eq!(&body[notes_at..notes_at + 4], b"note");
+        assert_eq!(&body[notes_at + 4..], vec![0u8; 196]);
+        // Redaction cuts exactly the password field, leaving the name and notes readable.
+        let (line, redacted) = crate::log::redacted_hex(crate::protocol::CTOS_CREATE_GAME, &body);
+        assert_eq!(redacted, vec!["password"]);
+        assert!(!line.contains(&crate::log::hex(&utf16le(password))));
+        assert!(line.contains(&crate::log::hex(&utf16le(name))));
+    }
+
+    #[test]
+    fn notes_are_exact_utf8_bytes() {
+        assert_eq!(encode_notes_exact(&"n".repeat(199)).unwrap().len(), 200);
+        assert!(encode_notes_exact(&"n".repeat(200)).is_err());
+        assert!(encode_notes_exact(&"😀".repeat(50)).is_err(), "200 UTF-8 bytes");
+        assert_eq!(encode_notes_exact(&"😀".repeat(49)).unwrap()[196], 0);
+        assert!(encode_notes_exact("a\0").is_err());
     }
 }

@@ -25,16 +25,12 @@ use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 use tower::ServiceExt;
 
 mod assets;
-use assets::{Phase as UnitPhase, Unit, first_missing, in_phase, is_stale, safe_rel};
+use assets::safe_rel;
+use decklight_storage::prep::{self, Phase as UnitPhase};
 
 include!(concat!(env!("OUT_DIR"), "/assets_table.rs"));
 
 const ASSETS_ID: &str = env!("DECKLIGHT_ASSETS_ID");
-/// Trees the old single archive owned (before per-unit unpacking), removed once when an existing install upgrades.
-/// Everything else under the root is the user's (records, packs, card images, rooms, settings) and survives updates.
-const LEGACY_TREES: [&str; 7] = ["web", "third_party", "data/cache/onnx", "data/cards/emb", "decks", "src", "data/primers"];
-/// The old single archive's bundled deck trees. `decks/user` is the player's data and survives a migration.
-const LEGACY_DECK_TREES: [&str; 3] = ["decks/pool", "decks/gauntlet", "decks/newcards"];
 const LOG_MAX_BYTES: u64 = 4 << 20;
 // See the listener in run(): a fixed origin keeps the web view's saved settings. Below Linux's ephemeral range
 // (32768-60999), so no outgoing socket is handed this port.
@@ -280,110 +276,22 @@ fn redirect_output(root: &Path) {
     }
 }
 
-/// Rename an old tree/file out of the way (one rename, instant) instead of deleting it in the startup path.
-/// The `.trash` directory is removed by the background loader once the start is over (`cleanup_trash`).
-fn move_to_trash(root: &Path, p: &Path) -> Result<(), String> {
-    match fs::symlink_metadata(p) {
-        Ok(_) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(format!("{}: {e}", p.display())),
-    }
-    let trash = root.join(".trash");
-    fs::create_dir_all(&trash).map_err(|e| format!("{}: {e}", trash.display()))?;
-    let rel = p.strip_prefix(root).map_err(|e| format!("{}: {e}", p.display()))?;
-    let mut dst = trash.join(rel);
-    let mut n = 0;
-    while fs::symlink_metadata(&dst).is_ok() {
-        n += 1;
-        let mut name = rel.as_os_str().to_os_string();
-        name.push(format!(".{n}"));
-        dst = trash.join(name);
-    }
-    if let Some(parent) = dst.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-    }
-    fs::rename(p, &dst).map_err(|e| format!("{} -> {}: {e}", p.display(), dst.display()))
-}
-
-/// Remove `<root>/.trash` at the end of the background loader (never in the critical startup path).
-fn cleanup_trash(root: &Path) {
-    let trash = root.join(".trash");
-    if fs::symlink_metadata(&trash).is_err() {
-        return;
-    }
-    let t0 = Instant::now();
-    match fs::remove_dir_all(&trash) {
-        Ok(()) => println!("app: trash removed in {:.1}s", t0.elapsed().as_secs_f64()),
-        Err(e) => eprintln!("ALERT app: trash cleanup: {e}"),
-    }
-}
-
-/// The bot units the background loader still owns, and whether this is the one-time migration (which makes every
-/// unit stale, the bot ones included).
+/// The bot stage's migration flag: the background loader unpacks the bot units and the final Trash cleanup follows
+/// the same one-time migration decision.
 struct BotUnits {
-    units: Vec<&'static Unit>,
     migrated: bool,
 }
 
-/// Check a unit's own required paths. Called after unpacking it and for a skipped unit too: a marker can exist while
-/// the files are gone. Failing here is loud, never a half-working app.
-fn check_unit(root: &Path, unit: &Unit) -> Result<(), String> {
-    match first_missing(unit.required, |rel| root.join(rel).exists()) {
-        None => Ok(()),
-        Some(rel) => Err(format!(
-            "the {} data is missing {rel}; delete {} to have it unpacked again",
-            unit.name,
-            root.join(".assets").join(format!("{}.id", unit.name)).display()
-        )),
-    }
-}
-
-/// Unpack the stale units of one phase and check every unit's required paths (skipped units included). Returns how
-/// many units were already up to date. `progress` is the gate before Ready and the startup message after it.
-fn unpack_units(
+/// One packaged-prepare call: the crate function the vast interruption tests also drive on isolated roots.
+fn run_prepare(
     root: &Path,
-    units: &[&'static Unit],
+    selection: prep::Selection,
     migrated: bool,
-    mut progress: impl FnMut(String),
-) -> Result<usize, String> {
-    let marker_dir = root.join(".assets");
-    fs::create_dir_all(&marker_dir).map_err(|e| format!("{}: {e}", marker_dir.display()))?;
-    let marker = |name: &str| fs::read_to_string(marker_dir.join(format!("{name}.id"))).ok();
-    let mut skipped = 0usize;
-    for unit in units {
-        if !is_stale(unit, &marker, migrated) {
-            skipped += 1;
-            check_unit(root, unit)?;
-            continue;
-        }
-        let t0 = Instant::now();
-        progress(format!("Unpacking {}…", unit.name));
-        for rel in unit.remove {
-            move_to_trash(root, &root.join(rel))?;
-        }
-        let mut ar = tar::Archive::new(flate2::read::GzDecoder::new(unit.archive));
-        let mut n = 0usize;
-        for entry in ar.entries().map_err(|e| e.to_string())? {
-            let mut entry = entry.map_err(|e| e.to_string())?;
-            if !entry.unpack_in(root).map_err(|e| e.to_string())? {
-                return Err(format!("archive entry outside the data dir: {:?}", entry.path()));
-            }
-            n += 1;
-            if n % 2000 == 0 {
-                progress(format!("Unpacking {}… {n} files", unit.name));
-            }
-        }
-        fs::write(marker_dir.join(format!("{}.id", unit.name)), unit.id).map_err(|e| e.to_string())?;
-        println!(
-            "app: unpacked {} ({}, {n} entries in {:.1}s)",
-            unit.name,
-            unit.phase.key(),
-            t0.elapsed().as_secs_f64()
-        );
-        // After the unpack, never before: the unit's list says what must be there.
-        check_unit(root, unit)?;
-    }
-    Ok(skipped)
+    purge_trash: bool,
+    progress: impl FnMut(String),
+) -> Result<prep::Report, String> {
+    let options = prep::Options { selection, migrated, assets_id: Some(ASSETS_ID), purge_trash };
+    prep::prepare(root, UNITS, &options, progress).map_err(|e| e.to_string())
 }
 
 /// Unpack the shell and Library units, then leave the bot units to the loader. Writes `.assets_id` after the
@@ -392,37 +300,24 @@ fn unpack_before_ready(root: &Path, gate: &Gate) -> Result<BotUnits, String> {
     let marker_dir = root.join(".assets");
     // The old single archive left only `.assets_id` and no per-unit markers: make every unit stale once.
     let migrated = root.join(".assets_id").is_file() && !marker_dir.is_dir();
-    if migrated {
-        for t in LEGACY_TREES {
-            if t == "decks" {
-                for sub in LEGACY_DECK_TREES {
-                    move_to_trash(root, &root.join(sub))?;
-                }
-            } else {
-                move_to_trash(root, &root.join(t))?;
-            }
-        }
-    }
-    // Kept for decklight-server's art-sync token (it reads `.assets_id`; the app itself uses `.assets/<unit>.id`).
-    // Written after the migration decision and before the Library build, which reads it.
-    fs::write(root.join(".assets_id"), ASSETS_ID).map_err(|e| e.to_string())?;
 
     let t0 = Instant::now();
-    let shell = in_phase(UNITS, UnitPhase::Shell);
-    let skipped = unpack_units(root, &shell, migrated, |m| gate.starting(m))?;
+    let shell =
+        run_prepare(root, prep::Selection::Phase(UnitPhase::Shell), migrated, false, |m| gate.starting(m))?;
     // Every file the client needs is there (the web unit's list was checked) before it is served.
     gate.client_ready(root.join("web"));
-    println!("app: stage shell {:.1}s", t0.elapsed().as_secs_f64());
+    println!("app: stage shell {:.1}s ({} units unpacked)", t0.elapsed().as_secs_f64(), shell.unpacked.len());
 
     let t0 = Instant::now();
-    let library = in_phase(UNITS, UnitPhase::Library);
-    let skipped_library = unpack_units(root, &library, migrated, |m| gate.starting(m))?;
+    let library =
+        run_prepare(root, prep::Selection::Phase(UnitPhase::Library), migrated, false, |m| gate.starting(m))?;
     println!(
-        "app: stage library {:.1}s ({} units skipped, client available)",
+        "app: stage library {:.1}s ({} units unpacked, {} user primer files recovered, client available)",
         t0.elapsed().as_secs_f64(),
-        skipped + skipped_library
+        library.unpacked.len(),
+        library.recovered.len()
     );
-    Ok(BotUnits { units: in_phase(UNITS, UnitPhase::Bot), migrated })
+    Ok(BotUnits { migrated })
 }
 
 /// The product's belief search reads the app's own files, never the checkout's: its two libraries sit next to
@@ -492,6 +387,8 @@ fn prepare(root: &Path, token: &str, gate: &Gate) -> Result<Prepared, String> {
     // The engine reads `third_party/CardScripts.pack`: the Bot stage replaces the CardScripts *directory* (the
     // belief reconstruction reads the files), which a running duel then never reads.
     c.scripts_prefer_pack = true;
+    // Release builds ship stock card data only (v0.4.0): debug builds keep the lab update source.
+    c.stock_cards = cfg!(not(debug_assertions));
     let startup = Arc::new(Startup::new(true));
     let (router, app) = decklight_server::build_app_staged(c, Arc::clone(&startup))?;
     println!(
@@ -521,14 +418,16 @@ fn record_bot_error(startup: &Startup, e: String) {
 
 /// The background loader: unpack the bot units, then run the server's Cards -> Bot stages (each behind `catch_unwind`
 /// inside `run_stages`). It runs after the gate turned Ready, so it must never call `gate.*` (that would replace the
-/// Ready router); it always cleans `.trash` when it ends, failure or not.
+/// Ready router); it ends with the packaged cleanup, which recovers displaced user primers before purging `.trash`.
 fn spawn_loader(root: PathBuf, app: Arc<App>, startup: Arc<Startup>, bot: BotUnits) {
     let reporting = Arc::clone(&startup);
     let loader = std::thread::Builder::new().name("decklight-loader".into()).spawn(move || {
         let t0 = Instant::now();
         let t = Instant::now();
         let body = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            match unpack_units(&root, &bot.units, bot.migrated, |m| startup.set_message(m)) {
+            match run_prepare(&root, prep::Selection::Phase(UnitPhase::Bot), bot.migrated, false, |m| {
+                startup.set_message(m)
+            }) {
                 Ok(_) => {}
                 Err(e) => record_bot_error(&startup, format!("could not unpack the bot's data: {e}")),
             }
@@ -538,7 +437,17 @@ fn spawn_loader(root: PathBuf, app: Arc<App>, startup: Arc<Startup>, bot: BotUni
         if let Err(p) = body {
             record_bot_error(&startup, format!("the bot's loader panicked: {}", panic_text(&*p)));
         }
-        cleanup_trash(&root);
+        let t = Instant::now();
+        match run_prepare(&root, prep::Selection::CleanupOnly, false, true, |_| {}) {
+            Ok(report) => {
+                if let Some(e) = report.trash_error {
+                    eprintln!("ALERT app: trash cleanup: {e}");
+                } else if report.trash_purged {
+                    println!("app: trash removed in {:.1}s", t.elapsed().as_secs_f64());
+                }
+            }
+            Err(e) => eprintln!("ALERT app: trash cleanup: {e}"),
+        }
         println!("app: bot ready {:.1}s", t0.elapsed().as_secs_f64());
     });
     if let Err(e) = loader {
@@ -588,8 +497,7 @@ fn serve(root: PathBuf, token: String, gate: Gate, port_tx: std::sync::mpsc::Sen
                 eprintln!("ALERT app: {e}");
                 log::error!("decklight: {e}");
                 g.failed(e);
-                // A failed Library stage can still remove the previous install's trees (never in the Ready path).
-                cleanup_trash(&root);
+                // A failed preparation keeps `.trash` intact and reported: no cleanup on this path.
             }
         });
         let app = Router::new().fallback(gate_handler).with_state(gate);

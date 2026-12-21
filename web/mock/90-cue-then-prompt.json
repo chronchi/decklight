@@ -232,7 +232,7 @@
  "prompt": {
   "id": 900,
   "kind": "chain",
-  "text": "Chain Divine Temple of the Snake-Eye's effect?",
+  "text": "Opponent: Activates Divine Temple of the Snake-Eye. Chain?",
   "card": {
    "uid": "bf1",
    "code": 53639887,
@@ -251,7 +251,7 @@
    {
     "index": 0,
     "verb": "yes",
-    "label": "Chain Ash Blossom & Joyous Spring",
+    "label": "Yes — use Ash Blossom & Joyous Spring",
     "card": {
      "uid": "yh1",
      "code": 14558128,
@@ -271,19 +271,25 @@
      "zone": "hand",
      "seq": 0
     },
-    "effect": "When a card or effect is activated that includes any of these effects: negate that effect."
+    "effect": "When a card or effect is activated that includes any of these effects: negate that effect.",
+    "msg": "view.label.yes_card",
+    "args": {"card": 14558128}
    },
    {
     "index": 1,
     "verb": "no",
-    "label": "Pass",
+    "label": "Don't chain",
     "card": null,
     "where": null,
-    "effect": null
+    "effect": null,
+    "msg": "view.label.dont_chain",
+    "args": {}
    }
   ],
   "min": 0,
-  "max": 0
+  "max": 0,
+  "msg": "view.prompt.chain",
+  "args": {"who": "opponent", "said": {"msg": "view.say.activate", "args": {"card": 53639887}}}
  },
  "log": [],
  "thinking": null,

@@ -5,7 +5,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use decklight_cards::CardData;
+use decklight_view::English;
 use serde_json::{Value, json};
+
+use crate::i18n;
 
 #[derive(Clone, Debug, Default)]
 pub struct DeckSpec {
@@ -19,6 +22,44 @@ impl From<decklight_cards::Deck> for DeckSpec {
     fn from(d: decklight_cards::Deck) -> Self {
         DeckSpec { main: d.main, extra: d.extra, side: d.side, name: String::new() }
     }
+}
+
+impl From<decklight_deck::Deck> for DeckSpec {
+    fn from(deck: decklight_deck::Deck) -> Self {
+        Self { main: deck.main, extra: deck.extra, side: deck.side, name: String::new() }
+    }
+}
+
+/// Match the host's classification of the combined main/extra payload for room size and fit.
+pub(crate) fn room_piles(deck: &DeckSpec, cards: &BTreeMap<u32, CardData>, flags: u64) -> decklight_rooms::Deck {
+    use decklight_core::constants as C;
+    use decklight_rooms::words::DUEL_EXTRA_DECK_RITUAL;
+    let card_type = |code| cards.get(&code).map_or(0, |card| card.type_);
+    let (main, extra) = deck.main.iter().chain(&deck.extra).copied()
+        .filter(|&code| card_type(code) & C::TYPE_TOKEN == 0)
+        .partition(|&code| !is_extra(card_type(code)) &&
+            (flags & DUEL_EXTRA_DECK_RITUAL == 0 || card_type(code) & (C::TYPE_RITUAL | C::TYPE_MONSTER) != (C::TYPE_RITUAL | C::TYPE_MONSTER)));
+    let side = deck.side.iter().copied().filter(|&code| card_type(code) & C::TYPE_TOKEN == 0).collect();
+    decklight_rooms::Deck { main, extra, side }
+}
+
+pub(crate) fn room_card_metadata(
+    app: &crate::server::App,
+    codes: impl IntoIterator<Item = u32>,
+) -> decklight_rooms::CardMetadata {
+    const TYPE_SKILL: u32 = 0x0800_0000;
+    let mut meta = decklight_rooms::CardMetadata::new();
+    for code in codes {
+        meta.entry(code).or_insert_with(|| {
+            let card = app.cards.get(&code);
+            decklight_rooms::CardMeta {
+                alias: card.map_or(0, |card| card.alias),
+                skill: card.is_some_and(|card| card.type_ & TYPE_SKILL != 0),
+                name: app.ctx.texts.names().get(&code).cloned(),
+            }
+        });
+    }
+    meta
 }
 
 pub fn parse_ydk_named(text: &str, name: &str) -> DeckSpec {
@@ -176,7 +217,13 @@ impl DeckCatalog {
             out.push(json!({"id": id, "name": name, "group": "tuned"}));
         }
         for (i, (id, _text)) in self.user_decks.iter().enumerate() {
-            out.push(json!({"id": id, "name": format!("Pasted deck {}", i + 1), "group": "user"}));
+            let name = i18n::deck_pasted(i + 1);
+            let mut row = json!({"id": id, "name": name.text, "group": "user"});
+            if let Some(text) = &name.msg {
+                row["name_msg"] = json!(text.msg);
+                row["name_args"] = Value::Object(text.args.clone());
+            }
+            out.push(row);
         }
         out
     }
@@ -188,7 +235,7 @@ impl DeckCatalog {
 
     /// A user deck by id: `{"user": "<id>"}` and the string form `"user:<id>"` share the store's
     /// resolver (indexed or unindexed id, explicit errors), so a deck the list shows can be played.
-    fn resolve_user(&self, id: &str) -> (Option<DeckSpec>, Option<String>) {
+    fn resolve_user(&self, id: &str) -> (Option<DeckSpec>, Option<English>) {
         let store = decklight_deck::store::DeckStore::at(&self.user_dir);
         match store.get(id) {
             Ok(record) => (
@@ -200,11 +247,11 @@ impl DeckCatalog {
                 }),
                 None,
             ),
-            Err(e) => (None, Some(e.to_string())),
+            Err(e) => (None, Some(i18n::upstream(e.to_string()))),
         }
     }
 
-    pub fn resolve(&self, spec: &Value) -> (Option<DeckSpec>, Option<String>) {
+    pub fn resolve(&self, spec: &Value) -> (Option<DeckSpec>, Option<English>) {
         if let Some(obj) = spec.as_object() {
             if let Some(text) = obj.get("ydk").and_then(Value::as_str) {
                 return (Some(parse_ydk_named(text, "pasted")), None);
@@ -212,10 +259,7 @@ impl DeckCatalog {
             if let Some(id) = obj.get("user").and_then(Value::as_str) {
                 return self.resolve_user(id);
             }
-            return (
-                None,
-                Some("deck must be a deck id, {\"ydk\": \"...\"} or {\"user\": \"<id>\"}".to_string()),
-            );
+            return (None, Some(i18n::deck_bad_spec()));
         }
         if let Some(id) = spec.as_str() {
             if let Some(uid) = id.strip_prefix("user:") {
@@ -224,21 +268,21 @@ impl DeckCatalog {
             if let Some(p) = self.resolve_path(id) {
                 return match load_ydk(&p) {
                     Ok(d) => (Some(d), None),
-                    Err(e) => (None, Some(format!("unknown deck {id:?}: {e}"))),
+                    Err(e) => (None, Some(i18n::deck_unknown_detail(id, &e.to_string()))),
                 };
             }
             if let Some((_name, p)) = self.tuned.get(id) {
                 return match load_ydk(p) {
                     Ok(d) => (Some(d), None),
-                    Err(e) => (None, Some(format!("unknown deck {id:?}: {e}"))),
+                    Err(e) => (None, Some(i18n::deck_unknown_detail(id, &e.to_string()))),
                 };
             }
             if let Some(text) = self.user_decks.get(id) {
                 return (Some(parse_ydk_named(text, id)), None);
             }
-            return (None, Some(format!("unknown deck {id:?}").replace('"', "'")));
+            return (None, Some(i18n::deck_unknown(id)));
         }
-        (None, Some("deck must be a deck id or {\"ydk\": \"...\"}".to_string()))
+        (None, Some(i18n::deck_bad_spec_short()))
     }
 }
 
@@ -256,14 +300,18 @@ fn load_prebuilt(path: &Path) -> Option<Vec<String>> {
     if stems.is_empty() { None } else { Some(stems) }
 }
 
-fn split_deck(codes: &[u32], cards: &BTreeMap<u32, CardData>) -> (Vec<u32>, Vec<u32>) {
+fn is_extra(card_type: u32) -> bool {
     use decklight_core::constants as C;
-    let extra_bits = C::TYPE_FUSION | C::TYPE_SYNCHRO | C::TYPE_XYZ;
+    card_type & (C::TYPE_FUSION | C::TYPE_SYNCHRO | C::TYPE_XYZ) != 0
+        || card_type & C::TYPE_LINK != 0 && card_type & C::TYPE_MONSTER != 0
+}
+
+fn split_deck(codes: &[u32], cards: &BTreeMap<u32, CardData>) -> (Vec<u32>, Vec<u32>) {
     let mut main = Vec::new();
     let mut extra = Vec::new();
     for &c in codes {
         let t = cards.get(&c).map(|d| d.type_).unwrap_or(0);
-        if t & extra_bits != 0 || (t & C::TYPE_LINK != 0 && t & C::TYPE_MONSTER != 0) {
+        if is_extra(t) {
             extra.push(c);
         } else {
             main.push(c);
@@ -278,7 +326,7 @@ pub fn check_deck(
     cards: &BTreeMap<u32, CardData>,
     emb_codes: &BTreeSet<u32>,
     names: &BTreeMap<u32, String>,
-) -> Option<String> {
+) -> Option<English> {
     let mut all = deck.main.clone();
     all.extend(&deck.extra);
     let (main, extra) = split_deck(&all, cards);
@@ -297,18 +345,13 @@ pub fn check_deck(
         found
     }?;
     let (kind, cur, minimum, maximum, code) = bad;
-    let extra_txt = if code != 0 {
-        let nm = names.get(&code).map(String::as_str).unwrap_or("unknown card");
-        format!(": {code} ({nm})")
-    } else {
-        String::new()
-    };
     let what = match kind {
-        0 => "main-deck count",
-        1 => "extra-deck count",
-        _ => "unknown card",
+        0 => "main_count",
+        1 => "extra_count",
+        _ => "unknown_card",
     };
-    Some(format!("illegal deck ({what}: have {cur}, allowed {minimum}-{maximum}){extra_txt}"))
+    let nm = names.get(&code).cloned().unwrap_or_else(|| "unknown card".to_string());
+    Some(i18n::deck_illegal(what, cur, minimum, maximum, code, &nm))
 }
 
 #[cfg(test)]
@@ -367,7 +410,7 @@ mod tests {
         for spec in [json!("b"), json!("n")] {
             let (deck, err) = cat.resolve(&spec);
             assert!(deck.is_some(), "{spec}: {err:?}");
-            assert_eq!(err, None);
+            assert!(err.is_none(), "{:?}", err.map(|e| e.text));
         }
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -379,7 +422,7 @@ mod tests {
         std::fs::write(root.join("decks/user/fun-deck.ydk"), "#main\n123\n#extra\n456\n!side\n").unwrap();
         let cat = catalog(&root);
         let (deck, err) = cat.resolve(&json!("user:fun-deck"));
-        assert_eq!(err, None);
+        assert!(err.is_none(), "{:?}", err.map(|e| e.text));
         let deck = deck.unwrap();
         assert_eq!(deck.main, vec![123]);
         assert_eq!(deck.extra, vec![456]);
@@ -398,7 +441,7 @@ mod tests {
         ] {
             let (deck, err) = cat.resolve(&spec);
             assert!(deck.is_none(), "{spec}");
-            assert_eq!(err.as_deref(), Some(error), "{spec}");
+            assert_eq!(err.as_ref().map(|e| e.text.as_str()), Some(error), "{spec}");
         }
         let _ = std::fs::remove_dir_all(&root);
     }

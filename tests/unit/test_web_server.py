@@ -224,7 +224,11 @@ def _check_state(msg: dict) -> None:
         _check_card(link["card"], "chain")
     prompt = msg["prompt"]
     if prompt is not None:
-        assert set(prompt) == {"id", "kind", "text", "card", "options", "min", "max"}
+        # i18n Phase 0: the prompt carries `{msg, args}` beside `text`, and a card prompt a
+        # pure-data `pick` (the client never parses the English ` (pick …)` suffix).
+        assert set(prompt) - {"msg", "args", "pick"} == {"id", "kind", "text", "card", "options", "min", "max"}
+        assert isinstance(prompt.get("msg"), str) and isinstance(prompt.get("args"), dict)
+        assert ("pick" in prompt) == (prompt["kind"] == "card")
         assert isinstance(prompt["id"], int) and isinstance(prompt["text"], str)
         assert prompt["kind"] in (
             "idle",
@@ -245,7 +249,9 @@ def _check_state(msg: dict) -> None:
             _check_card(prompt["card"], "prompt.card")
         assert len(prompt["options"]) > 1
         for o in prompt["options"]:
-            assert set(o) == {"index", "verb", "label", "card", "where", "effect"}
+            assert set(o) - {"msg", "args"} == {"index", "verb", "label", "card", "where", "effect",
+                                                "position"}
+            assert ("msg" in o) == ("args" in o)
             assert isinstance(o["index"], int) and isinstance(o["label"], str)
             assert isinstance(o["verb"], str) and o["label"]
             if o["card"] is not None:
@@ -267,7 +273,9 @@ def _check_state(msg: dict) -> None:
             assert o["effect"] is None or isinstance(o["effect"], str)
     assert isinstance(msg["log"], list)
     for e in msg["log"]:
-        assert set(e) == {"n", "actor", "text", "card", "kind"}
+        assert set(e) - {"msg", "args"} == {"n", "actor", "text", "card", "kind", "neg"}
+        assert ("msg" in e) == ("args" in e)
+        assert e["neg"] is None
         assert e["actor"] in ("you", "bot", "system") and isinstance(e["text"], str)
         if e["card"] is not None:
             _check_card(e["card"], "log.card")
@@ -685,6 +693,76 @@ def test_card_json(tmp_path, engine):
     assert "Tuner" in body["type_str"] and body["text"]
 
 
+def _locale_table(root: Path, tag: str, rows: list[tuple]):
+    """A per-locale card-text table as scripts/app/build_card_text.py writes it (`texts` + `meta`)."""
+    import sqlite3
+
+    path = root / tag / "texts.cdb"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(path)
+    con.execute(
+        "CREATE TABLE texts (id INTEGER PRIMARY KEY, name TEXT, desc TEXT, pend_desc TEXT, monster_desc TEXT)"
+    )
+    con.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
+    con.executemany("INSERT INTO texts VALUES (?,?,?,?,NULL)", rows)
+    con.execute("INSERT INTO meta VALUES ('lang', ?)", (tag,))
+    con.execute("INSERT INTO meta VALUES ('count', ?)", (str(len(rows)),))
+    con.commit()
+    con.close()
+    return path
+
+
+def test_card_lang_falls_back_per_field(tmp_path, engine, monkeypatch):
+    """`/card/{code}?lang=pt-BR`: localized fields where the table has them, English with matching `lang` markers
+    everywhere else; no `lang` or `en` keeps the old payload byte-identical (plan docs/plans/i18n.md §6)."""
+    from decklight.web import server
+
+    _locale_table(
+        tmp_path / "locale",
+        "pt-BR",
+        [(14558128, "Flor de Cinzas & Primavera Alegre", "Quando um card ou efeito for ativado: descarte.", None)],
+    )
+    monkeypatch.setattr(server, "LOCALE_ROOT", tmp_path / "locale")
+    client = _client(_make_app(tmp_path, engine))
+    translated = client.get("/card/14558128", params={"t": TOKEN, "lang": "pt-BR"}).json()
+    assert translated["name"] == "Flor de Cinzas & Primavera Alegre"
+    assert translated["desc"] == "Quando um card ou efeito for ativado: descarte."
+    assert translated["lang"] == {"name": "pt-BR", "desc": "pt-BR", "pend_desc": "en"}
+    assert translated["text"], "the English base text stays"
+    # The base language resolves to the one loaded tag of that language (`pt` -> `pt-BR`).
+    assert client.get("/card/14558128", params={"t": TOKEN, "lang": "pt"}).json()["lang"]["name"] == "pt-BR"
+    # A card the locale has no text for: English values, `en` markers.
+    other = client.get("/card/89631139", params={"t": TOKEN, "lang": "pt-BR"}).json()
+    assert other["name"] == "Blue-Eyes White Dragon"
+    assert other["lang"] == {"name": "en", "desc": "en", "pend_desc": "en"}
+    # An unknown tag answers in English too, with the markers.
+    unknown = client.get("/card/14558128", params={"t": TOKEN, "lang": "tlh"}).json()
+    assert unknown["lang"]["name"] == "en" and unknown["name"] == "Ash Blossom & Joyous Spring"
+    # A Pendulum card: `desc` keeps the combined text and `pend_desc` is its English pendulum part.
+    pend = client.get("/card/41546", params={"t": TOKEN, "lang": "pt-BR"}).json()
+    assert pend["pend_desc"].startswith("During your Main Phase")
+    assert pend["lang"]["pend_desc"] == "en"
+    # No `lang`, or English: exactly today's payload (no new keys).
+    plain = client.get("/card/14558128", params={"t": TOKEN}).json()
+    assert "desc" not in plain and "pend_desc" not in plain and "lang" not in plain
+    assert client.get("/card/14558128", params={"t": TOKEN, "lang": "en"}).json() == plain
+
+
+def test_lobby_card_locales(tmp_path, engine, monkeypatch):
+    """The lobby lists the card-text languages whose tables open (an unreadable table is English, not offered)."""
+    from decklight.web import server
+
+    _locale_table(tmp_path / "locale", "pt-BR", [(14558128, "Flor de Cinzas", "Quando.", None)])
+    (tmp_path / "locale" / "xx").mkdir(parents=True)
+    (tmp_path / "locale" / "xx" / "texts.cdb").write_bytes(b"not a database")
+    monkeypatch.setattr(server, "LOCALE_ROOT", tmp_path / "locale")
+    app = _make_app(tmp_path, engine)
+    with _client(app).websocket_connect(f"/ws?t={TOKEN}") as ws:
+        lobby = json.loads(ws.receive_text())
+    assert lobby["t"] == "lobby"
+    assert lobby["card_locales"] == ["pt-BR"]
+
+
 # --- 5. surrender, resync, takeover ---
 
 
@@ -721,9 +799,13 @@ def test_surrender_resync_takeover(tmp_path, engine):
             # The surrendered game is over although its env is not done: no second surrender, no move
             # (2026-11-02: both used to go through, and the second surrender wrote a second record).
             ws2.send_json({"t": "surrender"})
-            assert json.loads(ws2.receive_text()) == {"t": "error", "text": "no active game (send new_game first)"}
+            err = json.loads(ws2.receive_text())
+            assert err["t"] == "error" and err["text"] == "no active game (send new_game first)"
+            assert err["msg"] == "server.err.no_active_game" and err["args"] == {}
             ws2.send_json({"t": "choose", "prompt": first["prompt"]["id"], "index": 0})
-            assert json.loads(ws2.receive_text()) == {"t": "error", "text": "no active game (send new_game first)"}
+            err = json.loads(ws2.receive_text())
+            assert err["t"] == "error" and err["text"] == "no active game (send new_game first)"
+            assert err["msg"] == "server.err.no_active_game" and err["args"] == {}
     subs = [p for p in (tmp_path / "runs").iterdir() if p.is_dir()]
     assert len(subs) == 1
     rec = json.loads((subs[0] / "game.jsonl").read_text())
@@ -1149,26 +1231,32 @@ def test_review_after_tiny_product_game(tmp_path, engine):
             if rec["human_seat"] == 0
             else DuelConfig(bot, human, seed=rec["seed"])
         )
+        # Auto-passed windows are excluded from the review (k keeps the original decision number).
+        auto = {int(x) for x in (rec.get("auto_passed") or [])}
         env = PyEnv(engine, cfg, auto_single=False)
         env.reset()
-        want = 0
+        idx = 0
+        want_ks = []
         for ch in rec["choices"]:
             if env.done:
                 break
             if env.player == rec["human_seat"] and len(env.opts) > 1:
-                want += 1
+                if (len(env.choices) + 1) not in auto:
+                    want_ks.append(idx)
+                idx += 1
             env.step(int(ch))
-        assert len(review["decisions"]) == want
-        assert [e["k"] for e in review["decisions"]] == list(range(want))
+        assert len(review["decisions"]) == len(want_ks)
+        assert [e["k"] for e in review["decisions"]] == want_ks
         # cached: a second request returns the same review at once.
         ws.send_json({"t": "review"})
         again = json.loads(ws.receive_text())
         assert again.get("t") == "review"
         assert again["decisions"] == review["decisions"]
-        # the board snapshot for a decision.
-        ws.send_json({"t": "review_frame", "k": 0})
+        # the board snapshot for a decision (its own `k`, not the list index: auto windows are absent).
+        k0 = review["decisions"][0]["k"]
+        ws.send_json({"t": "review_frame", "k": k0})
         frame = json.loads(ws.receive_text())
-        assert frame.get("t") == "review_frame" and frame.get("k") == 0
+        assert frame.get("t") == "review_frame" and frame.get("k") == k0
         assert "view" in frame and "options" in frame and "entry" in frame
         _check_state(
             {
@@ -1183,7 +1271,7 @@ def test_review_after_tiny_product_game(tmp_path, engine):
                 "result": None,
             }
         )
-        n_multi = want
+        n_multi = len(want_ks)
         assert n_multi is not None
 
 

@@ -75,7 +75,7 @@ test('a game page folds zone choices, a check marks decisions, errors offer a re
   assert.match(g.panelHTML(), /Loading your games|gm-chips/);
 });
 
-test('search asks for the matches after a pause; Select ticks rows and Delete sends the ticked ids', async () => {
+test('search asks for the matches after a pause; Select reviews the ticked ids through the shared sheet', async () => {
   const {g, sent} = feature();
   g.panelHTML();
   g.onMessage({t: 'ask_data', key: sent[0].key, result: {...list, total: 1}});
@@ -100,40 +100,61 @@ test('search asks for the matches after a pause; Select ticks rows and Delete se
   assert.match(h, /aria-pressed="true"/);
   assert.match(h, /aria-label="Delete 1 game"/);
   g.act('games:delask', el({}));
-  assert.match(g.panelHTML(), /role="alertdialog"/);
-  assert.ok(g.back(), 'back closes the dialog first');
+  let pv = sent[sent.length - 1];
+  assert.deepEqual([pv.t, pv.args], ['storage_delete_preview', {kind: 'games', ids: ['g1']}]);
+  g.onMessage({t: 'storage_delete_preview', req: pv.req, result: {preview_id: 'p1', count: 1, estimated_bytes: 400000,
+    consequences: [{msg: 'server.storage.permanent', text: 'Delete permanently'},
+      {msg: 'server.storage.slim_effect_one', text: "This game's messages will no longer be available in its match log"}]}});
+  h = g.panelHTML();
+  assert.match(h, /Delete 1 game permanently\?/);
+  assert.match(h, /This game's messages will no longer be available/);
+  assert.match(h, /role="alertdialog"/);
+  assert.ok(g.back(), 'back closes the review first');
   assert.doesNotMatch(g.panelHTML(), /alertdialog/);
   g.act('games:delask', el({}));
-  g.act('games:delyes', el({}));
+  pv = sent[sent.length - 1];
+  g.onMessage({t: 'storage_delete_preview', req: pv.req, result: {preview_id: 'p2', count: 1, estimated_bytes: 400000,
+    consequences: [{msg: 'server.storage.permanent', text: 'Delete permanently'}]}});
+  g.act('games:confirm', el({}));
   const d = sent[sent.length - 1];
-  assert.deepEqual([d.what, d.args], ['delete', {ids: ['g1']}]);
-  assert.match(g.panelHTML(), /Deleting…/);
-  g.onMessage({t: 'ask_data', key: d.key, result: {deleted: 1}});
+  assert.deepEqual([d.t, d.args], ['storage_delete_confirm', {preview_id: 'p2'}]);
+  g.onMessage({t: 'storage_delete_confirm', req: d.req, result: {removed: ['g1'], reclaimed_bytes: 400000, usage_bytes: 1000,
+    skipped: [], journal_removals: [], kept: 0}});
   h = g.panelHTML();
-  assert.match(h, /Deleted 1 game\./);
+  assert.match(h, /Removed 1 game \(0\.4 MB\)/);
   assert.doesNotMatch(h, /selected/, 'Select mode ends');
-  assert.equal(sent.filter((m) => m.what === 'list').length, 3, 'the list is asked again');
+  assert.ok(sent.some((m) => m.what === 'list'), 'the list is asked again');
 });
 
-test('a failed delete says so and asks for the list again; Select all asks for every id', () => {
+test('Select all sends the filter, an expired preview offers Review again, and a failed preview closes on back', () => {
   const {g, sent} = feature();
   g.panelHTML();
   g.onMessage({t: 'ask_data', key: sent[0].key, result: {...list, total: 40}});
   g.act('games:select', el({}));
   assert.match(g.panelHTML(), /Select all 40/);
   g.act('games:selall', el({}));
-  const ids = sent[sent.length - 1];
-  assert.deepEqual([ids.what, ids.args], ['ids', {filter: 'all', q: ''}]);
-  g.onMessage({t: 'ask_data', key: ids.key, result: {ids: Array.from({length: 40}, (_, i) => 'x' + i)}});
   assert.match(g.panelHTML(), /40 selected/);
+  assert.equal(sent.filter((m) => m.what === 'ids').length, 0, 'Select all never enumerates ids in the browser');
   g.act('games:delask', el({}));
-  g.act('games:delyes', el({}));
-  const d = sent[sent.length - 1];
-  g.onMessage({t: 'ask_data', key: d.key, error: '3 deleted; 1 not found in your games (the list was out of date): x9'});
-  const h = g.panelHTML();
-  assert.match(h, /The delete stopped: 3 deleted; 1 not found.*tick what is left/);
-  assert.match(h, /0 selected/);
-  assert.ok(g.back() && !/selected/.test(g.panelHTML()), 'back leaves Select mode');
+  const pv = sent[sent.length - 1];
+  assert.deepEqual([pv.t, pv.args], ['storage_delete_preview', {kind: 'games', filter: 'all', q: ''}]);
+  g.onMessage({t: 'storage_delete_preview', req: pv.req, error: {msg: 'server.storage.expired', text: 'This preview expired. Review again.'}});
+  let h = g.panelHTML();
+  assert.match(h, /This preview expired\. Review again\./);
+  assert.match(h, /data-act="games:retry"/);
+  g.act('games:retry', el({}));
+  const again = sent[sent.length - 1];
+  assert.deepEqual([again.t, again.args], ['storage_delete_preview', {kind: 'games', filter: 'all', q: ''}]);
+  g.onMessage({t: 'storage_delete_preview', req: again.req, result: {preview_id: 'p3', count: 40, estimated_bytes: 9000000,
+    consequences: [{msg: 'server.storage.permanent', text: 'Delete permanently'},
+      {msg: 'server.storage.slim_effect_many', text: "These games' messages will no longer be available in their match logs"}]}});
+  h = g.panelHTML();
+  assert.match(h, /Delete 40 games permanently\?/);
+  assert.match(h, /These games' messages will no longer be available/);
+  assert.ok(g.back(), 'back closes the review first');
+  assert.doesNotMatch(g.panelHTML(), /alertdialog/);
+  assert.match(g.panelHTML(), /40 selected/);
+  assert.ok(g.back() && !/selected/.test(g.panelHTML()), 'a second back leaves Select mode');
 });
 
 test('Export: the game header opens the sheet; text and EDOPro replays come from the server, the sheet never sends while closed', () => {

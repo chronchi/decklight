@@ -240,10 +240,12 @@ def run(base, errors, results):
             ctx.close(); browser.close()
 
         # 5. Multiplayer with its room scan in flight: the scan button is aria-busy, and the app shell (bottom bar)
-        #    must stay. (`?ltab=people` is the documented screenshot/tab hook.)
+        #    must stay. (`?ltab=people` is the documented screenshot/tab hook; Online is the default segment now, and
+        #    the Nearby scan lives on Local.)
         browser, ctx, page = run_scenario(pw, base, "multiplayer-scanning", [ALL_READY], errors,
                                           query="t=test-token&ltab=people", wait_for="#lobby > .bbar")
         try:
+            page.locator('[data-act="online:tab"][data-tab="local"]').click()
             page.wait_for_timeout(300)
             s = people_state(page)
             check(s["lobby"], "multiplayer-scanning: no lobby", errors)

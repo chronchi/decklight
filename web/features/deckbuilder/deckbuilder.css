@@ -152,7 +152,7 @@
 .dbscrim { position: fixed; inset: 0; z-index: calc(var(--z-lookup) - 1); background: rgba(var(--shade-rgb), calc(0.55 * var(--shade-k))); animation: fade var(--t); }
 .dbsheet {
   position: fixed; z-index: var(--z-lookup); left: 50%; bottom: 0; transform: translateX(-50%);
-  width: min(100%, 560px); max-height: 88dvh; display: flex; flex-direction: column; background: var(--sheet);
+  width: min(100%, 560px); max-height: min(88dvh, calc(100dvh - env(safe-area-inset-top) - 8px)); display: flex; flex-direction: column; background: var(--sheet);
   border-radius: 16px 16px 0 0; box-shadow: 0 0 0 1px var(--line-2), 0 -18px 40px rgba(var(--shade-rgb), calc(0.55 * var(--shade-k)));
   padding-bottom: env(safe-area-inset-bottom); animation: up 240ms var(--ease);
 }
@@ -309,3 +309,53 @@
 .frow input:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .dbfoot .bigbtn:disabled { opacity: 0.4; }
 .csch-fbtn.on::before { content: none; display: none; }  /* the count says it is on; saves width */
+
+/* ---- Banlists (plan A: mocks docs/ui/mocks/banlist/01-04) ---- */
+/* The deck page's list pill and the one line that says what this list means for the deck. Controls are 44 px tall
+   even though the mock is smaller: targets follow AGENTS.md and WCAG 2.2 AA. */
+.blrow { flex-basis: 100%; display: flex; align-items: center; gap: 10px; min-width: 0; }
+.blpill {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border-radius: 22px;
+  border: 1px solid var(--line); background: transparent; color: var(--text); font: inherit; font-size: 14px;
+  white-space: nowrap; flex: none;
+}
+.blpill .blchev { width: 14px; height: 14px; fill: none; stroke: var(--muted); stroke-width: 2; }
+.blrow > .dbbad, .blrow > .dbok, .blrow > .dbnote {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px;
+}
+.blrow .see { flex: none; min-height: 44px; padding: 0 4px; border: 0; background: transparent; color: var(--accent);
+  font: inherit; font-size: 14px; }
+/* One badge line across the top of the tile; the copy count drops below it. Over cards also get the danger outline. */
+.blb {
+  position: absolute; left: 0; right: 0; top: 4px; padding: 3px 2px; text-align: center; font-size: 11px;
+  line-height: 14px; background: rgba(12, 11, 10, 0.88); color: var(--text); letter-spacing: 0.03em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none;
+}
+.blb.over { color: var(--danger); }
+.dbtile { position: relative; }
+.dbtile:has(.blb) .dbn { top: 28px; }
+.dbtile.over .dbcard { box-shadow: 0 0 0 2px rgba(var(--danger-rgb), 0.75); }
+/* The Banlist sheet: a native radio group (arrow keys work) drawn as the mock's circles and rows. */
+.blopt {
+  position: relative; display: flex; align-items: center; gap: 14px; width: 100%; min-height: 56px; padding: 8px 4px;
+  border-bottom: 1px solid var(--line); color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.blopt input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.blopt .r { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--muted); flex: none; position: relative; }
+.blopt input:checked + .r { border-color: var(--accent); }
+.blopt input:checked + .r::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--accent); }
+.blopt input:focus-visible + .r { box-shadow: 0 0 0 2px var(--accent); }
+.blopt .tx { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.blopt .nm { font-size: 15px; } .blopt .s { font-size: 13px; color: var(--muted); }
+.blopt .s.bad { color: var(--danger); }
+.blopt .s.ok::before { content: "✓ "; color: var(--accent); }
+.blopt[aria-disabled="true"] { opacity: 0.55; cursor: default; }
+.blnote { margin: 14px 0 4px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.blalert { margin: 0 0 12px; font-size: 13px; line-height: 1.5; color: var(--danger); }
+/* The Problems sheet: name and the violation above, one Remove / Keep N per row. */
+.blprob { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.blprob .tx { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.blprob .nm { font-size: 15px; color: var(--text); } .blprob .s { font-size: 13px; color: var(--danger); }
+.blprob .fix { flex: none; min-height: 44px; padding: 0 14px; border-radius: 22px; border: 1px solid var(--line);
+  background: transparent; color: var(--accent); font: inherit; font-size: 14px; }
+.blprob .fix:disabled { opacity: 0.4; }

@@ -371,25 +371,33 @@
      "side": "you",
      "zone": "hand",
      "seq": 2
-    }
+    },
+    "msg": "view.label.set_spell",
+    "args": {"card": 45171524}
    },
    {
     "index": 1,
     "verb": "to_battle",
-    "label": "Battle",
+    "label": "Go to Battle Phase",
     "card": null,
-    "where": null
+    "where": null,
+    "msg": "view.label.to_battle",
+    "args": {}
    },
    {
     "index": 2,
     "verb": "end_turn",
-    "label": "End turn",
+    "label": "End the turn",
     "card": null,
-    "where": null
+    "where": null,
+    "msg": "view.label.end_turn",
+    "args": {}
    }
   ],
   "min": 0,
-  "max": 0
+  "max": 0,
+  "msg": "view.prompt.idle",
+  "args": {"phase": "main1"}
  },
  "log": [
   {
@@ -402,7 +410,7 @@
   {
    "n": 2,
    "actor": "you",
-   "text": "Normal Summoned Mitsurugi no Mikoto, Saji",
+   "text": "Normal Summons Mitsurugi no Mikoto, Saji",
    "card": {
     "uid": "ym1",
     "code": 18176525,
@@ -417,14 +425,18 @@
     "counters": 0,
     "overlays": []
    },
-   "kind": "summon"
+   "kind": "summon",
+   "msg": "view.say.summon",
+   "args": {"card": 18176525}
   },
   {
    "n": 3,
    "actor": "bot",
-   "text": "sets a card",
+   "text": "Sets a monster",
    "card": null,
-   "kind": "mset"
+   "kind": "mset",
+   "msg": "view.hidden.mset",
+   "args": {}
   }
  ],
  "thinking": null,

@@ -1,6 +1,8 @@
 // Ask tab markup (mocks: docs/ui/mocks/ask/mocks.html, approved 2026-11-14). Pure functions of the feature's state.
 import {esc} from "../../render/card.js";
 import {analysisOutput} from "./tool-output.js";
+import {errorInfo} from "../../lib/errors.js";
+import {t} from "../../lib/i18n.js";
 export {mdHTML, plainText, externalUrl} from "./markdown.js";
 
 const ICO = (d, cls) => '<svg class="ak-ico' + (cls ? " " + cls : "") + '" viewBox="0 0 24 24" aria-hidden="true">' + d + "</svg>";
@@ -28,12 +30,10 @@ export const DMARK = '<svg class="ak-mark" aria-hidden="true" viewBox="70 150 38
   [[158.5, 315.3], [227.4, 260.1], [357.2, 221.4]].map(([x, y], i) => '<circle class="k' + i + '" cx="' + x + '" cy="' + y +
     '" r="' + (i === 2 ? 20 : 15) + '"/>').join("") + "</svg>";
 
-const ANALYSIS_LABEL = {board: "Board", belief: "Known cards", timeline: "Timeline", decisions: "Decisions",
-  game_metrics: "Game metrics", key_turns: "Key turns"};
-const TOOL_LABEL = {search_cards: "Searched cards", card: "Card", deck: "Opened deck", deck_odds: "Draw odds",
-  my_stats: "Your games", replay: "Replay", bot_view: "Bot's view", tournament_decks: "Tournament lists",
-  deck_draft: "Deck draft", deck_save: "Deck saved", deck_state: "Deck state", ...ANALYSIS_LABEL};
-export const toolLabel = (name) => TOOL_LABEL[name] || name;
+const ANALYSIS_TOOLS = ["board", "belief", "timeline", "decisions", "game_metrics", "key_turns"];
+const TOOL_NAMES = new Set(["search_cards", "card", "deck", "deck_odds", "my_stats", "replay", "bot_view", "tournament_decks",
+  "deck_draft", "deck_save", "deck_state", ...ANALYSIS_TOOLS]);
+export const toolLabel = (name) => (TOOL_NAMES.has(name) ? t("askui.tool.name." + name) : name);
 
 function parse(s) {
   if (s && typeof s === "object") return s;
@@ -48,34 +48,34 @@ export function toolArg(name, args, result) {
   if (name === "search_cards") return a.text || "";
   if (name === "card") return rv("name") || (a.code != null ? "#" + a.code : "");
   if (name === "deck") return rv("name") || a.id || "";
-  if (name === "deck_odds") return [a.hand ? a.hand + " cards" : "", a.deck_size ? "deck of " + a.deck_size : ""].filter(Boolean).join(", ");
+  if (name === "deck_odds") return [a.hand ? t("askui.arg.cards", {n: a.hand}) : "", a.deck_size ? t("askui.arg.deck_of", {n: a.deck_size}) : ""].filter(Boolean).join(", ");
   if (name === "replay") {
     const record = rv("attached_game")?.record || a.record;
-    const g = !record || record === "history" ? "your games" : record === "last" ? "last game" : "game " + String(record).slice(0, 8);
-    return [g, a.turn ? "turn " + a.turn : "", a.decision ? "decision " + a.decision : ""].filter(Boolean).join(", ");
+    const g = !record || record === "history" ? t("askui.arg.your_games") : record === "last" ? t("askui.arg.last_game") : t("askui.arg.game", {id: String(record).slice(0, 8)});
+    return [g, a.turn ? t("askui.arg.turn", {n: a.turn}) : "", a.decision ? t("askui.arg.decision", {n: a.decision}) : ""].filter(Boolean).join(", ");
   }
-  if (Object.hasOwn(ANALYSIS_LABEL, name)) {
+  if (ANALYSIS_TOOLS.includes(name)) {
     const record = rv("ref")?.record || a.record;
-    const where = a.step != null ? "step " + a.step : a.turn ? "turn " + a.turn : a.from_turn && a.to_turn ?
-      "turns " + a.from_turn + "–" + a.to_turn : "";
+    const where = a.step != null ? t("askui.arg.step", {n: a.step}) : a.turn ? t("askui.arg.turn", {n: a.turn}) : a.from_turn && a.to_turn ?
+      t("askui.arg.turns", {from: a.from_turn, to: a.to_turn}) : "";
     return [record ? String(record).slice(0, 8) : "", where].filter(Boolean).join(", ");
   }
-  if (name === "bot_view") return a.decision ? "decision " + a.decision : "";
+  if (name === "bot_view") return a.decision ? t("askui.arg.decision", {n: a.decision}) : "";
   if (name === "tournament_decks") {
     const s = (r && r.summary) || {};
     const rec = s.record || {};
     if (String(a.mode || "").toLowerCase() === "show") return [rec.name || rec.archetype_label || a.id, rec.placement].filter(Boolean).join(", ");
-    return [a.archetype, a.event, a.format ? a.format + " tag" : "", a.rank_max ? "top " + a.rank_max : "",
-      a.limit ? "limit " + a.limit : ""].filter(Boolean).join(", ");
+    return [a.archetype, a.event, a.format ? t("askui.arg.format_tag", {format: a.format}) : "", a.rank_max ? t("askui.arg.top", {n: a.rank_max}) : "",
+      a.limit ? t("askui.arg.limit", {n: a.limit}) : ""].filter(Boolean).join(", ");
   }
   if (name === "deck_draft") {
     const s = (r && r.summary) || {};
     const b = s.base || a.base || {};
     const kind = String(b.kind || "").toLowerCase();
     const from = kind === "saved" ? b.name || b.id : kind === "live" ? b.name || b.id :
-      kind === "catalog" ? b.id : kind === "empty" ? "empty list" : "";
+      kind === "catalog" ? b.id : kind === "empty" ? t("askui.arg.empty_list") : "";
     const n = s.diff && Array.isArray(s.diff.cards) ? s.diff.cards.length : 0;
-    return [from, n ? n + (n === 1 ? " change" : " changes") : ""].filter(Boolean).join(", ");
+    return [from, n ? t("askui.arg.changes", {n}) : ""].filter(Boolean).join(", ");
   }
   if (name === "deck_save") {
     const s = (r && typeof r === "object" && r.summary) || {};
@@ -83,23 +83,24 @@ export function toolArg(name, args, result) {
     const n = s.edit && Number.isInteger(s.edit.changes) ? s.edit.changes
       : s.edit && s.edit.diff && Number.isInteger(s.edit.diff.total) ? s.edit.diff.total : 0;
     const state = s.state || b.state;
-    return [s.name || b.name, state ? (s.created ? "created as " : "saved as ") + (state === "ready" ? "Ready" : "Draft") : "",
-      n ? n + (n === 1 ? " change" : " changes") : ""].filter(Boolean).join(", ");
+    const word = state ? t(state === "ready" ? "decks.state.ready" : "decks.state.draft") : "";
+    return [s.name || b.name, state ? t(s.created ? "askui.arg.created_as" : "askui.arg.saved_as", {state: word}) : "",
+      n ? t("askui.arg.changes", {n}) : ""].filter(Boolean).join(", ");
   }
   if (name === "deck_state") {
     const s = (r && typeof r === "object" && r.summary) || {};
     const b = (r && typeof r === "object" && r.block) || {};
     const state = s.state || b.state;
-    return [s.name || b.name, state === "ready" ? "Ready" : state === "draft" ? "Draft" : ""].filter(Boolean).join(", ");
+    return [s.name || b.name, state === "ready" ? t("decks.state.ready") : state === "draft" ? t("decks.state.draft") : ""].filter(Boolean).join(", ");
   }
-  if (name === "my_stats") return [a.mode, a.group_by ? "by " + a.group_by : "", a.opponent_deck].filter(Boolean).join(", ");
+  if (name === "my_stats") return [a.mode, a.group_by ? t("askui.arg.by", {what: a.group_by}) : "", a.opponent_deck].filter(Boolean).join(", ");
   return "";
 }
 
 // A tool result as a few readable rows (scalars first; a list shows its size and first names).
 function outRows(result) {
   const r = parse(result);
-  if (r == null) return '<div class="row"><span>No output</span></div>';
+  if (r == null) return '<div class="row"><span>' + t("askui.tool.no_output") + "</span></div>";
   if (typeof r !== "object") return '<div class="row"><span>' + esc(String(r).slice(0, 400)) + "</span></div>";
   const rows = [];
   for (const [k, v] of Object.entries(r)) {
@@ -113,7 +114,7 @@ function outRows(result) {
     else val = String(v).length > 120 ? String(v).slice(0, 120) + "…" : String(v);
     rows.push('<div class="row"><span>' + esc(k.replace(/_/g, " ")) + "</span><span>" + esc(val) + "</span></div>");
   }
-  return rows.join("") || '<div class="row"><span>Empty</span></div>';
+  return rows.join("") || '<div class="row"><span>' + t("askui.tool.empty") + "</span></div>";
 }
 
 // Every {code, name} in tool results (search rows, a card, a deck's cards): the names an answer can link.
@@ -141,10 +142,10 @@ export function trailHTML(key, calls, s) {
   const done = calls.filter((c) => c.done);
   const cur = calls.find((c) => !c.done);
   const n = running ? done.length : calls.length;
-  let h = '<div class="ak-trail" role="group" aria-label="' + n + " tool call" + (n === 1 ? "" : "s") + '">';
+  let h = '<div class="ak-trail" role="group" aria-label="' + esc(t("askui.tool.calls", {n})) + '">';
   if (n) {
-    h += '<button class="sum" data-act="ask:trail" data-key="' + esc(key) + '" aria-expanded="' + !!open + '">' + n + " tool call" +
-      (n === 1 ? "" : "s") + (secs ? " · " + secs + " s" : "") + (open ? I.down : I.next) + "</button>";
+    h += '<button class="sum" data-act="ask:trail" data-key="' + esc(key) + '" aria-expanded="' + !!open + '">' +
+      esc(secs ? t("askui.tool.calls_secs", {n, secs}) : t("askui.tool.calls", {n})) + (open ? I.down : I.next) + "</button>";
   }
   const shown = open ? (running ? done : calls) : running ? [] : calls.slice(-3);
   if (shown.length) {
@@ -172,35 +173,36 @@ export function trailHTML(key, calls, s) {
     h += '<div class="now" role="status"><span class="node"></span>' + esc(toolLabel(cur.name)) +
       (cur.arg ? ' <span class="arg">· ' + esc(cur.arg) + "</span>" : "") + "</div>";
   }
-  if (limit) h += '<div class="lim">Used every tool call it may make for one answer; it answers with what it found.</div>';
+  if (limit) h += '<div class="lim">' + t("askui.tool.limit") + "</div>";
   return h + "</div>";
 }
 
 const ACTIONS = {
-  retry: ["retry", "Try again"],
-  add_key: ["settings", "Add key"],
-  replace_key: ["settings", "Replace key"],
-  pick_model: ["model", "Pick a model"],
-  switch_provider: ["settings", "Other provider"],
-  new_chat: ["new", "New chat"],
-  check_settings: ["settings", "Open Settings"],
-  cancel: ["cancel", "Stop it"],
+  retry: ["retry", "askui.action_label.retry"],
+  add_key: ["settings", "askui.action_label.add_key"],
+  replace_key: ["settings", "askui.action_label.replace_key"],
+  pick_model: ["model", "askui.action_label.pick_model"],
+  switch_provider: ["settings", "askui.action_label.other_provider"],
+  new_chat: ["new", "askui.action_label.new_chat"],
+  check_settings: ["settings", "askui.action_label.open_settings"],
+  cancel: ["cancel", "askui.action_label.stop"],
 };
 
 // An error the user can act on (fail loud with an action, user 2026-11-14).
 export function errHTML(e, extra) {
   const a = ACTIONS[e.action];
   let acts = a ? '<button class="ak-btn pri" data-act="ask:do" data-do="' + a[0] + '"' + (e.user ? ' data-user="' + esc(e.user) + '"' : "") +
-    ">" + a[1] + "</button>" : "";
+    ">" + t(a[1]) + "</button>" : "";
   if (extra) acts += extra;
-  const stopped = /^Stopped\b/.test(e.message || "");
-  return '<div class="ak-err' + (stopped ? " quiet" : "") + '" role="alert"><div class="h">' + (stopped ? "" : I.warn) +
-    esc(e.message || "Something failed without a message: try again") + "</div>" + (acts ? '<div class="acts">' + acts + "</div>" : "") + "</div>";
+  // C15: `message` is a Text object (`{text,msg,args}`) in Phase 0; stopped is keyed, not parsed.
+  const info = errorInfo(e);
+  return '<div class="ak-err' + (info.stopped ? " quiet" : "") + '" role="alert"><div class="h">' + (info.stopped ? "" : I.warn) +
+    esc(info.text || t("askui.error.no_message")) + "</div>" + (acts ? '<div class="acts">' + acts + "</div>" : "") + "</div>";
 }
 
 export function branchHTML(i, n, act, id) {
   if (n < 2) return "";
-  return '<span class="ak-branch"><button data-act="' + act + '" data-id="' + esc(id) + '" data-dir="-1" aria-label="Previous version"' +
+  return '<span class="ak-branch"><button data-act="' + act + '" data-id="' + esc(id) + '" data-dir="-1" aria-label="' + t("askui.branch.prev") + '"' +
     (i <= 0 ? " disabled" : "") + ">" + I.back + "</button>" + (i + 1) + " / " + n + '<button data-act="' + act + '" data-id="' + esc(id) +
-    '" data-dir="1" aria-label="Next version"' + (i >= n - 1 ? " disabled" : "") + ">" + I.next + "</button></span>";
+    '" data-dir="1" aria-label="' + t("askui.branch.next") + '"' + (i >= n - 1 ? " disabled" : "") + ">" + I.next + "</button></span>";
 }

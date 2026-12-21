@@ -56,20 +56,23 @@
   "prompt": {
     "id": 34,
     "kind": "card",
-    "text": "Select the card(s) to add to your hand",
+    "text": "Select the card(s) to add to your hand (pick 1–2)",
     "card": {"uid": "yg1", "code": 13048472, "name": "Pre-Preparation of Rites", "faceup": true, "pos": null, "atk": 0, "def": 0, "level": 0, "rank": 0, "link": 0, "counters": 0, "overlays": []},
     "options": [
       {"index": 0, "verb": "select", "label": "Mitsurugi no Mikoto, Aramasa", "card": {"uid": "d0", "code": 40543231, "name": "Mitsurugi no Mikoto, Aramasa", "faceup": true, "pos": null, "atk": 1200, "def": 600, "level": 4, "rank": 0, "link": 0, "counters": 0, "overlays": []}, "where": {"side": "you", "zone": "deck", "seq": 3}, "effect": "Reptile / Effect — searches a Mitsurugi Ritual Spell on Normal Summon."},
       {"index": 1, "verb": "select", "label": "Ame no Murakumo no Mitsurugi", "card": {"uid": "d1", "code": 19899073, "name": "Ame no Murakumo no Mitsurugi", "faceup": true, "pos": null, "atk": 2500, "def": 800, "level": 8, "rank": 0, "link": 0, "counters": 0, "overlays": []}, "where": {"side": "you", "zone": "deck", "seq": 7}, "effect": "Reptile / Ritual — Quick Effect: Tribute Reptiles to Special Summon itself from hand."},
       {"index": 2, "verb": "select", "label": "Mitsurugi Prayers", "card": {"uid": "d2", "code": 45171524, "name": "Mitsurugi Prayers", "faceup": true, "pos": null, "atk": 0, "def": 0, "level": 0, "rank": 0, "link": 0, "counters": 0, "overlays": []}, "where": {"side": "you", "zone": "deck", "seq": 11}, "effect": "Ritual Spell — Tribute Reptiles whose Levels equal or exceed the Ritual Monster."},
       {"index": 3, "verb": "select", "label": "Mitsurugi Mirror", "card": {"uid": "d3", "code": 49721684, "name": "Mitsurugi Mirror", "faceup": true, "pos": null, "atk": 0, "def": 0, "level": 0, "rank": 0, "link": 0, "counters": 0, "overlays": []}, "where": {"side": "you", "zone": "deck", "seq": 15}, "effect": "Continuous Trap — protects Mitsurugi monsters from destruction once per turn."},
-      {"index": 4, "verb": "finish", "label": "Confirm", "card": null, "where": null, "effect": null}
+      {"index": 4, "verb": "finish", "label": "Done", "card": null, "where": null, "effect": null, "msg": "view.label.done", "args": {}}
     ],
     "min": 1,
-    "max": 2
+    "max": 2,
+    "msg": "view.prompt.card_pick_range",
+    "args": {"prompt": {"msg": "view.prompt.card_hint", "args": {"text": "Select the card(s) to add to your hand"}}, "min": 1, "max": 2},
+    "pick": {"min": 1, "max": 2}
   },
   "log": [
-    {"n": 9, "actor": "you", "text": "Activates Pre-Preparation of Rites", "card": {"uid": "yg1", "code": 13048472, "name": "Pre-Preparation of Rites", "faceup": true, "pos": null, "atk": 0, "def": 0, "level": 0, "rank": 0, "link": 0, "counters": 0, "overlays": []}, "kind": "activate"},
+    {"n": 9, "actor": "you", "text": "Activates Pre-Preparation of Rites", "card": {"uid": "yg1", "code": 13048472, "name": "Pre-Preparation of Rites", "faceup": true, "pos": null, "atk": 0, "def": 0, "level": 0, "rank": 0, "link": 0, "counters": 0, "overlays": []}, "kind": "activate", "msg": "view.say.activate", "args": {"card": 13048472}},
     {"n": 10, "actor": "system", "text": "Resolving: select 1–2 cards", "card": null, "kind": null}
   ],
   "thinking": null,

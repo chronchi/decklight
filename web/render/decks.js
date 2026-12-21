@@ -2,13 +2,16 @@
 // about their decklists"; chose a full-screen sheet and the Forge tag as the only strength signal).
 // Pure builders: state in, HTML out. The index comes from /deck_index.json (scripts/data/build_deck_index.py).
 import {esc, imgUrl} from "./card.js";
+import {t} from "../lib/i18n.js";
 
-// Filter groups: OR inside a group, AND across groups.
+// Filter groups: OR inside a group, AND across groups. Each label is a catalog key.
 export const DECK_FILTERS = [
-  ["forge", "decklight's training", [["trained", "Trained"], ["related", "Related"]], "bot"],
-  ["mech", "Summons", [["Fusion", "Fusion"], ["Synchro", "Synchro"], ["Xyz", "Xyz"], ["Link", "Link"],
-    ["Ritual", "Ritual"], ["Pendulum", "Pendulum"]]],
-  ["era", "Era", [["now", "2025–26"], ["mid", "2015–24"], ["old", "Before 2015"]]],
+  ["forge", "render.deck.filter_training", [["trained", "render.deck.filter_trained"], ["related", "render.deck.filter_related"]], "bot"],
+  ["mech", "render.deck.filter_summons", [["Fusion", "render.deck.filter_fusion"], ["Synchro", "render.deck.filter_synchro"],
+    ["Xyz", "render.deck.filter_xyz"], ["Link", "render.deck.filter_link"],
+    ["Ritual", "render.deck.filter_ritual"], ["Pendulum", "render.deck.filter_pendulum"]]],
+  ["era", "render.deck.filter_era", [["now", "render.deck.filter_now"], ["mid", "render.deck.filter_mid"],
+    ["old", "render.deck.filter_old"]]],
 ];
 
 function eraOf(y) {
@@ -71,7 +74,7 @@ function matchQuery(d, meta, names, q) {
   const qq = (q || "").trim().toLowerCase();
   if (!qq) return {ok: true};
   const m = matchDeck({name: d.name, sections: meta || {}}, names, qq);
-  if (m.ok) return m.by === "card" ? {ok: true, hit: m.name, n: m.n, section: m.section} : {ok: true};
+  if (m.ok) return m.by === "card" ? {ok: true, hit: m.name, n: m.n, section: m.section, sectionKey: m.sectionKey} : {ok: true};
   if (meta && ((meta.arch || "").toLowerCase().includes(qq) || (meta.about || "").toLowerCase().includes(qq))) {
     return {ok: true};
   }
@@ -101,7 +104,7 @@ export function filterDecks(decks, index, st) {
     }
     if (!ok) continue;
     const m = matchQuery(d, meta, names, q);
-    if (m.ok) out.push({d, meta, hit: m.hit, n: m.n, section: m.section});
+    if (m.ok) out.push({d, meta, hit: m.hit, n: m.n, section: m.section, sectionKey: m.sectionKey});
   }
   // Fine-tuned models' decks and this session's pasted decks first: they were chosen on purpose.
   const pin = (r) => (r.d.group === "saved" ? 0 : r.d.group === "user" || r.d.group === "tuned" ? 1 : 2);
@@ -112,7 +115,7 @@ export function filterDecks(decks, index, st) {
 
 function tagHTML(d) {
   if (!d.forge) return "";
-  return '<span class="ftag ' + d.forge.level + '">' + (d.forge.level === "trained" ? "Trained" : "Related") + "</span>";
+  return '<span class="ftag ' + d.forge.level + '">' + esc(t(d.forge.level === "trained" ? "render.deck.filter_trained" : "render.deck.filter_related")) + "</span>";
 }
 
 function sigHTML(meta, names, art) {
@@ -129,22 +132,23 @@ function rowHTML(r, side, cur, names, art) {
   // Same-archetype tournament lists share a name: their event tells them apart.
   const plain = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9]/g, "");
   const event = meta && /\d{4}-\d\d-\d\d$/.test(meta.origin) ? meta.origin.split(",")[0] : "";
-  const runtime = d.group === "tuned" ? "Fine-tuned model's deck" : d.group === "user" ? "Pasted this session" : "";
+  const runtime = d.group === "tuned" ? t("render.deck.tuned_row") : d.group === "user" ? t("render.deck.pasted_row") : "";
   // A deck from the deck builder: legal, or its first problem (user 2026-11-13: same rows as Prebuilt).
   const bad = d.group === "saved" && d.legal === false;
-  const first = meta && (d.group === "saved" ? "Your deck" : runtime || (plain(meta.arch) === plain(d.name) && event ? event : meta.arch));
-  const line = bad ? "Not legal: " + ((d.problems && d.problems[0]) || "check it in Decks")
+  const first = meta && (d.group === "saved" ? t("render.deck.your_deck_row") : runtime || (plain(meta.arch) === plain(d.name) && event ? event : meta.arch));
+  const line = bad ? t("render.deck.not_legal", {problem: (d.problems && d.problems[0]) || t("render.deck.check_it")})
     : meta ? [first, meta.year, meta.mech.join(", ")].filter(Boolean).join(" · ")
-    : d.group === "tuned" ? "The deck a fine-tuned model was trained for" : d.group === "user" ? "Pasted this session" : "";
+    : d.group === "tuned" ? t("render.deck.tuned_sub") : d.group === "user" ? t("render.deck.pasted_row") : "";
   const sel = d.id === cur;
+  const hitSection = r.sectionKey ? t("render.deck.section_" + r.sectionKey) : (r.section || "");
   return '<li class="dkrow' + (sel ? " sel" : "") + '">' +
     '<button class="dkpick" data-' + side + 'deck="' + esc(d.id) + '" aria-current="' + sel + '"><span class="dktext">' +
     '<span class="dktop"><span class="dkname">' + esc(d.name) + "</span>" + (side === "bot" ? tagHTML(d) : "") + "</span>" +
     (line ? '<span class="dksub' + (bad ? " bad" : "") + '">' + esc(line) + "</span>" : "") +
-    (r.hit ? '<span class="dkhit">Has ' + esc(r.hit) + (r.n > 1 ? " ×" + r.n : "") +
-      (r.section ? " · " + esc(r.section) : "") + "</span>" : art ? "" : sigHTML(meta, names, false)) +
+    (r.hit ? '<span class="dkhit">' + esc(t(r.n > 1 ? "render.deck.hit_n" : "render.deck.hit_one", {name: r.hit, n: r.n})) +
+      (hitSection ? esc(" · " + hitSection) : "") + "</span>" : art ? "" : sigHTML(meta, names, false)) +
     "</span>" + (art ? sigHTML(meta, names, true) : "") + "</button>" +
-    '<button class="dkinfo" data-act="decklist" data-deck="' + esc(d.id) + '" aria-label="' + esc("Deck list: " + d.name) + '">' +
+    '<button class="dkinfo" data-act="decklist" data-deck="' + esc(d.id) + '" aria-label="' + esc(t("render.deck.list_aria", {name: d.name})) + '">' +
     '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 5h9M6 10h9M6 15h9M3 5h.01M3 10h.01M3 15h.01"/></svg></button></li>';
 }
 
@@ -152,7 +156,7 @@ function cardListHTML(title, list, names, art) {
   if (!list.length) return "";
   const n = list.reduce((s, [, k]) => s + k, 0);
   const sorted = [...list].sort((a, b) => b[1] - a[1] || (names[a[0]] || "").localeCompare(names[b[0]] || ""));
-  return "<h3>" + esc(title) + " · " + n + "</h3>" + '<ul class="dkcards' + (art ? " art" : "") + '">' + sorted.map(([c, k]) => {
+  return "<h3>" + esc(t("render.deck.card_list_head", {title, n})) + "</h3>" + '<ul class="dkcards' + (art ? " art" : "") + '">' + sorted.map(([c, k]) => {
     const nm = names[c] || "#" + c;
     return '<li><button class="dkcard" data-primercode="' + c + '" data-primername="' + esc(nm) + '">' +
       (art ? '<img loading="lazy" decoding="async" alt="" src="' + imgUrl(c, "small") + '">' : "") +
@@ -163,8 +167,7 @@ function cardListHTML(title, list, names, art) {
 function detailHTML(d, meta, names, side, art, forgeNote) {
   let b = "";
   if (d.group === "tuned") {
-    b += '<p class="prnote">A fine-tuned model was trained on this list. Pick it under Options → decklight\'s model ' +
-      "for the bot to play it at its best.</p>";
+    b += '<p class="prnote">' + esc(t("render.deck.tuned_note")) + "</p>";
   } else if (side === "bot" && d.group !== "user") {
     b += forgeNote(d.forge || null);
   }
@@ -173,12 +176,12 @@ function detailHTML(d, meta, names, side, art, forgeNote) {
     if (meta.arch) b += '<p class="prsub">' + esc([meta.arch, style].filter(Boolean).join(" · ")) + "</p>";
     if (meta.about) b += '<p class="dkabout">' + esc(meta.about) + "</p>";
     if (d.group !== "tuned") b += '<p class="prnote">' + esc(meta.origin) + "</p>";  // tuned: the note above says it
-    const [m, s, t] = meta.counts;
-    b += '<p class="prnote">' + m + " monsters · " + s + " spells · " + t + " traps" +
+    const [m, s, tt] = meta.counts;
+    b += '<p class="prnote">' + esc(t("render.deck.counts", {m, s, t: tt})) +
       (meta.mech.length ? " · " + esc(meta.mech.join(", ")) : "") + "</p>";
-    b += cardListHTML("Main deck", meta.main, names, art) + cardListHTML("Extra deck", meta.extra, names, art);
+    b += cardListHTML(t("render.deck.main_deck"), meta.main, names, art) + cardListHTML(t("render.deck.extra_deck"), meta.extra, names, art);
   } else {
-    b += '<p class="emptytx">No deck list available.</p>';
+    b += '<p class="emptytx">' + esc(t("render.deck.no_list")) + "</p>";
   }
   return b;
 }
@@ -187,53 +190,54 @@ function detailHTML(d, meta, names, side, art, forgeNote) {
 export function deckSheetHTML(st, decks, index, cur, opts) {
   const names = (index && index.names) || {};
   const art = !!opts.art;
-  const title = st.side === "you" ? "Your deck" : "decklight's deck";
+  const title = st.side === "you" ? t("render.deck.title_yours") : t("render.deck.title_bot");
   let head, body;
   if (st.view) {
     const d = decks.find((x) => x.id === st.view) || {id: st.view, name: st.view};
     const meta = (index && index.decks[st.view]) || d.meta || null;
-    head = '<button class="iconbtn" data-act="deckback" aria-label="Back to all decks">' +
+    head = '<button class="iconbtn" data-act="deckback" aria-label="' + esc(t("render.deck.back_aria")) + '">' +
       '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 4 6 10l6 6"/></svg></button>' +
       '<span class="mtitle">' + esc(d.name) + "</span>";
     body = '<div class="mbody dkview">' + detailHTML(d, meta, names, st.side, art, opts.forgeNote) + "</div>" +
       '<div class="dkfoot"><button class="primary" data-' + st.side + 'deck="' + esc(d.id) + '">' +
-      (d.id === cur ? "Keep this deck" : "Choose this deck") + "</button></div>";
+      esc(t(d.id === cur ? "render.deck.keep" : "render.deck.choose")) + "</button></div>";
   } else {
     const rows = filterDecks(decks, index, st);
     const src = srcOf(decks, st);
     const nYours = decks.filter(isYours).length;
     head = '<span class="mtitle">' + esc(title) + "</span>";
-    const tabs = '<div class="seg dksrc" role="tablist" aria-label="Deck source">' +
-      [["yours", "Yours", nYours], ["prebuilt", "Prebuilt", decks.length - nYours]].map(([k, t, n]) =>
+    const tabs = '<div class="seg dksrc" role="tablist" aria-label="' + esc(t("render.deck.source_aria")) + '">' +
+      [["yours", t("render.deck.tab_yours"), nYours], ["prebuilt", t("render.deck.tab_prebuilt"), decks.length - nYours]].map(([k, label, n]) =>
         '<button role="tab" aria-selected="' + (src === k) + '" class="' + (src === k ? "sel" : "") + '" data-dsrc="' + k + '">' +
-        t + ' <span class="dkn">' + n + "</span></button>").join("") + "</div>";
+        esc(label) + ' <span class="dkn">' + n + "</span></button>").join("") + "</div>";
     let chips = "";
-    for (const [key, label, items, only] of DECK_FILTERS) {
-      if (only && only !== st.side) continue;
-      chips += '<div class="dkchips" role="group" aria-label="' + esc(label) + '">' + items.map(([v, t]) => {
+    for (const [key, labelKey, items] of DECK_FILTERS) {
+      if (key === "forge" && st.side !== "bot") continue;
+      chips += '<div class="dkchips" role="group" aria-label="' + esc(t(labelKey)) + '">' + items.map(([v, label]) => {
         const on = (st.f[key] || []).includes(v);
         return '<button class="dkchip' + (on ? " on" : "") + '" aria-pressed="' + on + '" data-dfilter="' + key + ":" + v + '">' +
-          esc(t) + "</button>";
+          esc(t(label)) + "</button>";
       }).join("") + "</div>";
     }
     const anyF = Object.values(st.f).some((v) => v.length);
     body = '<div class="dktools">' + tabs +
-      '<input class="dksearch" type="search" placeholder="Search decks or cards" aria-label="Search decks or cards" value="' +
+      '<input class="dksearch" type="search" placeholder="' + esc(t("render.deck.search_placeholder")) +
+      '" aria-label="' + esc(t("render.deck.search_placeholder")) + '" value="' +
       esc(st.q || "") + '"><div class="dkchiprow">' + chips + "</div>" +
-      '<div class="dkmeta"><span role="status">' + rows.length + (rows.length === 1 ? " deck" : " decks") + "</span>" +
-      (anyF ? '<button class="linkbtn" data-act="dclear">Clear filters</button>' : "") +
-      ('<span class="dksort" role="group" aria-label="Sort">' +
+      '<div class="dkmeta"><span role="status">' + esc(t("render.deck.count", {n: rows.length})) + "</span>" +
+      (anyF ? '<button class="linkbtn" data-act="dclear">' + esc(t("render.deck.clear_filters")) + "</button>" : "") +
+      ('<span class="dksort" role="group" aria-label="' + esc(t("render.deck.sort_aria")) + '">' +
       ["name", "new"].map((k) => '<button class="dkchip small' + (st.sort === k ? " on" : "") + '" aria-pressed="' + (st.sort === k) +
-        '" data-dsort="' + k + '">' + (k === "name" ? "A–Z" : "Newest") + "</button>").join("") + "</span>") + "</div></div>" +
+        '" data-dsort="' + k + '">' + esc(t(k === "name" ? "render.deck.sort_az" : "render.deck.sort_new")) + "</button>").join("") + "</span>") + "</div></div>" +
       '<div class="mbody dklist">' +
-      (st.side === "you" && src === "yours" ? '<button class="deckrow paste" data-act="pasteydk"><span class="nm">Paste a deck list (.ydk)…</span></button>' : "") +
-      (index === null ? '<p class="prnote">Loading deck details…</p>' : "") +
+      (st.side === "you" && src === "yours" ? '<button class="deckrow paste" data-act="pasteydk"><span class="nm">' +
+        esc(t("render.deck.paste")) + "</span></button>" : "") +
+      (index === null ? '<p class="prnote">' + esc(t("render.deck.loading")) + "</p>" : "") +
       (rows.length ? '<ul class="dkrows">' + rows.map((r) => rowHTML(r, st.side, cur, names, art)).join("") + "</ul>"
-        : '<p class="emptytx">' + (src === "yours" && !nYours ? "No decks of your own yet. Build one in Decks."
-          : "No deck matches. Try fewer filters.") + "</p>") + "</div>";
+        : '<p class="emptytx">' + esc(t(src === "yours" && !nYours ? "render.deck.none_yours" : "render.deck.none_match")) + "</p>") + "</div>";
   }
   return '<div id="dkscrim" data-key="dkscrim" data-act="closedecks"></div>' +
     '<div id="decksheet" data-key="decksheet" role="dialog" aria-modal="true" tabindex="-1" aria-label="' + esc(title) + '">' +
-    '<div class="mhead">' + head + '<button class="iconbtn" data-act="closedecks" aria-label="Close">' +
+    '<div class="mhead">' + head + '<button class="iconbtn" data-act="closedecks" aria-label="' + esc(t("render.deck.close_aria")) + '">' +
     '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg></button></div>' + body + "</div>";
 }

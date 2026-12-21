@@ -5,7 +5,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use decklight_analysis::record::Record;
 use decklight_analysis::table::Ctx;
@@ -253,19 +252,9 @@ fn identify_with_a_seat_lists_fewer_opponent_cards() {
 }
 
 #[test]
-fn card_without_text_is_missing_and_the_cli_exits_3() {
+fn card_without_text_is_missing() {
     let ctx = ctx();
     let code = 999_999_999u32;
     let v = tools::card(None, code, &ctx);
     assert_eq!(v["text_source"], "missing");
-    let out = Command::new(env!("CARGO_BIN_EXE_decklight-analyze"))
-        .args(["card", &code.to_string()])
-        .output()
-        .expect("run decklight-analyze card");
-    assert_eq!(out.status.code(), Some(3), "stderr: {}", String::from_utf8_lossy(&out.stderr));
-    assert!(
-        String::from_utf8_lossy(&out.stderr).contains("card text not in the database"),
-        "the error must say the text is missing: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
 }

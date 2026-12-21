@@ -30,8 +30,11 @@ if [ "${RELEASE:-0}" = 1 ]; then
   export CXXFLAGS="${CXXFLAGS:-} -ffile-prefix-map=$ROOT=/build/ygo-zero -ffile-prefix-map=$HOME=/build"
 fi
 # Always rebuild the data archive: a stale one ships old web/ files (it is deterministic, so unchanged inputs keep
-# the same id and the app does not unpack again).
-(cd ../../.. && uv run python scripts/app/build_app_assets.py)
+# the same id and the app does not unpack again). Release builds ship stock card data only: never the lab pin.
+ASSET_FLAGS=()
+if [ "$MODE" = release ]; then ASSET_FLAGS+=(--release); fi
+(cd ../../.. && uv run python scripts/app/build_app_assets.py "${ASSET_FLAGS[@]}")
+(cd ../../.. && python3 scripts/app/gen_locales_config.py --check) || { echo "locales_config.xml is stale: run scripts/app/gen_locales_config.py"; exit 3; }
 test -f gen/android/app/src/main/jniLibs/arm64-v8a/libonnxruntime.so || { echo "ALERT: no libonnxruntime.so in jniLibs" >&2; exit 2; }
 for so in liblitert-lm.so libLiteRtGpuAccelerator.so libLiteRtOpenClAccelerator.so; do
   test -f gen/android/app/src/main/jniLibs/arm64-v8a/$so || { echo "ALERT: no $so in jniLibs: run scripts/app/fetch_litert.sh" >&2; exit 2; }

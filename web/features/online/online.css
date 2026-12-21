@@ -1,0 +1,123 @@
+/* Online rooms (features/online). Reuses the lobby's .rsec/.pickbtn/.nearby/.rbtn/.iconbtn and Ask's .ak-bsheet
+   sheet; only the online-only chips, status line and error card live here. Night palette, 44 px targets. */
+.olchips { display: flex; gap: 8px; flex-wrap: wrap; }
+.olchip {
+  min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line-2);
+  background: transparent; color: var(--muted); font: inherit; font-size: 13px;
+}
+.olchip[aria-pressed="true"] { color: var(--text); border-color: var(--accent); }
+.olstat { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 13px; }
+.nearby .why { grid-column: 1; font-size: 12px; color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
+.nearby .why.olnote { color: var(--text); font-size: 13px; }
+.nearby .go.muted { color: var(--muted); }
+.nearby .go { white-space: nowrap; display: inline-flex; align-items: center; }
+/* The per-room deck fit (ux five B): a line under the rules, its mark a text sign, never colour alone. */
+.nearby .fit { grid-column: 1; font-size: 13px; color: var(--text); min-width: 0; overflow-wrap: anywhere; }
+/* Online rows wrap their rule line instead of cutting it ("Bo3 · Master Rule 5 · Prerele…", user 2026-12-13). The
+   shared .nearby .meta stays one line for the LAN rows; only this list opts out. */
+.olrows .meta { white-space: normal; text-overflow: clip; overflow: visible; overflow-wrap: anywhere; line-height: 1.4; }
+.nearby .fit .sign { margin-right: 4px; }
+.nearby .fit.ok .sign { color: var(--accent); }
+.nearby .fit.bad, .nearby .fit.bad .sign { color: var(--danger); }
+.nearby .fit.muted { color: var(--muted); }
+/* A row with two controls (a refused row's separate "Why ›"): the card is the wrapper, the controls stay siblings. */
+.nearby .rowpair {
+  display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center;
+  padding: 10px 12px; min-height: 56px; border-radius: 10px; background: var(--sheet); border: 1px solid var(--line);
+}
+.nearby .rowbody { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; min-width: 0; }
+.nearby .rowpair .nm, .nearby .rowpair .why, .nearby .rowpair .fit, .nearby .rowpair .meta { grid-column: 1; }
+.nearby .rowact {
+  grid-column: 2; min-height: 44px; min-width: 44px; padding: 0 6px; background: transparent; border: 0;
+  color: var(--muted); font: inherit; font-size: 14px; white-space: nowrap;
+}
+.nearby .rowact:hover { color: var(--text); }
+.olsec { display: grid; gap: 8px; margin-top: 14px; }
+.olsec h3 {
+  font-size: 13px; color: var(--muted); font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase; margin: 0;
+}
+.olnotes { color: var(--text); font-size: 14px; margin: 4px 0 0; overflow-wrap: anywhere; }
+/* The room problems sheet and the join-outcome sheet (ux five B, C): the mock's own sheet content. */
+.olp { margin: 0; font-size: 14px; line-height: 1.5; color: var(--text); }
+.olp.m { color: var(--muted); font-size: 13px; margin-top: 12px; }
+.olbad { color: var(--danger); font-size: 14px; margin: 0; line-height: 1.45; }
+.olbad::before { content: "! "; font-weight: 600; }   /* the sign, not the colour alone */
+.olrules { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0; font-size: 14px; }
+.olrules dt { color: var(--muted); }
+.olrules dd { margin: 0; color: var(--text); }
+.prob { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.prob span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.prob span:last-child { color: var(--danger); white-space: nowrap; }
+.btnrow { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+.btnrow .rbtn, #lobby .btnrow .rbtn { min-height: 44px; padding: 0 14px; border-radius: 22px; border: 1px solid var(--line-2);
+  background: transparent; color: var(--text); font: inherit; font-size: 14px; }
+#lobby .btnrow .rbtn { justify-self: start; }
+.btnrow .rbtn.primary, #lobby .btnrow .rbtn.primary { color: var(--accent); background: var(--accent-tint); border-color: rgba(var(--accent-rgb), 0.6); }
+details.tech { margin-top: 12px; font-size: 13px; color: var(--muted); }
+details.tech summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+details.tech p { margin: 0 0 4px; line-height: 1.5; overflow-wrap: anywhere; }
+.ak-bsheet .decklist { margin-top: 10px; }
+.olrulelist { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.olrulelist li {
+  font-size: 12px; color: var(--muted); border: 1px solid var(--line-2); border-radius: 999px; padding: 4px 9px;
+}
+.olfair { font-size: 13px; color: var(--muted); margin: 12px 0 0; line-height: 1.5; }
+.olerr {
+  border: 1px solid var(--line-2); border-radius: 12px; padding: 14px; display: grid; gap: 8px; background: var(--sheet);
+}
+.olerr b { font-weight: 500; color: var(--text); }
+.olerr p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.olsrvh { margin-top: 10px; }
+.olsrv { display: grid; gap: 6px; }
+.olsrv .go { grid-row: 1; }
+/* The server sheet: a pick row and, for a server the user added, its remove control on the same line. */
+.olsrvrow { display: flex; align-items: stretch; gap: 8px; }
+.olsrvrow > .deckrow { flex: 1; min-width: 0; }
+.oldel { flex: none; color: var(--muted); min-width: 44px; }
+.oldel svg {
+  width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.olrow { display: flex; gap: 8px; margin-top: 14px; }
+.olrow .rbtn { flex: 1; }
+
+/* Create room (plan docs/plans/2026-12-13-create-room.md rev 2; mocks docs/ui/mocks/create-room/1-4). The list's
+   button, the sheet's rows and fields, the check rows, and the owner room's facts card. Night palette, 44 px
+   targets; the row texts use the mock's own type scale. */
+.crbtn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 48px;
+  margin: 10px 0 4px; border-radius: 24px; border: 1px solid rgba(var(--accent-rgb), 0.6); background: var(--accent-tint);
+  color: var(--accent); font-size: 15px; }
+.crbtn svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; }
+.crbtn:disabled { opacity: 0.55; cursor: default; }
+.crcap { margin: 0 0 8px; }
+.crrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 52px;
+  border-bottom: 1px solid var(--line); text-align: left; }
+.crrow .k { color: var(--muted); font-size: 14px; flex: 1; min-width: 0; }
+.crrow .v { color: var(--text); font-size: 15px; text-align: right; min-width: 0; overflow-wrap: anywhere; }
+.crrow .v small { display: block; color: var(--muted); font-size: 12px; }
+.crrow .v.bad, .crrow .v.bad small { color: var(--danger); }
+.crrow .chev { flex: none; margin-left: -4px; }
+.crseg { display: flex; gap: 6px; flex-wrap: wrap; }
+.crseg .olchip { min-width: 64px; }
+.crmore { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 48px; margin-top: 6px;
+  color: var(--accent); font-size: 14px; text-align: left; }
+.crmore[aria-expanded="true"] .chev { transform: rotate(180deg); }
+.crgrid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-top: 6px; }
+.crgrid .rinput { min-width: 0; }
+.crcheck { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; color: var(--text);
+  font-size: 14px; text-align: left; }
+.crcheck .bx { width: 20px; height: 20px; border-radius: 5px; border: 2px solid var(--muted); flex: none;
+  position: relative; }
+.crcheck .bx.on { border-color: var(--accent); background: var(--accent); }
+.crcheck .bx.on::after { content: "✓"; position: absolute; inset: 0; display: flex; align-items: center;
+  justify-content: center; font-size: 13px; line-height: 1; color: var(--bg); }
+.crcheck small { display: block; color: var(--muted); font-size: 12px; }
+.crcount { float: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ak-bsheet .crrow { margin: 2px 0; }
+.ak-bsheet .crrow + .crrow { border-top: 0; }
+.ak-bsheet .crgrid .rfield { gap: 4px; }
+.ak-bsheet .crgrid .rinput { padding: 0 10px; }
+/* The owner room's facts card (mock 4): rules from the acknowledged HostInfo, the lock, and the public notes. */
+.room .crfacts { display: grid; gap: 4px; padding: 12px; border-radius: 12px; border: 1px solid var(--line-2); }
+.room .crfacts .k { color: var(--muted); font-size: 13px; }
+.room .crfacts .v { color: var(--text); font-size: 15px; margin-bottom: 4px; overflow-wrap: anywhere; }

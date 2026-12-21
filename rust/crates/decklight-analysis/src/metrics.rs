@@ -12,7 +12,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use decklight_view::msg::Text;
 use serde::Serialize;
+use serde_json::{Map, Value};
 
 use crate::record::{Deck, Record, Row, StepId};
 
@@ -676,7 +678,28 @@ pub struct KeyHit {
     pub turn: i64,
     pub steps: Vec<StepId>,
     pub note: String,
+    /// `ask.analysis.criterion.{1..5}` and its arguments (i18n Phase 0); `None` for a model-facing
+    /// evidence note (the scoring audit), which stays English `detail`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note_msg: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note_args: Option<Map<String, Value>>,
 }
+
+impl KeyHit {
+    fn new(criterion: u8, turn: i64, steps: Vec<StepId>, note: String, msg: Text) -> KeyHit {
+        KeyHit { criterion, turn, steps, note, note_msg: Some(msg.msg), note_args: Some(msg.args) }
+    }
+}
+
+/// Every `ask.analysis.criterion.*` key this module writes on a hit.
+pub const KEYS: &[&str] = &[
+    "ask.analysis.criterion.1",
+    "ask.analysis.criterion.2",
+    "ask.analysis.criterion.3",
+    "ask.analysis.criterion.4",
+    "ask.analysis.criterion.5",
+];
 
 #[derive(Clone, Debug, Serialize)]
 pub struct KeyTurnsSeat {
@@ -714,12 +737,13 @@ pub fn key_turns_from(input: &KeyInput<'_>, seat: i64) -> KeyTurnsSeat {
         let windows: Vec<&Row> =
             rs.iter().copied().filter(|r| r.msg == CHAIN && has_activate(r)).collect();
         if !windows.is_empty() && windows.iter().all(|r| picked_kind(r) == Some("activate")) {
-            hits.push(KeyHit {
-                criterion: 1,
-                turn: *turn,
-                steps: windows.iter().map(|r| r.step_id()).collect(),
-                note: "every activation window on the opponent's turn was used".into(),
-            });
+            hits.push(KeyHit::new(
+                1,
+                *turn,
+                windows.iter().map(|r| r.step_id()).collect(),
+                "every activation window on the opponent's turn was used".into(),
+                Text::new("ask.analysis.criterion.1"),
+            ));
         }
     }
 
@@ -740,12 +764,13 @@ pub fn key_turns_from(input: &KeyInput<'_>, seat: i64) -> KeyTurnsSeat {
         }
         let mut steps = vec![last.step_id()];
         steps.extend(windows.iter().map(|r| r.step_id()));
-        hits.push(KeyHit {
-            criterion: 2,
-            turn: *turn,
+        hits.push(KeyHit::new(
+            2,
+            *turn,
             steps,
-            note: "the last activation was followed by a chain window that offered no activation".into(),
-        });
+            "the last activation was followed by a chain window that offered no activation".into(),
+            Text::new("ask.analysis.criterion.2"),
+        ));
     }
 
     // (3) the first own-turn LP loss (compare every row, so a drop during the opponent's turn is not
@@ -762,12 +787,13 @@ pub fn key_turns_from(input: &KeyInput<'_>, seat: i64) -> KeyTurnsSeat {
                 steps.push(before.step_id());
             }
             steps.push(r.step_id());
-            hits.push(KeyHit {
-                criterion: 3,
-                turn: r.turn,
+            hits.push(KeyHit::new(
+                3,
+                r.turn,
                 steps,
-                note: format!("first own-turn LP loss ({prev} -> {now})"),
-            });
+                format!("first own-turn LP loss ({prev} -> {now})"),
+                Text::new("ask.analysis.criterion.3").int("prev", prev).int("now", now),
+            ));
             break;
         }
         prev = now;
@@ -781,23 +807,25 @@ pub fn key_turns_from(input: &KeyInput<'_>, seat: i64) -> KeyTurnsSeat {
         if matches!(picked_kind(r), Some("to_end" | "to_battle"))
             && (has_kind(r, "summon") || has_kind(r, "spsummon") || hand_activate)
         {
-            hits.push(KeyHit {
-                criterion: 4,
-                turn: r.turn,
-                steps: vec![r.step_id()],
-                note: "the main phase ended while a summon or a hand activation was legal".into(),
-            });
+            hits.push(KeyHit::new(
+                4,
+                r.turn,
+                vec![r.step_id()],
+                "the main phase ended while a summon or a hand activation was legal".into(),
+                Text::new("ask.analysis.criterion.4"),
+            ));
         }
     }
 
     // (5) decisions with any `valid` false: shown, never judged (§5).
     for r in rows.iter().filter(|r| !is_valid(r)) {
-        hits.push(KeyHit {
-            criterion: 5,
-            turn: r.turn,
-            steps: vec![r.step_id()],
-            note: "the decision is shown, not judged".into(),
-        });
+        hits.push(KeyHit::new(
+            5,
+            r.turn,
+            vec![r.step_id()],
+            "the decision is shown, not judged".into(),
+            Text::new("ask.analysis.criterion.5"),
+        ));
     }
 
     hits.sort_by_key(|h| (h.turn, h.criterion, h.steps.first().map(|s| s.k)));

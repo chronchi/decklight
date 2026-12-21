@@ -11,6 +11,7 @@ use base64::engine::general_purpose::STANDARD as B64;
 use serde_json::{Value, json};
 
 use super::chat::Tools;
+use crate::i18n;
 
 /// At most this many attachments per question, and one photo.
 pub const MAX: usize = 5;
@@ -80,7 +81,7 @@ pub fn accept(raw: &Value, images: &Path) -> Result<(Vec<Value>, Value), String>
                     if let Some(t) = thumb {
                         thumbs.insert(file.to_string(), json!(t));
                     }
-                    out.push(json!({"kind": "photo", "file": file, "label": "Photo"}));
+                    out.push(json!({"kind": "photo", "file": file, "label": "Photo", "label_msg": "ask.attach.photo", "label_args": {}}));
                     continue;
                 }
                 let data = a["data"].as_str().unwrap_or("");
@@ -97,7 +98,7 @@ pub fn accept(raw: &Value, images: &Path) -> Result<(Vec<Value>, Value), String>
                     thumbs.insert(file.clone(), json!(t));
                 }
                 new_photo = Some((file.clone(), bytes));
-                json!({"kind": "photo", "file": file, "label": "Photo"})
+                json!({"kind": "photo", "file": file, "label": "Photo", "label_msg": "ask.attach.photo", "label_args": {}})
             }
             other => return Err(format!("unknown attachment {other:?}: attach a deck, a game, a card or a photo")),
         };
@@ -154,7 +155,8 @@ impl Tools for GameTools<'_> {
             if name == "replay" && args.as_object().is_some_and(|a| a.keys().all(|k| matches!(k.as_str(), "record" | "limit"))) {
                 return Ok(json!({
                     "attached_game": {"record": record},
-                    "note": "The user selected this exact game. Use its record ID and the preloaded key turns. Call replay with record history to look up other games."
+                    "note": i18n::attach_selected_game().text,
+                    "note_msg": "ask.analysis.note.selected_game", "note_args": {},
                 }));
             }
             if matches!(name, "replay" | "bot_view" | "board" | "belief" | "timeline" | "decisions" | "game_metrics" | "key_turns") {
@@ -176,7 +178,7 @@ fn capped(v: Value, max: usize) -> String {
     while !s.is_char_boundary(cut) {
         cut -= 1;
     }
-    json!({"truncated": true, "note": "the attachment was cut to fit; use focused tool calls and state what was unavailable",
+    json!({"truncated": true, "note": i18n::attach_cut().text, "note_msg": "ask.attach.cut", "note_args": {},
            "start": &s[..cut]}).to_string()
 }
 
@@ -239,7 +241,7 @@ pub fn expand(msgs: &mut Vec<Value>, tools: &mut dyn Tools, images: &Path, cance
             out.push(json!({"role": "tool", "tool_call_id": id, "content": c}));
         }
         if let Some(img) = image {
-            out.push(json!({"role": "user", "content": [{"type": "text", "text": "The attached photo:"}, img]}));
+            out.push(json!({"role": "user", "content": [{"type": "text", "text": i18n::attach_photo_note().text}, img]}));
         }
     }
     *msgs = out;

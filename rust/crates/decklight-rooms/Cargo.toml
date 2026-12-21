@@ -1,0 +1,14 @@
+[package]
+name = "decklight-rooms"
+description = "Pure Rust EDOPro room listing: /api/getrooms parsing, rule words, joinability and lflist hashing (no engine, no network)"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[lib]
+name = "decklight_rooms"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }

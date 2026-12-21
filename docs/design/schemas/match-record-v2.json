@@ -172,7 +172,7 @@
       "required": ["kind", "winner", "lp", "turn"],
       "description": "the honest end of the recording: no_response is never a surrender (analysis-v1.md §1)",
       "properties": {
-        "kind": {"enum": ["lp0", "win_msg", "surrender", "disconnect", "no_response", "deck_out", "turn_limit"]},
+        "kind": {"enum": ["lp0", "win_msg", "surrender", "disconnect", "no_response", "deck_out", "turn_limit", "incomplete"]},
         "winner": {"type": ["integer", "null"], "enum": [0, 1, null]},
         "lp": {"$ref": "#/$defs/lp"},
         "turn": {"type": "integer", "minimum": 0},

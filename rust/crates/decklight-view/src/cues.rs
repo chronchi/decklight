@@ -138,6 +138,19 @@ fn short_phase(phase: Option<&str>) -> &'static str {
     }
 }
 
+/// The catalog key of `short_phase` (the cue's English lives in `view.phase.short.*`).
+fn short_phase_key(phase: Option<&str>) -> &'static str {
+    match phase.unwrap_or("main1") {
+        "draw" => "view.phase.short.draw",
+        "standby" => "view.phase.short.standby",
+        "main1" => "view.phase.short.main1",
+        "battle" => "view.phase.short.battle",
+        "main2" => "view.phase.short.main2",
+        "end" => "view.phase.short.end",
+        _ => "view.phase.short.main1",
+    }
+}
+
 fn zone_name(loc: u32) -> &'static str {
     match loc {
         C::LOCATION_HAND => "hand",
@@ -331,9 +344,12 @@ impl CueState<'_> {
             }
             C::MSG_NEW_PHASE => {
                 let phase = r.u16()? as u32;
-                let short = short_phase(crate::phase_name(phase as i32));
+                let name = crate::phase_name(phase as i32);
+                let short = short_phase(name);
                 if emit {
-                    self.cues.push(json!({"t": "phase", "n": n, "phase": short}));
+                    self.cues.push(json!({
+                        "t": "phase", "n": n, "phase": short, "msg": short_phase_key(name), "args": {},
+                    }));
                 }
             }
             C::MSG_DRAW => {

@@ -27,7 +27,7 @@ test('no animated element loses its own transform to its keyframes', () => {
 // Every bottom sheet opens the same way: it rises into place (`up`), over a scrim that fades in.
 test('every bottom sheet rises into place', () => {
   const all = css.map(([, s]) => strip(s)).join('\n');
-  for (const sel of ['#sheet {', '#gamemenu, #primersheet {', '.dbsheet {', '#decksheet {', '.gm-sheet {', '.ak-bsheet {']) {
+  for (const sel of ['#sheet {', '#gamemenu, #primersheet, #licencesheet {', '.dbsheet {', '#decksheet {', '.gm-sheet {', '.ak-bsheet {']) {
     const i = all.indexOf(sel);
     assert.ok(i >= 0, sel);
     assert.match(all.slice(i, all.indexOf('}', i)), /animation:\s*up\b/, sel);

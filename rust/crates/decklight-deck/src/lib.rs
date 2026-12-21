@@ -409,11 +409,32 @@ impl Default for Format {
     }
 }
 
+/// The typed arguments of a key (§1.1): a JSON object.
+///
+/// `Eq` is promised by hand because `serde_json::Value` only carries `PartialEq` (it can hold floats, which this map
+/// never does: every argument here is a count, a passcode, a label word or a `kind` token).
+#[derive(Clone, Debug, Serialize)]
+#[serde(transparent)]
+pub struct MsgArgs(pub serde_json::Value);
+
+impl PartialEq for MsgArgs {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
+
+impl Eq for MsgArgs {}
+
+/// A legality problem: the English `text` (unchanged) plus the i18n Phase 0 pair (schema S46/S26) so the client
+/// renders the sentence from `msg` + `args` instead of parsing the English. `args.card` is a card passcode (§1.5);
+/// the English `text` keeps the card's name, which is data.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Problem {
     pub kind: &'static str,
     pub text: String,
     pub codes: Vec<u32>,
+    pub msg: &'static str,
+    pub args: MsgArgs,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -429,12 +450,16 @@ fn count_problem(label: &str, kind: &'static str, n: usize, range: [usize; 2]) -
             kind,
             text: format!("{label} {n}/{minimum} · {} more", minimum - n),
             codes: Vec::new(),
+            msg: "server.deck_size.more",
+            args: MsgArgs(serde_json::json!({"label": label, "n": n, "min": minimum, "k": minimum - n})),
         })
     } else if n > maximum {
         Some(Problem {
             kind,
             text: format!("{label} {n}/{maximum} · {} too many", n - maximum),
             codes: Vec::new(),
+            msg: "server.deck_size.over",
+            args: MsgArgs(serde_json::json!({"label": label, "n": n, "max": maximum, "k": n - maximum})),
         })
     } else {
         None
@@ -475,6 +500,8 @@ where
                 kind: "copies",
                 text: format!("{} copies max: {} ×{count}", format.copies, name_of(code)),
                 codes: vec![code],
+                msg: "server.deck_size.copies_max",
+                args: MsgArgs(serde_json::json!({"copies": format.copies, "card": code, "n": count})),
             });
         }
     }
@@ -489,6 +516,8 @@ where
                     kind: "banlist",
                     text: format!("Forbidden: {}", name_of(code)),
                     codes: vec![code],
+                    msg: "server.deck_size.forbidden",
+                    args: MsgArgs(serde_json::json!({"card": code})),
                 });
             }
         }
@@ -499,6 +528,8 @@ where
                     kind: "banlist",
                     text: format!("Limited (1): {} ×{used}", name_of(code)),
                     codes: vec![code],
+                    msg: "server.deck_size.limited",
+                    args: MsgArgs(serde_json::json!({"card": code, "n": used})),
                 });
             }
         }
@@ -509,6 +540,8 @@ where
                     kind: "banlist",
                     text: format!("Semi-limited (2): {} ×{used}", name_of(code)),
                     codes: vec![code],
+                    msg: "server.deck_size.semi_limited",
+                    args: MsgArgs(serde_json::json!({"card": code, "n": used})),
                 });
             }
         }

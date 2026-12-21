@@ -182,7 +182,7 @@
  "prompt": {
   "id": 34,
   "kind": "card",
-  "text": "Select the card(s) to add to your hand",
+  "text": "Select the card(s) to add to your hand (pick 1–2)",
   "card": {
    "uid": "yg1",
    "code": 13048472,
@@ -301,14 +301,19 @@
    {
     "index": 4,
     "verb": "finish",
-    "label": "Confirm",
+    "label": "Done",
     "card": null,
     "where": null,
-    "effect": null
+    "effect": null,
+    "msg": "view.label.done",
+    "args": {}
    }
   ],
   "min": 1,
-  "max": 2
+  "max": 2,
+  "msg": "view.prompt.card_pick_range",
+  "args": {"prompt": {"msg": "view.prompt.card_hint", "args": {"text": "Select the card(s) to add to your hand"}}, "min": 1, "max": 2},
+  "pick": {"min": 1, "max": 2}
  },
  "log": [
   {
@@ -329,7 +334,9 @@
     "counters": 0,
     "overlays": []
    },
-   "kind": "activate"
+   "kind": "activate",
+   "msg": "view.say.activate",
+   "args": {"card": 13048472}
   },
   {
    "n": 10,

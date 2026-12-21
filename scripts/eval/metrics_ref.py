@@ -400,6 +400,8 @@ def criteria(table, decks, seat):
                     "turn": turn,
                     "steps": [sid(r) for r in wins],
                     "note": "every activation window on the opponent's turn was used",
+                    "note_msg": "ask.analysis.criterion.1",
+                    "note_args": {},
                 }
             )
 
@@ -424,6 +426,8 @@ def criteria(table, decks, seat):
                 "turn": turn,
                 "steps": [sid(act)] + [sid(r) for r in windows],
                 "note": "the last activation was followed by a chain window that offered no activation",
+                "note_msg": "ask.analysis.criterion.2",
+                "note_args": {},
             }
         )
 
@@ -442,6 +446,8 @@ def criteria(table, decks, seat):
                     "turn": r["turn"],
                     "steps": steps,
                     "note": f"first own-turn LP loss ({prev} -> {now})",
+                    "note_msg": "ask.analysis.criterion.3",
+                    "note_args": {"prev": prev, "now": now},
                 }
             )
             break
@@ -460,6 +466,8 @@ def criteria(table, decks, seat):
                     "turn": r["turn"],
                     "steps": [sid(r)],
                     "note": "the main phase ended while a summon or a hand activation was legal",
+                    "note_msg": "ask.analysis.criterion.4",
+                    "note_args": {},
                 }
             )
 
@@ -471,6 +479,8 @@ def criteria(table, decks, seat):
                     "turn": r["turn"],
                     "steps": [sid(r)],
                     "note": "the decision is shown, not judged",
+                    "note_msg": "ask.analysis.criterion.5",
+                    "note_args": {},
                 }
             )
 

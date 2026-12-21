@@ -3,18 +3,21 @@
 // composer, sheet, actions (`ask:*`), messages (`ask_*`), Android back.
 import {esc} from "../../render/card.js";
 import {I, DMARK, mdHTML, trailHTML, errHTML, branchHTML, toolArg, cardsIn, plainText, externalUrl} from "./view.js";
+import {asText, t} from "../../lib/i18n.js";
 import {blockSpecs, blockHTML, framesNeeded, stepSeqs, seqAct} from "./blocks.js";
 import {retryStill} from "../../lib/stills.js";
 import {MAX as MAX_ATTACH, chipHTML, attachSheetHTML, readPhoto, IA} from "./attach.js";
+import {createAssetFlow} from "../storage/asset-flow.js";
+import {reportCardHTML} from "../storage/sheet.js";
 
 // Shown while the model works and no tool is running; a new one every 2.5 s, never the same twice in a row.
-const WORDS = ["Shuffling", "Drawing", "Reading the field", "Checking the ruling", "Counting outs", "Building the chain",
-  "Resolving the chain", "Looking at the graveyard", "Setting a card", "Searching the deck", "Thinking a turn ahead",
-  "Weighing the hand traps"];
+const WORDS = ["shuffle", "draw", "read_field", "check_ruling", "count_outs", "build_chain",
+  "resolve_chain", "graveyard", "set_card", "search_deck", "think_ahead",
+  "hand_traps"];
 const SUGGEST = [
-  ["What does Maxx \"C\" do?", "Card text and rulings"],
-  ["Odds of opening a starter in my deck", "Draw odds over your deck"],
-  ["How do I do going second against the bot?", "Your games against the bot"],
+  ["askui.suggest.card", "askui.suggest.card_note"],
+  ["askui.suggest.odds", "askui.suggest.odds_note"],
+  ["askui.suggest.second", "askui.suggest.second_note"],
 ];
 
 export function askFeature(ctx) {
@@ -33,6 +36,7 @@ export function askFeature(ctx) {
     sheetPreset: null,   // the provider tab shown in the model sheet
     device: null,        // the last device_status frame (the On this device tab: phone check, model downloads)
     devErr: null,        // a refused device_* request ({message})
+    devReport: null,     // the shared sheet's report after a model removal
     draft: "",
     attach: [],          // the composer's attachments: {kind: deck|game|card, id|code, label} | {kind: photo, data, thumb}
     edit: null,          // {id, parent} when editing a sent question
@@ -56,6 +60,16 @@ export function askFeature(ctx) {
   let entered = false;
   const send = (m) => { if (!ctx.mock) ctx.send(m); };
   const render = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; ctx.render(); }); };
+  // On-device model removal is an asset deletion: it uses the same reviewed sheet as Settings > Storage (plan §4).
+  const deviceFlow = createAssetFlow({
+    send,
+    render: () => ctx.render(),
+    prefix: "ask",
+    onDone(report) {
+      st.devReport = report;
+      send({t: "device_status", req: "ask:dev"});
+    },
+  });
 
   // ---- the branch on screen -------------------------------------------------------------------------------------
   const byId = () => new Map(st.rows.map((r) => [r.id, r]));
@@ -106,6 +120,7 @@ export function askFeature(ctx) {
 
   // ---- server messages ------------------------------------------------------------------------------------------
   function onMessage(m) {
+    if (deviceFlow.onMessage(m)) return true;
     // A tournament card's Save as Draft (deck_import_live with this card's list id and hash). Success leaves the
     // card offering the new Draft; a list that changed upstream cannot be retried with the stale hash, so the card
     // says so and stops offering the button. The deck_saved frame is not consumed (Decks refreshes from it).
@@ -117,7 +132,7 @@ export function askFeature(ctx) {
         if (m.t === "deck_saved") { ui.savedId = m.id; ui.err = null; }
         else if (m.t === "error") {
           if (m.code === "live_list_changed") ui.noRetry = true;
-          ui.err = m.error || "Saving the list was refused.";
+          ui.err = m.error ? asText(m.error) : t("askui.msg.save_refused");
         }
         render();
         return m.t !== "deck_saved";
@@ -137,8 +152,8 @@ export function askFeature(ctx) {
           else {
             const p = (Array.isArray(m.problems) ? m.problems : [])
               .map((x) => (typeof x === "string" ? x : (x && x.text) || "")).filter(Boolean);
-            ui.err = p.length ? "Not marked Ready: " + p[0] + (p.length > 1 ? " · " + (p.length - 1) + " more" : "")
-              : (m.error || "Mark Ready was refused.");
+            ui.err = p.length ? t(p.length > 1 ? "askui.msg.not_ready_more" : "askui.msg.not_ready", {problem: p[0], n: p.length - 1})
+              : (m.error || t("askui.msg.ready_refused"));
           }
         }
         render();
@@ -159,7 +174,7 @@ export function askFeature(ctx) {
     }
     if (m && (m.t === "ask_data" || m.t === "ask_data_pending") && String(m.key || "").startsWith("ask:att:")) {
       if (m.t === "ask_data" && st.sheet && st.sheet.attach === "game" && st.sheet.req === m.key) {
-        if (m.error) st.sheet.err = m.error;
+        if (m.error) st.sheet.err = asText(m.error);
         else {
           const r = m.result || {};
           st.sheet.rows = (r.games || []).concat((r.samples || []).filter((g) => !st.sheet.q ||
@@ -176,14 +191,14 @@ export function askFeature(ctx) {
       return true;
     }
     if (m && m.t === "error" && m.req === "ask:dev") {
-      st.devErr = {message: m.error || m.message || m.text || "The phone refused the request: try again"};
+      st.devErr = {message: m.error || m.message || m.text || t("askui.msg.phone_refused")};
       render();
       return true;
     }
     if (m && m.t === "error" && String(m.req || "").startsWith("ask:")) {
       // The server's error frames carry `error` (with_req errors) or `text`.
       if (st.sheet && (st.sheet.find || st.sheet.attach) && st.sheet.req === m.req) {
-        st.sheet.err = m.error || m.message || m.text || "The card search failed: try again";
+        st.sheet.err = asText(m.error || m.message || m.text) || t("askui.msg.search_failed");
       }
       render();
       return true;
@@ -209,7 +224,7 @@ export function askFeature(ctx) {
       st.running = m.chat;
       if (st.live) st.live.chat = m.chat;
       if (st.lastSend) st.lastSend.started = true;
-      if (!st.chat) { st.chat = {id: m.chat, title: (st.live && st.live.q) || "New chat", head: null, preset: m.preset, model: m.model}; st.rows = []; }
+      if (!st.chat) { st.chat = {id: m.chat, title: (st.live && st.live.q) || t("askui.chat.new"), head: null, preset: m.preset, model: m.model}; st.rows = []; }
     } else if (m.t === "ask_frames") {
       st.frames.set(m.key, m.error ? {error: m.error} : m);
       const u = st.blocks.get(m.key);
@@ -230,9 +245,9 @@ export function askFeature(ctx) {
           }
           stopLive();
         }
-        if (st.view === "settings") st.keyMsg = {err: m.message};
+        if (st.view === "settings") st.keyMsg = {err: asText(m.message)};
         else st.err = {message: m.message, action: m.action};
-        ctx.say(m.message);
+        ctx.say(asText(m.message));
       }
     }
     render();
@@ -245,7 +260,7 @@ export function askFeature(ctx) {
       st.running = null;
       if (L) stopLive();
       if (m.kind === "error" && !m.user) st.err = {message: m.message, action: m.action};
-      if (m.kind === "error") ctx.say(m.message);
+      if (m.kind === "error") ctx.say(asText(m.message));
       // The stored rows (answer or error row) come back with the chat.
       if (st.chat && st.chat.id === m.chat) send({t: "ask_open", chat: m.chat});
       send({t: "ask_list"});
@@ -273,7 +288,7 @@ export function askFeature(ctx) {
     // the background and says "Answer ready" when done. It can only start from this tap, while the app is on screen.
     if (window.DecklightJobs && window.DecklightJobs.answer) {
       const e = window.DecklightJobs.answer();
-      if (e) st.err = {message: e + ": keep the app open until the answer ends"};
+      if (e) st.err = {message: t("askui.err.jobs_answer", {detail: e})};
     }
     clearInterval(wordTimer);
     wordTimer = setInterval(() => { if (st.live) { st.live.word = pickWord(st.live.word); render(); } }, 2500);
@@ -283,7 +298,7 @@ export function askFeature(ctx) {
     clearInterval(wordTimer);
   }
   function pickWord(prev) {
-    const pool = WORDS.filter((w) => w !== prev);
+    const pool = WORDS.map((key) => t("askui.word." + key)).filter((w) => w !== prev);
     return pool[Math.floor(Math.random() * pool.length)];
   }
 
@@ -311,7 +326,7 @@ export function askFeature(ctx) {
     text = (text || "").trim();
     attach = attach || st.attach;
     if (!text && !attach.length) return;
-    if (st.running) { st.err = {message: "An answer is still coming: wait for it or stop it first", action: "cancel"}; render(); return; }
+    if (st.running) { st.err = {message: t("askui.err.busy"), action: "cancel"}; render(); return; }
     const msg = {t: "ask_send", text};
     if (attach.length) msg.attach = attach;
     let base = null;
@@ -333,7 +348,7 @@ export function askFeature(ctx) {
   }
   function again(user) {
     if (!st.chat || !user) return;
-    if (st.running) { st.err = {message: "An answer is still coming: wait for it or stop it first", action: "cancel"}; render(); return; }
+    if (st.running) { st.err = {message: t("askui.err.busy"), action: "cancel"}; render(); return; }
     startLive(user, null);
     send({t: "ask_send", chat: st.chat.id, again: user});
     render();
@@ -382,6 +397,9 @@ export function askFeature(ctx) {
   function act(kind, el) {
     const a = kind.slice(4);
     const id = el && el.getAttribute("data-id");
+    // The shared asset sheet's own controls (its actions carry the ask: prefix like the tab's).
+    if (a === "close" || a === "confirm" || a === "retry") { deviceFlow.act(kind); return; }
+    if (a === "assetreportclose") { st.devReport = null; render(); return; }
     // A saved-deck card: its section, its expansion, Open in Decks and Mark Ready (block HTML in deck-block.js).
     if (a === "decksec") {
       const u = deckUi(el.getAttribute("data-key"));
@@ -401,7 +419,7 @@ export function askFeature(ctx) {
       if (!id) return;
       // Navigation only: the Decks tab fetches the record by id, so it shows the latest revision (never a snapshot).
       if (ctx.openDeck) ctx.openDeck(id);
-      else ctx.say("Open Decks to edit this deck.");
+      else ctx.say(t("askui.err.open_decks"));
       return;
     }
     if (a === "ready") { markReady(el); return; }
@@ -442,14 +460,20 @@ export function askFeature(ctx) {
       if (v) { send({t: "ask_settings", op: "set", preset: st.sheetPreset, model: v}); st.sheet = null; st.err = null; }
     } else if (a === "dev") {
       const d = el.getAttribute("data-do");
-      const msg = {t: "device_" + d, req: "ask:dev", model: el.getAttribute("data-model") || ""};
+      const model = el.getAttribute("data-model") || "";
+      if (d === "remove" && !ctx.mock) {
+        st.devReport = null;
+        deviceFlow.open("models", {model});
+        return;
+      }
+      const msg = {t: "device_" + d, req: "ask:dev", model};
       if (d === "wifi") msg.on = !(st.device && st.device.wifi_only);
       st.devErr = null;
       // On Android the download runs under the background job (DownloadJob.kt): it goes on with the app closed and
       // shows in one notification. It can only start from this tap, while the app is on screen.
       if (d === "download" && window.DecklightJobs) {
         const e = window.DecklightJobs.start();
-        if (e) st.devErr = {message: e + ": the download runs only while the app is open"};
+        if (e) st.devErr = {message: t("askui.err.jobs_download", {detail: e})};
       }
       send(msg);
     } else if (a === "attach") st.sheet = {attach: "menu"};
@@ -504,10 +528,9 @@ export function askFeature(ctx) {
     } else if (a === "out-data" || a === "out-rows") {
       if (st.outs.has(id)) st.outs.delete(id); else st.outs.add(id);
     } else if (a === "copy") {
-      const t = el.getAttribute("data-text") || "";
-      try { navigator.clipboard.writeText(t).then(() => ctx.say("Copied"), () => ctx.say("Copy failed: select the text instead")); }
-      catch (e) { ctx.say("Copy failed: select the text instead"); }
-      return;
+      const text = el.getAttribute("data-text") || "";
+      try { navigator.clipboard.writeText(text).then(() => ctx.say(t("askui.toast.copied")), () => ctx.say(t("askui.toast.copy_failed"))); }
+      catch (e) { ctx.say(t("askui.toast.copy_failed")); }
     } else if (a === "find") {
       const name = el.getAttribute("data-name") || el.textContent;
       findSeq += 1;
@@ -556,18 +579,18 @@ export function askFeature(ctx) {
     else if (a === "keyset") {
       const inp = document.getElementById("akkey");
       const v = inp ? inp.value.trim() : "";
-      if (!v) { st.keyMsg = {err: "Paste the key first."}; render(); return; }
+      if (!v) { st.keyMsg = {err: t("askui.settings.key_first")}; render(); return; }
       send({t: "ask_settings", op: "key_set", preset: el.getAttribute("data-preset"), key: v});
       if (inp) inp.value = "";
-      st.keyMsg = {ok: "Key saved."};
+      st.keyMsg = {ok: t("askui.settings.key_saved")};
       st.err = null;
     } else if (a === "keydel") {
       send({t: "ask_settings", op: "key_delete", preset: el.getAttribute("data-preset")});
-      st.keyMsg = {ok: "Key removed."};
+      st.keyMsg = {ok: t("askui.settings.key_removed")};
     } else if (a === "baseurl") {
       const inp = document.getElementById("akbase");
       send({t: "ask_settings", op: "set", base_url: inp ? inp.value.trim() : ""});
-      st.keyMsg = {ok: "Address saved."};
+      st.keyMsg = {ok: t("askui.settings.address_saved")};
     } else if (a === "do") {
       // An error's action button.
       const d = el.getAttribute("data-do");
@@ -589,15 +612,15 @@ export function askFeature(ctx) {
   // Typing is kept in state so a re-render (a streamed answer) never loses it; Enter sends on a keyboard, Shift+Enter
   // is a new line.
   document.addEventListener("input", (ev) => {
-    const t = ev.target;
-    if (t.id === "akin") {
-      st.draft = t.value;
+    const target = ev.target;
+    if (target.id === "akin") {
+      st.draft = target.value;
       const b = document.querySelector(".ak-send:not(.stop)");
-      if (b) b.disabled = !t.value.trim() && !st.attach.length;
-    } else if (t.id === "akq") { st.q = t.value; render(); }
-    else if (t.id === "akprovq") { st.provQ = t.value; render(); }
-    else if (t.id === "akattq" && st.sheet && st.sheet.attach) {
-      st.sheet.q = t.value;
+      if (b) b.disabled = !target.value.trim() && !st.attach.length;
+    } else if (target.id === "akq") { st.q = target.value; render(); }
+    else if (target.id === "akprovq") { st.provQ = target.value; render(); }
+    else if (target.id === "akattq" && st.sheet && st.sheet.attach) {
+      st.sheet.q = target.value;
       clearTimeout(attTimer);
       attTimer = setTimeout(attachSearch, 250);
     }
@@ -644,22 +667,22 @@ export function askFeature(ctx) {
   // token). Capture phase: the app's [data-feature] click router must not see the tap. The same externalUrl policy as
   // the Markdown renderer decides; Android gets a checked Intent.ACTION_VIEW bridge, a browser a new tab.
   document.addEventListener("click", (ev) => {
-    const t = ev.target;
-    if (!t || !t.closest) return;
-    const a = t.closest('[data-feature="ask"] a[href]');
+    const target = ev.target;
+    if (!target || !target.closest) return;
+    const a = target.closest('[data-feature="ask"] a[href]');
     if (!a) return;
     ev.preventDefault();
     ev.stopPropagation();
     const url = externalUrl(a.getAttribute("href"));
-    if (!url) { ctx.say("That link is not an http or https address."); return; }
+    if (!url) { ctx.say(t("askui.err.bad_link")); return; }
     if (window.DecklightLink && typeof window.DecklightLink.open === "function") {
       let opened = false;
       try { opened = window.DecklightLink.open(url); } catch (e) { opened = false; }
-      if (!opened) ctx.say("Could not open the link in your browser.");
+      if (!opened) ctx.say(t("askui.err.link_failed"));
       return;
     }
     try { window.open(url, "_blank", "noopener,noreferrer"); }
-    catch (e) { ctx.say("Could not open the link in your browser."); }
+    catch (e) { ctx.say(t("askui.err.link_failed")); }
   }, true);
 
   // ---- markup ---------------------------------------------------------------------------------------------------
@@ -667,13 +690,13 @@ export function askFeature(ctx) {
   const modelLine = () => {
     if (!st.settings) return "";
     const p = presetOf(st.settings.preset);
-    return (p ? p.name : st.settings.preset) + " · " + (st.settings.model || "no model");
+    return (p ? p.name : st.settings.preset) + " · " + (st.settings.model || t("askui.model.none"));
   };
 
   function headHTML() {
-    const title = st.chat ? st.chat.title || "Chat" : "New chat";
-    return '<div class="ak-head"><button class="ak-ibtn" data-act="ask:list" aria-label="Chats" aria-expanded="' + (st.view === "list") + '">' + I.list +
-      '</button><h2 class="ak-title">' + esc(title) + '</h2><button class="ak-ibtn" data-act="ask:new" aria-label="New chat">' + I.plus + "</button></div>";
+    const title = st.chat ? st.chat.title || t("askui.chat.one") : t("askui.chat.new");
+    return '<div class="ak-head"><button class="ak-ibtn" data-act="ask:list" aria-label="' + t("askui.chat.list") + '" aria-expanded="' + (st.view === "list") + '">' + I.list +
+      '</button><h2 class="ak-title">' + esc(title) + '</h2><button class="ak-ibtn" data-act="ask:new" aria-label="' + t("askui.chat.new") + '">' + I.plus + "</button></div>";
   }
 
   // A sent question's attachments above its text; a photo shows its thumbnail (kept in the row's meta).
@@ -682,35 +705,35 @@ export function askFeature(ctx) {
     return '<span class="ak-att">' + attach.map((x) => chipHTML(x, null, x.thumb || (thumbs && thumbs[x.file]))).join("") + "</span>";
   }
 
-  function turnHTML(t, last, live) {
-    const u = t.user;
+  function turnHTML(turn, last, live) {
+    const u = turn.user;
     let h = "";
     const qs = kids(u.parent).filter((x) => x.role === "user");
     h += '<div class="ak-qwrap">' + branchHTML(qs.findIndex((x) => x.id === u.id), qs.length, "ask:qbranch", u.id) +
       '<button class="ak-q" data-act="ask:qmenu" data-id="' + esc(u.id) + '" aria-haspopup="menu">' + sentChips(u.body.attach, (u.meta || {}).thumbs) +
       esc(u.body.content || "") + "</button></div>";
     if (live) return h;
-    const calls = callsOf(t.rest);
-    const meta = (t.rest.find((r) => r.meta && r.meta.model) || {}).meta || {};
+    const calls = callsOf(turn.rest);
+    const meta = (turn.rest.find((r) => r.meta && r.meta.model) || {}).meta || {};
     h += trailHTML(u.id, calls, {open: st.trailOpen.has(u.id), outs: st.outs, running: false,
       secs: meta.latency_ms && calls.length ? Math.max(1, Math.round(meta.latency_ms / 1000)) : 0});
-    const text = textOf(t.rest);
+    const text = textOf(turn.rest);
     if (text) {
       const cards = cardsIn(calls.map((c) => c.result));
-      for (const r of t.rest) for (const [n, code] of Object.entries((r.meta && r.meta.cards) || {})) cards.set(n, code);
+      for (const r of turn.rest) for (const [n, code] of Object.entries((r.meta && r.meta.cards) || {})) cards.set(n, code);
       h += '<div class="ak-a">' + mdHTML(text, cards) + "</div>";
     }
     if (text) h += blocksHTML(calls, last);
-    const er = t.rest.find((r) => r.role === "error");
+    const er = turn.rest.find((r) => r.role === "error");
     if (er) h += errHTML({message: er.body.error, action: er.body.action, user: u.id});
     if (text || er) {
       const answers = kids(u.id);
-      const curA = t.rest[0] ? t.rest[0].id : null;
+      const curA = turn.rest[0] ? turn.rest[0].id : null;
       const tok = meta.tokens ? (meta.tokens.prompt || 0) + (meta.tokens.completion || 0) : 0;
-      const info = [meta.model, tok ? (tok >= 1000 ? (tok / 1000).toFixed(1) + "k" : tok) + " tokens" : ""].filter(Boolean).join(" · ");
+      const info = [meta.model, tok ? t("askui.chat.tokens", {n: tok >= 1000 ? (tok / 1000).toFixed(1) + "k" : tok}) : ""].filter(Boolean).join(" · ");
       h += '<div class="ak-meta">' + branchHTML(answers.findIndex((x) => x.id === curA), answers.length, "ask:abranch", u.id) +
-        '<button class="act" data-act="ask:again" data-id="' + esc(u.id) + '" aria-label="Retry">' + I.retry + "</button>" +
-        (text ? '<button class="act" data-act="ask:copy" data-text="' + esc(plainText(text)) + '" aria-label="Copy">' + I.copy + "</button>" : "") +
+        '<button class="act" data-act="ask:again" data-id="' + esc(u.id) + '" aria-label="' + t("askui.turn.retry") + '">' + I.retry + "</button>" +
+        (text ? '<button class="act" data-act="ask:copy" data-text="' + esc(plainText(text)) + '" aria-label="' + t("askui.turn.copy") + '">' + I.copy + "</button>" : "") +
         '<span class="info">' + esc(info) + "</span></div>";
     }
     return h;
@@ -796,7 +819,7 @@ export function askFeature(ctx) {
     if (L.q != null) h += '<div class="ak-qwrap"><div class="ak-q">' + sentChips(L.attach) + esc(L.q) + "</div></div>";
     h += trailHTML("live", L.calls, {open: st.trailOpen.has("live"), outs: st.outs, running: true, limit: L.limit});
     if (L.text) h += '<div class="ak-a">' + mdHTML(L.text, cardsIn(L.calls.map((c) => c.result)), true) + "</div>";
-    const word = L.retry ? "Provider busy: trying again in " + L.retry.secs + " s (try " + L.retry.attempt + ")" : L.status || L.word;
+    const word = L.retry ? t("askui.retry.busy", {secs: L.retry.secs, attempt: L.retry.attempt}) : L.status || L.word;
     h += '<div class="ak-think" role="status">' + DMARK + '<span class="w" data-key="' + esc(word) + '">' + esc(word) + "…</span></div>";
     return h;
   }
@@ -808,78 +831,78 @@ export function askFeature(ctx) {
     const rows = leaf ? pathTo(leaf) : [];
     const ts = turns(rows);
     if (!ts.length && !L) {
-      h += '<div class="ak-empty"><div class="k">Ask</div><p>Questions about cards, rulings, your decks and your games.<br>' +
-        "Answers use the app's card data and your history.</p></div>";
+      h += '<div class="ak-empty"><div class="k">' + t("askui.empty.title") + '</div><p>' + t("askui.empty.lead") + "<br>" +
+        t("askui.empty.note") + "</p></div>";
       if (st.settings && !st.err) {
-        h += '<div class="ak-sugg">' + SUGGEST.map(([q, d]) => '<button data-act="ask:sugg" data-q="' + esc(q) + '">' + esc(q) +
-          "<span>" + d + "</span></button>").join("") + "</div>";
+        h += '<div class="ak-sugg">' + SUGGEST.map(([q, d]) => '<button data-act="ask:sugg" data-q="' + esc(t(q)) + '">' + esc(t(q)) +
+          "<span>" + t(d) + "</span></button>").join("") + "</div>";
       }
     }
-    ts.forEach((t, i) => { h += '<div class="ak-turn" data-key="' + esc(t.user.id) + '">' + turnHTML(t, i === ts.length - 1, L && L.q == null && L.base === t.user.id) + "</div>"; });
+    ts.forEach((turn, i) => { h += '<div class="ak-turn" data-key="' + esc(turn.user.id) + '">' + turnHTML(turn, i === ts.length - 1, L && L.q == null && L.base === turn.user.id) + "</div>"; });
     if (L) h += '<div class="ak-turn" data-key="live">' + liveHTML(L) + "</div>";
     if (st.err) h += errHTML(st.err);
-    if (st.chat && !L && st.chat.head == null && st.rows.length) h += '<p class="ak-help">This chat was moved back to its start: ask again.</p>';
+    if (st.chat && !L && st.chat.head == null && st.rows.length) h += '<p class="ak-help">' + t("askui.chat.restarted") + "</p>";
     return h + "</div>";
   }
 
   function listHTML() {
     const q = st.q.trim().toLowerCase();
     const chats = (st.chats || []).filter((c) => !q || (c.title || "").toLowerCase().includes(q));
-    let h = '<div class="ak-list"><label class="ak-search">' + '<span class="sr-only">Search chats</span><input id="akq" type="search" placeholder="Search chats" value="' +
+    let h = '<div class="ak-list"><label class="ak-search">' + '<span class="sr-only">' + t("askui.chat.search") + '</span><input id="akq" type="search" placeholder="' + t("askui.chat.search") + '" value="' +
       esc(st.q) + '" autocomplete="off"></label>';
-    if (st.chats === null) h += '<p class="ak-help">Loading chats…</p>';
-    else if (!chats.length) h += '<p class="ak-help">' + (q ? "No chat matches." : "No chats yet: ask something and it is kept here.") + "</p>";
+    if (st.chats === null) h += '<p class="ak-help">' + t("askui.chat.loading") + "</p>";
+    else if (!chats.length) h += '<p class="ak-help">' + (q ? t("askui.chat.no_match") : t("askui.chat.none")) + "</p>";
     const day = (s) => (s || "").slice(0, 10);
     const today = new Date().toISOString().slice(0, 10);
     let grp = null;
     for (const c of chats) {
-      const g = day(c.updated) === today ? "Today" : "Earlier";
+      const g = day(c.updated) === today ? t("askui.chat.today") : t("askui.chat.earlier");
       if (g !== grp) { grp = g; h += '<div class="ak-grp">' + g + "</div>"; }
-      const tok = c.tokens ? (c.tokens >= 1000 ? (c.tokens / 1000).toFixed(1) + "k" : c.tokens) + " tokens" : "";
+      const tok = c.tokens ? t("askui.chat.tokens", {n: c.tokens >= 1000 ? (c.tokens / 1000).toFixed(1) + "k" : c.tokens}) : "";
       const armed = st.delArm === c.id;
       h += '<div class="ak-chat' + (st.chat && st.chat.id === c.id ? " sel" : "") + '"><button class="open" data-act="ask:open" data-id="' + esc(c.id) +
-        '"><span class="ti">' + esc(c.title || "Chat") + '</span><span class="mi">' + esc([c.model, tok].filter(Boolean).join(" · ")) +
-        (st.running === c.id ? ' · <span class="live">answering</span>' : "") + "</span></button>" +
+        '"><span class="ti">' + esc(c.title || t("askui.chat.one")) + '</span><span class="mi">' + esc([c.model, tok].filter(Boolean).join(" · ")) +
+        (st.running === c.id ? ' · <span class="live">' + t("askui.chat.answering") + "</span>" : "") + "</span></button>" +
         '<button class="del' + (armed ? " arm" : "") + '" data-act="ask:del" data-id="' + esc(c.id) + '" aria-label="' +
-        (armed ? "Tap again to delete" : "Delete chat") + '">' + (armed ? "Delete?" : I.trash) + "</button></div>";
+        (armed ? t("askui.chat.delete_again") : t("askui.chat.delete")) + '">' + (armed ? t("askui.chat.delete_armed") : I.trash) + "</button></div>";
     }
     return h + "</div>";
   }
 
   function settingsHTML() {
     const s = st.settings;
-    let h = '<div class="ak-set"><div class="ak-sh"><button class="ak-ibtn" data-act="ask:back" aria-label="Back to the chat">' + I.back +
-      "</button><h2>Ask settings</h2></div>";
-    if (!s) return h + '<p class="ak-help">Loading…</p></div>';
-    h += '<p class="ak-help">Ask uses your own AI provider. Keys stay in this device\'s keychain and are never shown again.</p>';
+    let h = '<div class="ak-set"><div class="ak-sh"><button class="ak-ibtn" data-act="ask:back" aria-label="' + t("askui.settings.back") + '">' + I.back +
+      "</button><h2>" + t("askui.settings.title") + "</h2></div>";
+    if (!s) return h + '<p class="ak-help">' + t("askui.settings.loading") + "</p></div>";
+    h += '<p class="ak-help">' + t("askui.settings.intro") + "</p>";
     if (s.key_store && !s.key_store.persistent) {
-      h += errHTML({message: "No keychain found on this device: a key you add lasts only until the app closes.", action: "none"});
+      h += errHTML({message: t("askui.settings.no_keychain"), action: "none"});
     }
-    h += '<div class="ak-sec" id="ak-provs">Provider</div><div role="ak-radiogroup" aria-labelledby="ak-provs">';
+    h += '<div class="ak-sec" id="ak-provs">' + t("askui.settings.provider") + '</div><div role="ak-radiogroup" aria-labelledby="ak-provs">';
     for (const p of s.presets || []) {
       const on = p.id === s.preset;
       h += '<button class="ak-prov" role="radio" aria-checked="' + on + '" data-act="ask:preset" data-preset="' + esc(p.id) + '"><span class="ak-radio' +
         (on ? " on" : "") + '"></span><span><span class="pn">' + esc(p.name) + '</span><span class="pd">' + esc(p.note || "") + '</span></span><span class="kh">' +
-        (p.key ? "key " + esc(p.key) : p.needs_key ? "no key" : "") + "</span></button>";
+        (p.key ? esc(t("askui.settings.key_now", {key: p.key})) : p.needs_key ? t("askui.settings.no_key") : "") + "</span></button>";
     }
     h += "</div>";
     const p = presetOf(s.preset);
     if (p) {
       h += '<div class="ak-sec">' + esc(p.name) + "</div>";
       if (p.id === "custom") {
-        h += '<label class="ak-field"><span class="fl">Address (OpenAI-compatible, e.g. http://192.0.2.20:11434/v1)</span><input id="akbase" type="url" value="' +
-          esc(s.base_url || "") + '" autocomplete="off" spellcheck="false"></label><div class="ak-rowbtns"><button class="ak-btn" data-act="ask:baseurl">Save address</button></div>';
+        h += '<label class="ak-field"><span class="fl">' + t("askui.settings.address") + '</span><input id="akbase" type="url" value="' +
+          esc(s.base_url || "") + '" autocomplete="off" spellcheck="false"></label><div class="ak-rowbtns"><button class="ak-btn" data-act="ask:baseurl">' + t("askui.settings.save_address") + "</button></div>";
       }
       if (p.needs_key || p.id === "custom") {
-        h += '<label class="ak-field"><span class="fl">' + (p.key ? "Replace the key (now " + esc(p.key) + ")" : "API key") +
-          '</span><input id="akkey" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the key"></label>' +
-          '<div class="ak-rowbtns"><button class="ak-btn pri" data-act="ask:keyset" data-preset="' + esc(p.id) + '">Save key</button>' +
-          (p.key ? '<button class="ak-btn" data-act="ask:keydel" data-preset="' + esc(p.id) + '">Remove key</button>' : "") + "</div>";
-        if (p.keys_url) h += '<p class="ak-help">Get a key at <a href="' + esc(p.keys_url) + '" rel="noopener noreferrer">' + esc(p.keys_url.replace(/^https?:\/\//, "")) + "</a></p>";
+        h += '<label class="ak-field"><span class="fl">' + (p.key ? t("askui.settings.replace_key", {key: p.key}) : t("askui.settings.api_key")) +
+          '</span><input id="akkey" type="password" autocomplete="off" spellcheck="false" placeholder="' + t("askui.settings.paste_key") + '"></label>' +
+          '<div class="ak-rowbtns"><button class="ak-btn pri" data-act="ask:keyset" data-preset="' + esc(p.id) + '">' + t("askui.settings.save_key") + "</button>" +
+          (p.key ? '<button class="ak-btn" data-act="ask:keydel" data-preset="' + esc(p.id) + '">' + t("askui.settings.remove_key") + "</button>" : "") + "</div>";
+        if (p.keys_url) h += '<p class="ak-help">' + t("askui.settings.get_key") + ' <a href="' + esc(p.keys_url) + '" rel="noopener noreferrer">' + esc(p.keys_url.replace(/^https?:\/\//, "")) + "</a></p>";
       }
       if (st.keyMsg) h += '<p class="ak-help ' + (st.keyMsg.err ? "bad" : "good") + '" role="status">' + esc(st.keyMsg.err || st.keyMsg.ok) + "</p>";
-      h += '<div class="ak-sec">Model</div><button class="ak-field btnf" data-act="ask:model"><span>' + esc(s.model || "Pick a model") +
-        '</span><span class="r">Change</span></button>';
+      h += '<div class="ak-sec">' + t("askui.settings.model") + '</div><button class="ak-field btnf" data-act="ask:model"><span>' + esc(s.model || t("askui.model.pick")) +
+        '</span><span class="r">' + t("askui.settings.change") + "</span></button>";
     }
     return h + "</div>";
   }
@@ -888,25 +911,25 @@ export function askFeature(ctx) {
   function provState(p) {
     if (p.id === "device") {
       const ready = ((st.device && st.device.models) || []).filter((m) => m.state === "ready").map((m) => m.name);
-      return ready.length ? ready.join(", ") + " installed" : "Runs on your phone: download a model first";
+      return ready.length ? t("askui.provider.installed", {models: ready.join(", ")}) : t("askui.provider.download_first");
     }
-    if (p.id === "custom") return st.settings && st.settings.base_url ? st.settings.base_url : "Any OpenAI-compatible address";
-    return p.needs_key ? (p.key ? "Key saved" : "No key yet") : "No key needed";
+    if (p.id === "custom") return st.settings && st.settings.base_url ? st.settings.base_url : t("askui.provider.any_address");
+    return p.needs_key ? (p.key ? t("askui.provider.key_saved") : t("askui.provider.no_key")) : t("askui.provider.key_not_needed");
   }
   function providerHTML() {
     const s = st.settings || {};
     const q = (st.provQ || "").trim().toLowerCase();
     const list = (s.presets || []).filter((p) => !q || (p.name + " " + (p.note || "")).toLowerCase().includes(q));
-    let h = '<div class="ak-scrim" data-act="ask:closesheet"></div><div class="ak-bsheet" role="dialog" aria-modal="true" aria-label="Provider" data-close="ask:provback">' +
-      '<div class="grab"></div><h2>Provider</h2><label class="ak-search ak-asearch"><span class="sr-only">Search providers</span><input id="akprovq" type="search" placeholder="Search providers" value="' +
+    let h = '<div class="ak-scrim" data-act="ask:closesheet"></div><div class="ak-bsheet" role="dialog" aria-modal="true" aria-label="' + t("askui.provider.head") + '" data-close="ask:provback">' +
+      '<div class="grab"></div><h2>' + t("askui.provider.head") + '</h2><div class="sh-body"><label class="ak-search ak-asearch"><span class="sr-only">' + t("askui.provider.search") + '</span><input id="akprovq" type="search" placeholder="' + t("askui.provider.search") + '" value="' +
       esc(st.provQ || "") + '" autocomplete="off" spellcheck="false"></label><div class="ak-models">';
-    if (!list.length) h += '<p class="ak-help">No provider matches “' + esc(st.provQ) + "”.</p>";
+    if (!list.length) h += '<p class="ak-help">' + esc(t("askui.provider.no_match", {q: st.provQ})) + "</p>";
     for (const p of list) {
       const on = p.id === st.sheetPreset;
       h += '<button class="ak-mrow" data-act="ask:ptab" data-preset="' + esc(p.id) + '" aria-pressed="' + on + '"><span class="ak-radio' + (on ? " on" : "") +
-        '"></span><span><span class="mn">' + esc(p.name) + '</span><span class="ml">' + esc(provState(p) + (p.note && p.needs_key ? " · " + p.note : "")) + "</span></span></button>";
+        '"></span><span><span class="mn">' + esc(p.name) + '</span><span class="ml">' + esc(p.note && p.needs_key ? t("askui.provider.state_note", {state: provState(p), note: p.note}) : provState(p)) + "</span></span></button>";
     }
-    return h + "</div></div>";
+    return h + "</div></div></div>";
   }
 
   function sheetHTML() {
@@ -915,79 +938,81 @@ export function askFeature(ctx) {
     if (st.sheet.attach) return attachSheetHTML(st.sheet, st.attach.length >= MAX_ATTACH, st.attach.some((x) => x.kind === "photo"));
     if (st.sheet.find) {
       const f = st.sheet;
-      let h = '<div class="ak-scrim" data-act="ask:closesheet"></div><div class="ak-bsheet" role="dialog" aria-modal="true" aria-label="Which card" data-close="ask:closesheet">' +
-        '<div class="grab"></div><h2>Which card is “' + esc(f.find) + '”?</h2><p class="ak-help">The answer named a card that is not an exact card name. Pick it to see its details.</p><div class="ak-models">';
+      let h = '<div class="ak-scrim" data-act="ask:closesheet"></div><div class="ak-bsheet" role="dialog" aria-modal="true" aria-label="' + t("askui.find.head") + '" data-close="ask:closesheet">' +
+        '<div class="grab"></div><h2>' + esc(t("askui.find.title", {name: f.find})) + '</h2><div class="sh-body"><p class="ak-help">' + t("askui.find.note") + '</p><div class="ak-models">';
       if (f.err) h += errHTML({message: f.err, action: "none"});
-      else if (f.rows === null) h += '<div class="ak-think">' + DMARK + '<span class="w">Searching the cards…</span></div>';
-      else if (!f.rows.length) h += '<p class="ak-help">No card matches “' + esc(f.find) + '”.</p>';
+      else if (f.rows === null) h += '<div class="ak-think">' + DMARK + '<span class="w">' + t("askui.attach.searching_cards") + "</span></div>";
+      else if (!f.rows.length) h += '<p class="ak-help">' + esc(t("askui.attach.no_card", {q: f.find})) + "</p>";
       for (const r of f.rows || []) {
         h += '<button class="ak-mrow" data-act="ask:card" data-code="' + r.code + '"><span><span class="mn">' + esc(r.name) +
           '</span><span class="ml">' + esc(r.line || "") + "</span></span></button>";
       }
-      return h + "</div></div>";
+      return h + "</div></div></div>";
     }
     if (st.sheet.menu) {
       const r = byId().get(st.sheet.menu);
       if (!r) return "";
-      return '<div class="ak-scrim" data-act="ask:closesheet"></div><div class="ak-bsheet" role="menu" aria-label="Your question" data-close="ask:closesheet">' +
-        '<div class="grab"></div><button role="menuitem" data-act="ask:editq" data-id="' + esc(r.id) + '">' + I.edit +
-        "Edit and ask again<span>keeps this version: switch with ‹ ›</span></button>" +
-        '<button role="menuitem" data-act="ask:copy" data-text="' + esc(r.body.content || "") + '">' + I.copy + "Copy</button></div>";
+      return '<div class="ak-scrim" data-act="ask:closesheet"></div><div class="ak-bsheet" role="menu" aria-label="' + t("askui.menu.question") + '" data-close="ask:closesheet">' +
+        '<div class="grab"></div><div class="sh-body"><button role="menuitem" data-act="ask:editq" data-id="' + esc(r.id) + '">' + I.edit +
+        t("askui.menu.edit") + '<span>' + t("askui.menu.edit_hint") + "</span></button>" +
+        '<button role="menuitem" data-act="ask:copy" data-text="' + esc(r.body.content || "") + '">' + I.copy + t("askui.menu.copy") + "</button></div></div>";
     }
     const s = st.settings;
-    let h = '<div class="ak-scrim" data-act="ask:closesheet"></div><div class="ak-bsheet" role="dialog" aria-modal="true" aria-label="Model" data-close="ask:closesheet"><div class="grab"></div><h2>Model</h2>';
-    if (!s) return h + '<p class="ak-help">Loading…</p></div>';
+    let h = '<div class="ak-scrim" data-act="ask:closesheet"></div><div class="ak-bsheet" role="dialog" aria-modal="true" aria-label="' + t("askui.model.head") + '" data-close="ask:closesheet"><div class="grab"></div><h2>' + t("askui.model.head") + '</h2><div class="sh-body">';
+    if (!s) return h + '<p class="ak-help">' + t("askui.settings.loading") + "</p></div></div>";
     // The provider is a select row opening a searchable picker, not pills (user, 2026-11-15: "a selection menu with
     // search in case we add many more providers"; mocks model-provider / provider-pick).
     const cur = presetOf(st.sheetPreset);
-    h += '<button class="ak-prow" data-act="ask:provider" aria-haspopup="dialog" aria-label="Provider: ' + esc(cur ? cur.name : "none") +
-      '. Change"><span class="pk">Provider</span><span class="pv"><span class="pn">' + esc(cur ? cur.name : "Pick a provider") +
+    h += '<button class="ak-prow" data-act="ask:provider" aria-haspopup="dialog" aria-label="' + esc(t("askui.model.provider_aria", {name: cur ? cur.name : t("askui.model.none_yet")})) +
+      '"><span class="pk">' + t("askui.model.provider") + '</span><span class="pv"><span class="pn">' + esc(cur ? cur.name : t("askui.model.pick_provider")) +
       '</span><span class="ps">' + esc(cur ? provState(cur) : "") + "</span></span>" + I.next + "</button>";
-    if (st.sheetPreset === "device") return h + deviceHTML(s) + "</div>";
+    if (st.sheetPreset === "device") return h + deviceHTML(s) + "</div></div>";
     const p = presetOf(st.sheetPreset);
     const m = st.models[st.sheetPreset] || {};
     h += '<div class="ak-models">';
-    if (p && p.needs_key && !p.key) h += errHTML({message: "No " + p.name + " key yet: add it in Settings", action: "add_key"});
-    else if (m.pending) h += '<div class="ak-think">' + DMARK + '<span class="w">Fetching the model list…</span></div>';
+    if (p && p.needs_key && !p.key) h += errHTML({message: t("askui.model.no_key", {provider: p.name}), action: "add_key"});
+    else if (m.pending) h += '<div class="ak-think">' + DMARK + '<span class="w">' + t("askui.model.fetching") + "</span></div>";
     else if (m.err) h += errHTML(m.err);
     for (const name of m.list || []) {
       const on = s.preset === st.sheetPreset && s.model === name;
       h += '<button class="ak-mrow" data-act="ask:pick" data-preset="' + esc(st.sheetPreset) + '" data-model="' + esc(name) + '" aria-pressed="' + on +
         '"><span class="ak-radio' + (on ? " on" : "") + '"></span><span class="mn">' + esc(name) + "</span>" +
-        (p && name === p.default_model ? '<span class="badge">default</span>' : "") + "</button>";
+        (p && name === p.default_model ? '<span class="badge">' + t("askui.model.default") + "</span>" : "") + "</button>";
     }
-    h += '</div><label class="ak-field"><span class="fl">Or type a model name</span><span class="ak-inrow"><input id="akmodel" autocomplete="off" spellcheck="false" placeholder="' +
-      esc((p && p.default_model) || "model id") + '"><button class="ak-btn" data-act="ask:pickother">Use</button></span></label>' +
-      '<button class="ak-btn wide" data-act="ask:settings">' + I.key + "Providers and keys</button></div>";
+    h += '</div><label class="ak-field"><span class="fl">' + t("askui.model.type_name") + '</span><span class="ak-inrow"><input id="akmodel" autocomplete="off" spellcheck="false" placeholder="' +
+      esc((p && p.default_model) || t("askui.model.id")) + '"><button class="ak-btn" data-act="ask:pickother">' + t("askui.model.use") + "</button></span></label>" +
+      '<button class="ak-btn wide" data-act="ask:settings">' + I.key + t("askui.model.providers_keys") + "</button></div></div>";
     return h;
   }
 
   // On this device (mocks local-check / local-downloading): the phone check, each model with its download, Wi-Fi only.
   function deviceHTML(s) {
     const d = st.device;
-    if (!d) return '<div class="ak-think">' + DMARK + '<span class="w">Checking this phone…</span></div>';
+    if (!d) return '<div class="ak-think">' + DMARK + '<span class="w">' + t("askui.device.checking") + "</span></div>";
     const c = d.device || {};
     const gb = (b) => (b / 1e9).toFixed(1);
-    const row = (ok, t) => '<div class="dr ' + (ok ? "ok" : "no") + '">' + (ok ? I.check : I.warn) + "<span>" + esc(t) + "</span></div>";
-    let h = '<div class="ak-dcheck"><div class="dh">This phone' + (c.model ? " · " + esc(c.model) : "") + "</div>";
-    h += row(c.gpu, c.gpu ? "GPU: OpenCL found: Gemma runs on the GPU" : "GPU: no OpenCL driver found: Gemma cannot run on this phone. Keep a cloud provider");
-    if (c.memory) h += row(c.memory >= 6e9, "Memory: " + Math.round(c.memory / 1e9) + " GB (E4B needs about 4 GB while it answers)");
-    if (c.free != null) h += row(c.free >= 5e9, "Storage: " + gb(c.free) + " GB free");
+    const row = (ok, text) => '<div class="dr ' + (ok ? "ok" : "no") + '">' + (ok ? I.check : I.warn) + "<span>" + esc(text) + "</span></div>";
+    let h = '<div class="ak-dcheck"><div class="dh">' + (c.model ? esc(t("askui.device.this_phone_model", {model: c.model})) : t("askui.device.this_phone")) + "</div>";
+    h += row(c.gpu, c.gpu ? t("askui.device.gpu_ok") : t("askui.device.gpu_missing"));
+    if (c.memory) h += row(c.memory >= 6e9, t("askui.device.memory", {gb: Math.round(c.memory / 1e9)}));
+    if (c.free != null) h += row(c.free >= 5e9, t("askui.device.storage", {gb: gb(c.free)}));
     h += "</div>";
+    if (st.devReport) h += reportCardHTML(st.devReport, "delete",
+      [["ask:assetreportclose", t("storage.expired.close")]]);
     if (st.devErr) h += errHTML({message: st.devErr.message, action: "none"});
     for (const m of d.models || []) {
       const on = s.preset === "device" && s.model === m.id;
       const ready = m.state === "installed";
       const pct = m.total ? Math.floor((100 * m.bytes) / m.total) : 0;
-      let sub = esc(gb(m.total)) + " GB · " + esc(m.note);
-      if (m.state === "downloading") sub = gb(m.bytes) + " of " + gb(m.total) + " GB";
-      else if (m.state === "waiting_wifi") sub = gb(m.bytes) + " of " + gb(m.total) + " GB · waiting for Wi-Fi";
-      else if (m.state === "paused") sub = "Paused at " + gb(m.bytes) + " of " + gb(m.total) + " GB";
+      let sub = esc(t("askui.device.size_note", {gb: gb(m.total), note: m.note}));
+      if (m.state === "downloading") sub = esc(t("askui.device.progress", {done: gb(m.bytes), total: gb(m.total)}));
+      else if (m.state === "waiting_wifi") sub = esc(t("askui.device.waiting_wifi", {done: gb(m.bytes), total: gb(m.total)}));
+      else if (m.state === "paused") sub = esc(t("askui.device.paused", {done: gb(m.bytes), total: gb(m.total)}));
       const btn = (dv, label) => '<button class="ak-btn" data-act="ask:dev" data-do="' + dv + '" data-model="' + esc(m.id) + '">' + label + "</button>";
-      const act = ready ? btn("remove", "Remove") : m.state === "downloading" || m.state === "waiting_wifi" ? btn("pause", "Pause")
-        : c.gpu ? btn("download", m.state === "paused" || m.error ? "Resume" : "Download") : "";
-      const name = '<span class="mn">' + esc(m.name) + (ready ? '<span class="badge">installed</span>' : "") + "</span>";
-      const bar = m.bytes && !ready ? '<span class="ak-bar" role="progressbar" aria-label="' + esc(m.name) + ' download" aria-valuenow="' + pct +
+      const act = ready ? btn("remove", t("askui.device.remove")) : m.state === "downloading" || m.state === "waiting_wifi" ? btn("pause", t("askui.device.pause"))
+        : c.gpu ? btn("download", m.state === "paused" || m.error ? t("askui.device.resume") : t("askui.device.download")) : "";
+      const name = '<span class="mn">' + esc(m.name) + (ready ? '<span class="badge">' + t("askui.device.installed") + "</span>" : "") + "</span>";
+      const bar = m.bytes && !ready ? '<span class="ak-bar" role="progressbar" aria-label="' + esc(t("askui.device.download_aria", {name: m.name})) + '" aria-valuenow="' + pct +
         '" aria-valuemin="0" aria-valuemax="100"><i style="width:' + pct + '%"></i></span>' : "";
       h += '<div class="ak-mrow dev">' + (ready ? '<button class="ak-pick" data-act="ask:pick" data-preset="device" data-model="' + esc(m.id) +
         '" aria-pressed="' + on + '"><span class="ak-radio' + (on ? " on" : "") + '"></span>' : '<span class="ak-pick">') +
@@ -995,30 +1020,30 @@ export function askFeature(ctx) {
       if (m.error) h += errHTML({message: m.error, action: "none"});
     }
     h += '<button class="ak-mrow ak-tog" role="switch" aria-checked="' + !!d.wifi_only + '" data-act="ask:dev" data-do="wifi">' +
-      '<span class="mn">Download on Wi-Fi only</span><span class="sw' + (d.wifi_only ? " on" : "") + '"><i></i></span></button>';
-    h += '<p class="ak-help">Runs on your phone. The first question after a while loads Gemma on the GPU (about 20 s).</p>';
+      '<span class="mn">' + t("askui.device.wifi_only") + '</span><span class="sw' + (d.wifi_only ? " on" : "") + '"><i></i></span></button>';
+    h += '<p class="ak-help">' + t("askui.device.note") + "</p>";
     return h;
   }
 
   function composerHTML() {
     const busy = !!st.running;
-    const editing = st.edit ? '<div class="ak-editing">Editing your question: the old version and its answer stay ' +
-      '<button class="ak-link" data-act="ask:canceledit">Cancel</button></div>' : "";
+    const editing = st.edit ? '<div class="ak-editing">' + t("askui.composer.editing") + ' ' +
+      '<button class="ak-link" data-act="ask:canceledit">' + t("askui.composer.cancel") + "</button></div>" : "";
     // Always in the thread, shown by the scroll listener without a render (see "scroll" below).
-    const jump = st.view === "thread" ? '<button class="ak-jump" data-act="ask:bottom" aria-label="Jump to the latest message"' +
+    const jump = st.view === "thread" ? '<button class="ak-jump" data-act="ask:bottom" aria-label="' + t("askui.composer.jump") + '"' +
       (st.up ? "" : " hidden") + ">" + I.down + "</button>" : "";
     const chips = st.attach.length ? '<div class="ak-att">' + st.attach.map((x, i) => chipHTML(x, i, x.thumb)).join("") + "</div>" : "";
     // The model in use, under the question (user 2026-11-16: "add the pill for the model selection like in the attached
     // figure, that makes it more intuitive which model is being used and how to change it").
     const s = st.settings;
-    const model = s ? '<button class="ak-model" data-act="ask:model" aria-haspopup="dialog" aria-label="Model: ' + esc(modelLine()) + ', change">' +
-      '<span>' + esc(s.model || "Pick a model") + "</span>" + I.down + "</button>" : "";
+    const model = s ? '<button class="ak-model" data-act="ask:model" aria-haspopup="dialog" aria-label="' + esc(t("askui.composer.model_aria", {model: modelLine()})) + '">' +
+      '<span>' + esc(s.model || t("askui.model.pick")) + "</span>" + I.down + "</button>" : "";
     return '<div class="ak-composer" data-feature="ask">' + jump + editing + '<div class="ak-box">' + chips + model +
-      '<button class="ak-plus" data-act="ask:attach" aria-haspopup="dialog" aria-label="Attach a deck, game, card or photo">' + I.plus + "</button>" +
-      '<label class="sr-only" for="akin">Ask</label>' +
-      '<textarea id="akin" rows="1" placeholder="Ask about cards" enterkeyhint="send">' + esc(st.draft) + "</textarea>" +
-      (busy ? '<button class="ak-send stop" data-act="ask:stop" aria-label="Stop the answer">' + I.stop + "</button>"
-        : '<button class="ak-send" data-act="ask:send" aria-label="Send"' + (st.draft.trim() || st.attach.length ? "" : " disabled") + ">" + I.send + "</button>") + "</div></div>";
+      '<button class="ak-plus" data-act="ask:attach" aria-haspopup="dialog" aria-label="' + t("askui.composer.attach") + '">' + I.plus + "</button>" +
+      '<label class="sr-only" for="akin">' + t("askui.composer.ask") + "</label>" +
+      '<textarea id="akin" rows="1" placeholder="' + t("askui.composer.placeholder") + '" enterkeyhint="send">' + esc(st.draft) + "</textarea>" +
+      (busy ? '<button class="ak-send stop" data-act="ask:stop" aria-label="' + t("askui.composer.stop") + '">' + I.stop + "</button>"
+        : '<button class="ak-send" data-act="ask:send" aria-label="' + t("askui.composer.send") + '"' + (st.draft.trim() || st.attach.length ? "" : " disabled") + ">" + I.send + "</button>") + "</div></div>";
   }
 
   return {
@@ -1054,7 +1079,7 @@ export function askFeature(ctx) {
     // The scrolling part of the tab, the composer under it, and the sheet over it.
     panelHTML() {
       const body = st.view === "settings" ? settingsHTML() : st.view === "list" ? listHTML() : threadHTML();
-      return '<div data-feature="ask" class="ak">' + (st.view === "settings" ? "" : headHTML()) + body + "</div>";
+      return '<div data-feature="ask" class="ak">' + (st.view === "settings" ? "" : headHTML()) + body + deviceFlow.html() + "</div>";
     },
     footHTML: () => (st.view === "thread" ? composerHTML() : ""),
     sheetHTML: () => '<div data-feature="ask">' + sheetHTML() + "</div>",
@@ -1062,11 +1087,14 @@ export function askFeature(ctx) {
     viewOpen: () => st.view !== "thread",
     // Android back: the sheet, then Settings or the chat list.
     back() {
+      if (deviceFlow.isOpen) { deviceFlow.close(); return true; }
       if (st.sheet === "provider") { openModels(st.sheetPreset); return true; }
       if (st.sheet) { st.sheet = null; return true; }
       if (st.view !== "thread") { st.view = "thread"; return true; }
       return false;
     },
+    assetOpen: () => deviceFlow.isOpen,
+    closeAssetFlow() { if (deviceFlow.isOpen) deviceFlow.close(); },
     // Keep the thread at the bottom while an answer streams (unless the user scrolled up to read).
     following: () => st.view === "thread" && !!st.live,
   };

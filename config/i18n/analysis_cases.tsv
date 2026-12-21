@@ -1,0 +1,48 @@
+key	args	en
+ask.analysis.board_note	{"seat":0}	the turn-1 player's field as seat 0 sees it; a card that is not public has no code
+ask.analysis.criterion.1	{}	every activation window on the opponent's turn was used
+ask.analysis.criterion.2	{}	the last activation was followed by a chain window that offered no activation
+ask.analysis.criterion.3	{"prev":8000,"now":6800}	first own-turn LP loss (8000 -> 6800)
+ask.analysis.criterion.4	{}	the main phase ended while a summon or a hand activation was legal
+ask.analysis.criterion.5	{}	the decision is shown, not judged
+ask.analysis.decide	{"window":"own_main","n":3,"picks":"-"}	decides: own_main (3 options), picks -
+ask.analysis.decide	{"window":"own_main","n":3,"picks":"activate #100 + summon #200"}	decides: own_main (3 options), picks activate #100 + summon #200
+ask.analysis.line.activate	{"card":0,"link":1}	activates a hidden card (chain 1)
+ask.analysis.line.activate	{"card":100,"link":1}	activates #100 (chain 1)
+ask.analysis.line.attack	{"card":0,"target":200}	a hidden card attacks #200
+ask.analysis.line.attack	{"card":100,"target":0}	#100 attacks a hidden card
+ask.analysis.line.attack	{"card":100,"target":200}	#100 attacks #200
+ask.analysis.line.chain_resolve	{"link":2}	chain link 2 resolves
+ask.analysis.line.damage	{"n":1200,"seat":1}	1200 damage to seat 1
+ask.analysis.line.damage_from	{"n":1200,"seat":1,"card":200}	1200 damage to seat 1 from #200
+ask.analysis.line.draws	{"seat":0,"n":1}	seat 0 draws 1
+ask.analysis.line.draws_hidden	{"seat":1,"n":2}	seat 1 draws 2 (codes hidden)
+ask.analysis.line.flipsummon	{"card":100}	flip summons #100
+ask.analysis.line.lp_becomes	{"seat":0,"lp":6800}	seat 0 LP becomes 6800
+ask.analysis.line.no_source	{"said":{"msg":"ask.analysis.line.damage","args":{"n":1200,"seat":1}}}	1200 damage to seat 1 (the message names no source)
+ask.analysis.line.no_source	{"said":{"msg":"ask.analysis.line.pays","args":{"seat":0,"n":500}}}	seat 0 pays 500 LP (the message names no source)
+ask.analysis.line.no_source_while	{"said":{"msg":"ask.analysis.line.damage","args":{"n":1200,"seat":1}},"card":200}	1200 damage to seat 1 (the message names no source; it happened while #200 was resolving or had just been used)
+ask.analysis.line.pays	{"seat":0,"n":500}	seat 0 pays 500 LP
+ask.analysis.line.recovers	{"seat":1,"n":500}	seat 1 recovers 500 LP
+ask.analysis.line.set	{"card":0}	sets a set card
+ask.analysis.line.set	{"card":100}	sets #100
+ask.analysis.line.spsummon	{"card":100}	special summons #100
+ask.analysis.line.summon	{"card":0}	summons a hidden card
+ask.analysis.line.summon	{"card":100}	summons #100
+ask.analysis.line.wins	{"seat":1}	seat 1 wins
+ask.analysis.lp_source_note	{}	a source is named only when the damage message carries one
+ask.analysis.step.response	{"k":3}	at response 3
+ask.analysis.step.turn_end	{"turn":2}	after turn 2's last message
+ask.analysis.step.turn_start	{"turn":2}	before the first decision of turn 2
+ask.analysis.summary.activated	{"n":1,"cards":[100],"more":0,"name1":"#100"}	activated #100
+ask.analysis.summary.answered	{"n":0,"cards":[],"more":0,"other":"you","has":0,"hidden":1,"unseen":{"msg":"ask.analysis.summary.unseen","args":{"n":1}}}	you answered with 1 unseen card
+ask.analysis.summary.answered	{"n":1,"cards":[100],"more":0,"name1":"#100","other":"opponent","has":1,"hidden":0}	opponent answered with #100
+ask.analysis.summary.answered	{"n":2,"cards":[100,200],"more":0,"name1":"#100","name2":"#200","other":"you","has":1,"hidden":2,"unseen":{"msg":"ask.analysis.summary.unseen","args":{"n":2}}}	you answered with #100, #200, 2 unseen cards
+ask.analysis.summary.attacked	{"n":1}	attacked 1 time
+ask.analysis.summary.damage	{"n":2800}	dealt 2800 damage
+ask.analysis.summary.none	{}	No public plays.
+ask.analysis.summary.set	{"n":1}	set 1 card
+ask.analysis.summary.set	{"n":2}	set 2 cards
+ask.analysis.summary.summoned	{"n":2,"cards":[100,200],"more":0,"name1":"#100","name2":"#200"}	summoned #100, #200
+ask.analysis.summary.summoned	{"n":4,"cards":[100,200,300,400],"more":1,"name1":"#100","name2":"#200","name3":"#300"}	summoned #100, #200, #300 +1 more
+ask.analysis.summary.unseen	{"n":2}	2 unseen cards

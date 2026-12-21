@@ -16,7 +16,7 @@ from decklight.engine.duel import DuelConfig, Engine
 from decklight.engine.env import PyEnv
 from decklight.web.cues import build_cues
 from decklight.web.stats import DuelStats
-from decklight.web.view import build_events, build_prompt, build_view
+from decklight.web.view import attach, build_events, build_prompt, build_view, english
 
 # Narration-free log kinds in a video: the caption bar already says which
 # card was chosen / which position was picked, so these add nothing.
@@ -28,20 +28,34 @@ def _replay_log(env: PyEnv, since: int) -> list[dict]:
             if (e.get("kind") or "").lower() not in _DROP_LOG_KINDS]
 
 
-def _fallback_label(env: PyEnv, seat: int, index: int) -> str:
-    """A non-empty label when there is no multi-option prompt (singletons)."""
+def _fallback_english(env: PyEnv, seat: int, index: int) -> dict:
+    """A non-empty label plus its `{msg, args}` when there is no multi-option prompt (singletons)."""
+    fallback = english(f"Option {index}", "view.label.option_fallback", {"index": index})
     try:
         opt = env.opts[index]
     except (IndexError, AttributeError):
-        return f"Option {index}"
+        return fallback
     try:
-        from decklight.web.view import _effect, _label, _ref_card, _where
+        from decklight.web.view import _effect, _label_english, _prompt_kind, _ref_card, _where
 
         card = _ref_card(env, seat, opt.card)
         where = _where(opt.card, seat)
-        return _label(opt, card, where, _effect(opt)) or opt.kind.name
+        # The pending message still names the prompt kind when there is no multi-option prompt.
+        dec = env.pending_decision()
+        prompt_kind = _prompt_kind(dec.msg) if dec is not None else None
+        label = _label_english(opt, card, where, _effect(opt), seat, env.player, prompt_kind)
+        if label["text"]:
+            return label
+        kind = opt.kind.name.lower()
+        if kind:
+            return english(kind.upper(), "view.label.kind_upper", {"kind": kind})
+        return label
     except Exception:  # noqa: BLE001 -- never break a replay on a label
-        return getattr(opt.kind, "name", str(opt.kind))
+        return fallback
+
+
+def _fallback_label(env: PyEnv, seat: int, index: int) -> str:
+    return _fallback_english(env, seat, index)["text"]
 
 
 def replay_frames(
@@ -76,13 +90,19 @@ def replay_frames(
         seat = env.player
         prompt = build_prompt(env, seat, k)
         label = ""
+        label_msg = None
         if prompt is not None:
             for o in prompt["options"]:
                 if o["index"] == int(idx):
                     label = o["label"]
+                    if o.get("msg") is not None:
+                        label_msg = {"text": label, "msg": o["msg"], "args": o.get("args") or {}}
                     break
         if not label:
-            label = _fallback_label(env, seat, int(idx))
+            message = _fallback_english(env, seat, int(idx))
+            label = message["text"]
+            if message.get("msg") is not None:
+                label_msg = message
         view = build_view(env, 0, reveal_all=True)
         log = _replay_log(env, prev_len)
         cues, _ = build_cues(env, 0, since=prev_trace, reveal_all=True)
@@ -99,11 +119,13 @@ def replay_frames(
             "result": None,
             # Frame 0 is the title card: no caption bar over it. The first
             # decision's caption is still listed in the .frames.txt index.
-            "caption": None if k == 0 else {"actor": names[seat], "text": label},
+            "caption": None if k == 0 else attach({"actor": names[seat], "text": label}, label_msg or {}),
             "names": [n0, n1],
         }
         if k == 0:
-            frame["title"] = f"{n0} vs {n1} · seed {cfg.seed} · decklight"
+            frame["title"] = english(f"{n0} vs {n1} · seed {cfg.seed} · decklight",
+                                     "view.title.replay",
+                                     {"you": n0, "them": n1, "seed": int(cfg.seed)})
         frames.append(frame)
         prev_len = len(env.history)
         prev_trace = len(env.duel.trace)
@@ -136,7 +158,8 @@ def replay_frames(
             "stats": stats.stats_message(),
             "thinking": None,
             "result": {"winner": names[winner], "reason": reason},
-            "caption": {"actor": names[winner], "text": "Wins the duel"},
+            "caption": attach({"actor": names[winner], "text": "Wins the duel"},
+                              english("Wins the duel", "view.caption.win", {})),
             "names": [n0, n1],
         }
     )

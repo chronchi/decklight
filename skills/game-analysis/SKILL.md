@@ -5,7 +5,7 @@ description: Analyze Yu-Gi-Oh! decisions, duels, and replay samples from EDOPro 
 
 # Game analysis
 
-Work from a Decklight v2 match record and a named seat. Read the [replay evidence rules](references/replay-workflow.md). Use `decklight-analyze --help` or the available Ask tools. [Tool calls and source limits](references/tools.md) covers arguments, coverage, and truncated results.
+Work from a Decklight v2 match record and a named seat. Read the [replay evidence rules](references/replay-workflow.md). Use `decklight analyze --help` or the available Ask tools. [Tool calls and source limits](references/tools.md) covers arguments, coverage, and truncated results.
 
 1. **Freeze the key turns first.** Call `key-turns` (Ask `key_turns`) before `identify`, `timeline`, `metrics`, or another outcome-bearing read. If the user already supplied the result, disclose that. If no turns qualify, keep the empty selection.
 2. **Identify the record and read the timeline.** Collect source, kind, seat coverage, format, first player, and exact recorded end fields where available. Read the timeline for the selected turns. An event later in the game can establish what happened afterward.

@@ -19,7 +19,9 @@ ROOT = Path(__file__).resolve().parents[3]
 SCHEMA_PATH = ROOT / "docs" / "design" / "schemas" / "match-record-v2.json"
 IMPORTER = {"name": "decklight.analysis.records2", "version": "2"}
 WINDOWS = frozenset({"own_main", "battle", "own_chain", "opp_chain", "handtrap", "select", "yesno", "other"})
-END_KINDS = frozenset({"lp0", "win_msg", "surrender", "disconnect", "no_response", "deck_out", "turn_limit"})
+END_KINDS = frozenset(
+    {"lp0", "win_msg", "surrender", "disconnect", "no_response", "deck_out", "turn_limit", "incomplete"}
+)
 
 
 class RecordError(ValueError):

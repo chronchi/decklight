@@ -110,6 +110,7 @@ impl AppTools {
         let want_describe = args.get("mode").and_then(Value::as_str) == Some("describe");
         let mut note = None;
         let result = if want_describe && self.app.describe.state.installed() {
+            let _lease = self.app.assets.read_lease().map_err(|e| e.to_string())?;
             let emb = self.app.describe.embeddings().map_err(|e| format!("describe search unavailable: {e}"))?;
             let app = self.app.clone();
             index.search_describe(&text, &filters, 0, limit, &emb, |clause| {
@@ -228,6 +229,8 @@ impl AppTools {
     }
 
     fn my_stats(&self, args: &Value) -> Result<Value, String> {
+        let mut owner = self.app.storage.lock();
+        owner.ready(&self.app)?;
         let out = super::stats::my_stats(args, &self.app.records.root.join("index.sqlite"))?;
         // The record ids are for the app's block, not for the model.
         Ok(out["summary"].clone())
@@ -327,12 +330,12 @@ impl Tools for AppTools {
             "my_stats" => self.my_stats(args),
             "replay" => super::replay::replay(&self.app, args, cancel),
             "bot_view" => super::replay::bot_view(&self.app, args, cancel),
-            "board" => super::analysis::board(&self.app, args),
-            "belief" => super::analysis::belief(&self.app, args),
-            "timeline" => super::analysis::timeline(&self.app, args),
-            "decisions" => super::analysis::decisions(&self.app, args),
-            "game_metrics" => super::analysis::game_metrics(&self.app, args),
-            "key_turns" => super::analysis::key_turns(&self.app, args),
+            "board" => super::analysis::board(&self.app, args).map_err(|e| e.0.text),
+            "belief" => super::analysis::belief(&self.app, args).map_err(|e| e.0.text),
+            "timeline" => super::analysis::timeline(&self.app, args).map_err(|e| e.0.text),
+            "decisions" => super::analysis::decisions(&self.app, args).map_err(|e| e.0.text),
+            "game_metrics" => super::analysis::game_metrics(&self.app, args).map_err(|e| e.0.text),
+            "key_turns" => super::analysis::key_turns(&self.app, args).map_err(|e| e.0.text),
             "tournament_decks" | "deck_draft" => {
                 if cancel.load(Ordering::Relaxed) {
                     return Err("stopped".into());

@@ -1,0 +1,13 @@
+[package]
+name = "decklight-storage"
+description = "Byte-exact storage verification for Decklight journals"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+flate2 = "1.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+sha2 = "0.10"
+tar = "0.4"

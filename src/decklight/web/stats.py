@@ -28,6 +28,8 @@ lost in one turn.
 
 from __future__ import annotations
 
+from decklight.web.view import english, message_json
+
 _FIELD_LOCS = ("mzone", "szone", "field", "emz")
 _SS_HOWS = ("normal", "tribute", "flip")
 
@@ -86,7 +88,7 @@ class DuelStats:
             t = c.get("t")
             if t == "turn":
                 self.turn = int(c.get("turn") or 0)
-                self.chart_labels.append(f"T{self.turn}")
+                self.chart_labels.append(english(f"T{self.turn}", "view.stats.chart_turn", {"n": self.turn}))
                 self.chart_me.append(self.lp["me"])
                 self.chart_opp.append(self.lp["opp"])
             elif t in ("damage", "recover", "pay", "lp"):
@@ -305,12 +307,22 @@ class DuelStats:
         only while the client's win-chance switch is on)."""
         self.win_hist.append([int(turn), float(p)])
 
-    def _new_moment(self, turn: int, kind: str, text: str, sub: str) -> dict:
+    def _new_moment(self, turn: int, kind: str, text: dict, sub: dict) -> dict:
         """A key moment stamped with the win chance then known, so the message
-        can carry "you were 61%, then 38%" once a later sample arrives."""
-        return {"turn": turn, "kind": kind, "text": text, "sub": sub,
-                "_w0": self.win_hist[-1][1] if self.win_hist else None,
-                "_widx": len(self.win_hist)}
+        can carry "you were 61%, then 38%" once a later sample arrives.
+
+        `text`/`sub` are `{text, msg?, args?}` messages (schema §5.1); `sub_msg` and
+        `sub_args` are always present (null without a message), like the Rust frame.
+        """
+        moment = {"turn": turn, "kind": kind, "text": text["text"],
+                  "sub": sub["text"], "sub_msg": sub.get("msg"),
+                  "sub_args": sub.get("args") if sub.get("msg") is not None else None,
+                  "_w0": self.win_hist[-1][1] if self.win_hist else None,
+                  "_widx": len(self.win_hist)}
+        if text.get("msg") is not None:
+            moment["msg"] = text["msg"]
+            moment["args"] = text.get("args") or {}
+        return moment
 
     def note_view(self, view: dict | None) -> None:
         self._view = view
@@ -320,8 +332,10 @@ class DuelStats:
     def _negation_moment(self, link: int, card: dict, by: dict | None, *, disabled: bool) -> None:
         name = (card or {}).get("name") or ""
         owner = (card or {}).get("owner")
+        code = int((card or {}).get("code") or 0)
         if owner == "me":
-            text = f"Your {name} was negated" if name else "Your card was negated"
+            text = (english(f"Your {name} was negated", "view.stats.negated_you", {"card": code})
+                    if name else english("Your card was negated", "view.stats.negated_you_anon"))
             self.were_negated["me"] += 1
             by_owner = (by or {}).get("owner") if by else None
             if by_owner == "me":
@@ -329,7 +343,8 @@ class DuelStats:
             else:
                 self.negated["opp"] += 1
         elif owner == "opp":
-            text = f"Bot's {name} was negated" if name else "Bot's card was negated"
+            text = (english(f"Bot's {name} was negated", "view.stats.negated_bot", {"card": code})
+                    if name else english("Bot's card was negated", "view.stats.negated_bot_anon"))
             self.were_negated["opp"] += 1
             by_owner = (by or {}).get("owner") if by else None
             if by_owner == "me":
@@ -337,9 +352,14 @@ class DuelStats:
             else:
                 self.negated["opp"] += 1
         else:
-            text = f"{name or 'A card'} was negated"
+            text = (english(f"{name} was negated", "view.stats.negated", {"card": code})
+                    if name else english("A card was negated", "view.stats.negated_anon"))
         by_name = (by or {}).get("name") if by else ""
-        sub = f"by {by_name}" if by_name else ("effect negated" if disabled else "activation negated")
+        if by_name:
+            sub = english(f"by {by_name}", "view.stats.by", {"card": int((by or {}).get("code") or 0)})
+        else:
+            sub = english("effect negated" if disabled else "activation negated",
+                          "view.stats.negated_effect" if disabled else "view.stats.negated_activation")
         self.moments.append(self._new_moment(self.turn or 1, "negation", text, sub))
 
     def _damage_moment(self, c: dict, amount: int) -> None:
@@ -350,26 +370,36 @@ class DuelStats:
                     atk = self._last_attack.get("card")
             except (TypeError, ValueError):
                 atk = None
+        sub = (english(f"{amount} damage", "view.stats.damage_sub", {"n": amount})
+               if amount else english(""))
         if isinstance(atk, dict) and atk.get("code"):
+            code = int(atk.get("code") or 0)
             nm = atk.get("name") or "a monster"
             owner = atk.get("owner")
-            text = f"Your {nm} attacked" if owner == "me" else f"Bot attacked with {nm}"
-            sub = f"{amount} damage"
-        else:
-            side = c.get("player")
-            if side == "me":
-                text = f"You took {amount} damage"
+            if not atk.get("name"):
+                # The unnamed attacker's English ("Your a monster attacked") has no catalog entry.
+                text = english(f"Your {nm} attacked" if owner == "me" else f"Bot attacked with {nm}")
+            elif owner == "me":
+                text = english(f"Your {nm} attacked", "view.stats.your_attack", {"card": code})
             else:
-                text = f"Bot took {amount} damage"
-            sub = ""
+                text = english(f"Bot attacked with {nm}", "view.stats.bot_attack", {"card": code})
+        else:
+            if c.get("player") == "me":
+                text = english(f"You took {amount} damage", "view.stats.damage_taken", {"n": amount})
+            else:
+                text = english(f"Bot took {amount} damage", "view.stats.damage_bot", {"n": amount})
+            sub = english("")
         self.moments.append(self._new_moment(self.turn or 1, "damage", text, sub))
 
     def _wipe(self, key: tuple[int, str], n: int) -> None:
         turn, side = key
         ent = self._wipe_moment.get(key)
-        text = f"You lost {n} cards from the field" if side == "me" else f"Bot lost {n} cards from the field"
+        if side == "me":
+            text = english(f"You lost {n} cards from the field", "view.stats.wipe_you", {"n": n})
+        else:
+            text = english(f"Bot lost {n} cards from the field", "view.stats.wipe_bot", {"n": n})
         if ent is None:
-            ent = self._new_moment(turn, "wipe", text, "")
+            ent = self._new_moment(turn, "wipe", text, english(""))
             ent["_seq"] = self._wipe_seq
             self._wipe_seq += 1
             self._wipe_moment[key] = ent
@@ -377,7 +407,9 @@ class DuelStats:
         else:
             # A later loss in the same turn moves the wipe to the latest
             # position, so reversed(moments) stays newest-first inside a turn.
-            ent["text"] = text
+            ent["text"] = text["text"]
+            ent["msg"] = text["msg"]
+            ent["args"] = text.get("args") or {}
             try:
                 self.moments.remove(ent)
             except ValueError:
@@ -434,13 +466,14 @@ class DuelStats:
         bot["lp"] = int(bot["lp"])
         diff = you["total"] - bot["total"]
         you["advantage"], bot["advantage"] = diff, -diff
+        now = english("now", "view.stats.chart_now")
         labels = list(self.chart_labels)
         cyou = list(self.chart_me)
         cbot = list(self.chart_opp)
         if not labels:
-            labels, cyou, cbot = ["now"], [you["lp"]], [bot["lp"]]
+            labels, cyou, cbot = [now], [you["lp"]], [bot["lp"]]
         else:
-            labels = [*labels, "now"]
+            labels = [*labels, now]
             cyou = [*cyou, you["lp"]]
             cbot = [*cbot, bot["lp"]]
         # Newest first; inside one turn the latest event is first (moments
@@ -453,8 +486,19 @@ class DuelStats:
                 w0, widx = raw.get("_w0"), raw.get("_widx")
                 if w0 is not None and widx is not None and widx < len(self.win_hist):
                     w1 = self.win_hist[widx][1]
-                    span = f"you were {round(w0 * 100)}%, then {round(w1 * 100)}%"
-                    m["sub"] = f"{m['sub']} · {span}" if m.get("sub") else span
+                    a, b = round(w0 * 100), round(w1 * 100)
+                    span = english(f"you were {a}%, then {b}%", "view.stats.winchance_span",
+                                   {"a": a, "b": b})
+                    if m.get("sub"):
+                        a_arg = ({"msg": raw["sub_msg"], "args": raw["sub_args"]}
+                                 if raw.get("sub_msg") is not None else raw["sub"])
+                        m["sub"] = f"{m['sub']} · {span['text']}"
+                        m["sub_msg"] = "view.stats.join"
+                        m["sub_args"] = {"a": a_arg, "b": message_json(span)}
+                    else:
+                        m["sub"] = span["text"]
+                        m["sub_msg"] = span["msg"]
+                        m["sub_args"] = span["args"]
             moments.append(m)
         opp_seen = sorted(self.opp_seen.values(), key=lambda e: str(e.get("name") or ""))
         you_used = sorted(self.you_used.values(), key=lambda e: str(e.get("name") or ""))

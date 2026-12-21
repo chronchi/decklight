@@ -3,6 +3,7 @@
 // image (user 2026-11-15: replays look like the game, not a different style). Tapping a still opens Watch there.
 import {Player} from "./player.js";
 import {esc} from "../render/card.js";
+import {t} from "./i18n.js";
 
 export const STILL_W = 360, STILL_H = 640;   // CSS px (9:16, as the exports), drawn at 1.5x for a sharp ~300 px wide picture
 const KEEP = 48;                             // stills kept (object URLs); the oldest are dropped first
@@ -54,17 +55,17 @@ async function pump() {
 async function draw(frame, e) {
   let timer = null;
   try {
-    if (!player) player = new Player(document.body, {width: STILL_W, height: STILL_H, hidden: true, title: "Replay stills"});
+    if (!player) player = new Player(document.body, {width: STILL_W, height: STILL_H, hidden: true, title: t("render.player.stills")});
     const p = player;
     const job = (async () => {
       await p.load([frame]);
       await p.show(0, {cues: false});
       const c = await p.snap(1.5);
       const blob = await new Promise((res) => c.toBlob(res, "image/png"));
-      if (!blob) throw new Error("the picture could not be made");
+      if (!blob) throw new Error(t("render.still.err_make"));
       return URL.createObjectURL(blob);
     })();
-    const late = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("it took more than " + STILL_MS / 1000 + " s")), STILL_MS); });
+    const late = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error(t("render.still.err_timeout", {n: STILL_MS / 1000}))), STILL_MS); });
     e.url = await Promise.race([job, late]);
   } catch (err) {
     e.error = String((err && err.message) || err);
@@ -108,7 +109,7 @@ export function liveBoard(key, screens, i, o) {
   if (lv.err) return null;
   if (!syncing) { syncing = true; requestAnimationFrame(() => { syncing = false; syncLive(); }); }
   return '<div class="ab-still ab-live"><div class="ab-lh" data-key="live:' + esc(key) + '" data-keep></div>' +
-    '<button class="ab-ltap" data-act="' + o.ns + ':watchat" data-id="' + esc(o.id) + '" data-choice="' + esc(o.choice) + '" aria-label="' + esc(o.label + ". Opens the replay here") + '"></button></div>';
+    '<button class="ab-ltap" data-act="' + o.ns + ':watchat" data-id="' + esc(o.id) + '" data-choice="' + esc(o.choice) + '" aria-label="' + esc(t("render.still.watch_aria", {label: o.label})) + '"></button></div>';
 }
 // Why the live board could not start, for the block to say so with Try again (null while it works).
 export function liveError(key) { return lv && lv.key === key ? lv.err : null; }
@@ -129,7 +130,7 @@ async function syncLive() {
       if (me.player) me.player.destroy();
       me.host = host;
       me.shown = -1;
-      me.player = new Player(host, {width: STILL_W, height: STILL_H, title: "Replay board"});
+      me.player = new Player(host, {width: STILL_W, height: STILL_H, title: t("render.player.board")});
       await me.player.load(me.screens);
     }
     // The player is the stills' fixed size, scaled to the block's width (the same picture as a still).

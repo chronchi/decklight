@@ -25,6 +25,9 @@ pub const FORMAT_V1: &str = "decklight.cardpack/1";
 /// `catalog.shipped.json`).
 pub const DECKS_PRIOR: &str = "decks/prior";
 pub const DECKS_CATALOG: &str = "catalog.shipped.json";
+/// The pack member directory of the per-locale card-text tables (`locale/<tag>/texts.cdb`).
+pub const LOCALES_DIR: &str = crate::locale::LOCALES_DIR;
+pub const TEXTS_FILE: &str = crate::locale::TEXTS_FILE;
 pub const MANIFEST: &str = "manifest.json";
 pub const MAX_PACK_BYTES: u64 = 512 * 1024 * 1024;
 pub const MAX_PACK_UNCOMPRESSED: u64 = 1024 * 1024 * 1024;
@@ -47,6 +50,28 @@ pub struct DeckBlock {
     pub catalog_sha256: String,
 }
 
+/// One per-locale card-text table (`locale/<tag>/texts.cdb`), as the builder's `locale_block` names it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LocaleEntry {
+    pub tag: String,
+    pub path: String,
+    pub size: u64,
+    pub sha256: String,
+}
+
+/// The manifest `locales` block (plan `docs/plans/i18n.md` §6): every per-locale card-text table in the pack,
+/// counted and hashed. Optional: a pack built without locale tables has none (`None`), and a `/1` pack never has
+/// one. When present, every listed table is verified and opened.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LocalesBlock {
+    /// Number of tables (not card rows): `files.len()`.
+    pub count: usize,
+    /// SHA-256 over `tag\0sha256\n`, sorted by tag (the builder's `locale_block`).
+    pub content_sha256: String,
+    #[serde(default)]
+    pub files: Vec<LocaleEntry>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Manifest {
     pub format: String,
@@ -64,6 +89,9 @@ pub struct Manifest {
     /// Required by format `/2`, ignored by `/1`.
     #[serde(default)]
     pub decks: Option<DeckBlock>,
+    /// Optional: the per-locale card-text tables (`locale/<tag>/texts.cdb`).
+    #[serde(default)]
+    pub locales: Option<LocalesBlock>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -186,6 +214,67 @@ fn parse_manifest(data: &[u8]) -> Result<Manifest, String> {
     if !seen.contains("cards.cdb") {
         return Err("pack has no cards.cdb".into());
     }
+    let locale_prefix = format!("{LOCALES_DIR}/");
+    let locale_paths: BTreeSet<&str> =
+        seen.iter().filter(|p| p.starts_with(&locale_prefix)).map(String::as_str).collect();
+    match &m.locales {
+        None => {
+            if !locale_paths.is_empty() {
+                return Err(format!(
+                    "pack ships {} file(s) under {LOCALES_DIR}/ but its manifest has no locales block",
+                    locale_paths.len()
+                ));
+            }
+        }
+        Some(block) => {
+            if block.count != block.files.len() {
+                return Err(format!(
+                    "locales block counts {} tables but lists {}",
+                    block.count,
+                    block.files.len()
+                ));
+            }
+            if block.content_sha256.len() != 64
+                || !block.content_sha256.bytes().all(|b| b.is_ascii_hexdigit())
+            {
+                return Err("bad locales content_sha256".into());
+            }
+            let mut tags = BTreeSet::new();
+            let mut listed_paths = BTreeSet::new();
+            for e in &block.files {
+                if !crate::locale::valid_tag(&e.tag) {
+                    return Err(format!("invalid locale tag {:?}", e.tag));
+                }
+                if !tags.insert(e.tag.clone()) {
+                    return Err(format!("duplicate locale tag {:?}", e.tag));
+                }
+                let want = format!("{LOCALES_DIR}/{}/{TEXTS_FILE}", e.tag);
+                if e.path != want {
+                    return Err(format!("locales block path {:?} != {want:?}", e.path));
+                }
+                safe_rel(&e.path)?;
+                if e.sha256.len() != 64 || !e.sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    return Err(format!("bad sha256 for locale table {:?}", e.path));
+                }
+                let f = m
+                    .files
+                    .iter()
+                    .find(|f| f.path == e.path)
+                    .ok_or_else(|| format!("locales block lists {:?} but the pack's files do not", e.path))?;
+                if f.size != e.size || !f.sha256.eq_ignore_ascii_case(&e.sha256) {
+                    return Err(format!("locales block disagrees with the file entry for {:?}", e.path));
+                }
+                listed_paths.insert(e.path.as_str());
+            }
+            if listed_paths != locale_paths {
+                return Err(format!(
+                    "pack ships {} file(s) under {LOCALES_DIR}/ but the locales block lists {}",
+                    locale_paths.len(),
+                    listed_paths.len()
+                ));
+            }
+        }
+    }
     Ok(m)
 }
 
@@ -266,6 +355,70 @@ fn verify_decks(manifest: &Manifest) -> Result<(), String> {
     Ok(())
 }
 
+/// `LocalesBlock.content_sha256`: SHA-256 over `tag\0sha256\n`, sorted by tag (the builder's `locale_block`; one
+/// definition, two implementations).
+fn locale_content_sha(entries: &[&LocaleEntry]) -> String {
+    let mut h = Sha256::new();
+    for e in entries {
+        h.update(e.tag.as_bytes());
+        h.update([0u8]);
+        h.update(e.sha256.to_ascii_lowercase().as_bytes());
+        h.update(b"\n");
+    }
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A pack's `locales` block: the content hash matches, and every table is a readable card-text table whose `meta`
+/// agrees with its tag and row count. The files themselves were size- and sha256-checked by `verify_dir`.
+fn verify_locales(dir: &Path, block: &LocalesBlock) -> Result<(), String> {
+    let mut entries: Vec<&LocaleEntry> = block.files.iter().collect();
+    entries.sort_by(|a, b| a.tag.cmp(&b.tag));
+    let content = locale_content_sha(&entries);
+    if !content.eq_ignore_ascii_case(&block.content_sha256) {
+        return Err(format!(
+            "{LOCALES_DIR}/ content sha256 {content} != locales block {}",
+            block.content_sha256
+        ));
+    }
+    for e in entries {
+        let p = dir.join(&e.path);
+        let con = rusqlite::Connection::open_with_flags(&p, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|err| format!("{}: {err}", p.display()))?;
+        let cols = table_cols(&con, "texts")?;
+        for col in ["id", "name", "desc", "pend_desc"] {
+            if !cols.contains(col) {
+                return Err(format!("{}: texts has no {col} column", p.display()));
+            }
+        }
+        let rows: i64 =
+            con.query_row("SELECT count(*) FROM texts", [], |r| r.get(0)).map_err(|err| format!("{}: {err}", p.display()))?;
+        if rows == 0 {
+            return Err(format!("{}: locale table has no rows", p.display()));
+        }
+        let meta = |key: &str| -> Result<Option<String>, String> {
+            con.query_row("SELECT value FROM meta WHERE key=?", [key], |r| r.get(0)).map(Some).or_else(
+                |err| match err {
+                    rusqlite::Error::QueryReturnedNoRows => Ok(None),
+                    e => Err(format!("{}: meta {key}: {e}", p.display())),
+                },
+            )
+        };
+        match meta("lang")? {
+            Some(lang) if lang == e.tag => {}
+            Some(lang) => return Err(format!("{}: meta lang {lang:?} != tag {:?}", p.display(), e.tag)),
+            None => return Err(format!("{}: locale table has no meta lang", p.display())),
+        }
+        match meta("count")? {
+            Some(count) if count.parse::<i64>().ok() == Some(rows) => {}
+            Some(count) => {
+                return Err(format!("{}: meta count {count} != {rows} rows", p.display()));
+            }
+            None => return Err(format!("{}: locale table has no meta count", p.display())),
+        }
+    }
+    Ok(())
+}
+
 fn verify_dir(dir: &Path, manifest: &Manifest) -> Result<String, String> {
     let manifest_bytes = fs::read(dir.join(MANIFEST)).map_err(|e| format!("{}: {e}", dir.join(MANIFEST).display()))?;
     let listed: BTreeSet<&str> = manifest.files.iter().map(|f| f.path.as_str()).collect();
@@ -330,6 +483,9 @@ fn verify_dir(dir: &Path, manifest: &Manifest) -> Result<String, String> {
     }
     if manifest.format == FORMAT {
         verify_decks(manifest)?;
+    }
+    if let Some(block) = &manifest.locales {
+        verify_locales(dir, block)?;
     }
     let emb = dir.join("emb.npz");
     if emb.is_file() {
@@ -627,11 +783,61 @@ mod tests {
         data
     }
 
+    /// A per-locale card-text table as `scripts/app/build_card_text.py` writes it (`texts` + `meta`).
+    fn locale_cdb_bytes(tag: &str, rows: &[(u32, &str, &str)]) -> Vec<u8> {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let p = std::env::temp_dir().join(format!("dllocale-cdb-{}-{nonce}.cdb", std::process::id()));
+        {
+            let con = rusqlite::Connection::open(&p).unwrap();
+            con.execute(
+                "CREATE TABLE texts (id INTEGER PRIMARY KEY, name TEXT, desc TEXT, pend_desc TEXT, monster_desc TEXT)",
+                [],
+            )
+            .unwrap();
+            con.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)", []).unwrap();
+            for (code, name, desc) in rows {
+                con.execute("INSERT INTO texts VALUES (?,?,?,NULL,NULL)", rusqlite::params![code, name, desc])
+                    .unwrap();
+            }
+            con.execute("INSERT INTO meta VALUES ('lang',?)", [tag]).unwrap();
+            con.execute("INSERT INTO meta VALUES ('count',?)", [rows.len().to_string()]).unwrap();
+        }
+        let data = fs::read(&p).unwrap();
+        let _ = fs::remove_file(&p);
+        data
+    }
+
+    /// The `locales` block the builder's `locale_block` writes, from the pack's `files` entries.
+    fn locales_block_for(entries: &[FileEntry]) -> Option<LocalesBlock> {
+        let mut le: Vec<LocaleEntry> = entries
+            .iter()
+            .filter(|f| f.path.starts_with(&format!("{LOCALES_DIR}/")))
+            .map(|f| LocaleEntry {
+                tag: f.path.split('/').nth(1).unwrap_or_default().to_string(),
+                path: f.path.clone(),
+                size: f.size,
+                sha256: f.sha256.clone(),
+            })
+            .collect();
+        if le.is_empty() {
+            return None;
+        }
+        le.sort_by(|a, b| a.tag.cmp(&b.tag));
+        let refs: Vec<&LocaleEntry> = le.iter().collect();
+        Some(LocalesBlock { count: le.len(), content_sha256: locale_content_sha(&refs), files: le })
+    }
+
     fn write_pack_files(path: &Path, id: &str, format: &str, deck: &[(&str, &[u8])]) {
         let cards = cdb_bytes();
         let mut files: Vec<(String, Vec<u8>)> = vec![("cards.cdb".into(), cards)];
         for (name, data) in deck {
-            files.push((format!("{DECKS_PRIOR}/{name}"), data.to_vec()));
+            // `decks/prior/*` goes under the prior (the other names are pack members as given).
+            let name = if name.starts_with(&format!("{LOCALES_DIR}/")) {
+                name.to_string()
+            } else {
+                format!("{DECKS_PRIOR}/{name}")
+            };
+            files.push((name, data.to_vec()));
         }
         let entries: Vec<FileEntry> = files
             .iter()
@@ -651,6 +857,7 @@ mod tests {
         } else {
             None
         };
+        let locales = locales_block_for(&entries);
         let manifest = Manifest {
             format: format.into(),
             id: id.into(),
@@ -660,6 +867,7 @@ mod tests {
             codes: vec![999999001],
             files: entries,
             decks,
+            locales,
         };
         let f = fs::File::create(path).unwrap();
         let mut z = zip::ZipWriter::new(f);
@@ -695,6 +903,7 @@ mod tests {
             codes: vec![999999001],
             files: entries,
             decks: None,
+            locales: None,
         };
         let f = fs::File::create(path).unwrap();
         let mut z = zip::ZipWriter::new(f);
@@ -762,6 +971,7 @@ mod tests {
             codes: Vec::new(),
             files: vec![FileEntry { path: "cards.cdb".into(), size: data.len() as u64, sha256: sha(b"not-the-content") }],
             decks: None,
+            locales: None,
         };
         let f = fs::File::create(&bad).unwrap();
         let mut z = zip::ZipWriter::new(f);
@@ -823,6 +1033,7 @@ mod tests {
             codes: Vec::new(),
             files: vec![FileEntry { path: "cards.cdb".into(), size: data.len() as u64, sha256: sha(&data) }],
             decks: None,
+            locales: None,
         };
         let zip = tmp.join("p.zip");
         let f = fs::File::create(&zip).unwrap();
@@ -853,6 +1064,7 @@ mod tests {
             codes: Vec::new(),
             files: vec![FileEntry { path: "../escape".into(), size: 1, sha256: sha(b"x") }],
             decks: None,
+            locales: None,
         };
         let f = fs::File::create(&zip).unwrap();
         let mut z = zip::ZipWriter::new(f);
@@ -926,6 +1138,7 @@ mod tests {
             codes: Vec::new(),
             files: vec![FileEntry { path: "cards.cdb".into(), size: data.len() as u64, sha256: sha(&data) }],
             decks: None,
+            locales: None,
         };
         let zip = tmp.join("p.zip");
         let f = fs::File::create(&zip).unwrap();
@@ -986,6 +1199,7 @@ mod tests {
             files,
             // The files are intact; the block's aggregate hash claims different content.
             decks: Some(DeckBlock { files: 2, content_sha256: sha(b"not-the-content"), catalog_sha256: catalog }),
+            locales: None,
         };
         let bad = tmp.join("bad.zip");
         let f = fs::File::create(&bad).unwrap();
@@ -1024,6 +1238,138 @@ mod tests {
         assert_eq!(r.status.state, "rolled_back");
         assert_eq!(r.status.id.as_deref(), Some("pack-a"));
         assert!(r.status.alerts.iter().any(|a| a.contains("rejected")), "{:?}", r.status.alerts);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn a_locale_block_is_optional_and_a_stray_locale_file_is_refused() {
+        let files = vec![FileEntry { path: "cards.cdb".into(), size: 1, sha256: sha(b"x") }];
+        let manifest =
+            Manifest { format: FORMAT_V1.into(), id: "p".into(), created: String::new(), base: serde_json::Value::Null,
+                counts: serde_json::Value::Null, codes: Vec::new(), files, decks: None, locales: None };
+        let m = parse_manifest(&serde_json::to_vec(&manifest).unwrap()).unwrap();
+        assert!(m.locales.is_none(), "a pack without locale tables has no block");
+
+        // A table under `locale/` without the block: the builder always writes one, so this pack is refused.
+        let mut stray = manifest.clone();
+        let table = locale_cdb_bytes("pt-BR", &[(1, "Nome", "Texto")]);
+        stray.files.push(FileEntry { path: "locale/pt-BR/texts.cdb".into(), size: table.len() as u64, sha256: sha(&table) });
+        let err = parse_manifest(&serde_json::to_vec(&stray).unwrap()).unwrap_err();
+        assert!(err.contains("no locales block"), "unclear refusal: {err}");
+
+        // A block path that is not `locale/<tag>/texts.cdb` never reaches a table.
+        let mut wrong = manifest.clone();
+        let entry =
+            LocaleEntry { tag: "pt-BR".into(), path: "locale/xx/texts.cdb".into(), size: table.len() as u64, sha256: sha(&table) };
+        wrong.files.push(FileEntry { path: entry.path.clone(), size: entry.size, sha256: entry.sha256.clone() });
+        wrong.locales = Some(LocalesBlock { count: 1, content_sha256: sha(b""), files: vec![entry] });
+        let err = parse_manifest(&serde_json::to_vec(&wrong).unwrap()).unwrap_err();
+        assert!(err.contains("locales block path"), "unclear refusal: {err}");
+    }
+
+    #[test]
+    fn a_pack_ships_locale_tables_and_the_loader_reads_them() {
+        let tmp = std::env::temp_dir().join(format!("dlpack-locale-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        let table = locale_cdb_bytes("pt-BR", &[(999999001, "Nome do Pacote", "Texto do Pacote")]);
+        let zip = tmp.join("p.zip");
+        write_pack_files(
+            &zip,
+            "pack-l",
+            FORMAT,
+            &[
+                (DECKS_CATALOG, b"{\"schema\": \"decklight.catalog/v2\"}\n"),
+                ("weights.json", b"{\"a\": 1.0}\n"),
+                ("a.ydk", b"#main\n89631139\n#extra\n"),
+                ("locale/pt-BR/texts.cdb", table.as_slice()),
+            ],
+        );
+        let store = PackStore::new(tmp.join("packs"));
+        let r = store.install_zip(&zip, None).expect("a pack with a locale table installs");
+        let manifest = r.manifest.clone().unwrap();
+        let block = manifest.locales.expect("the builder writes the block");
+        assert_eq!(block.count, 1);
+        assert_eq!(block.files[0].tag, "pt-BR");
+        assert_eq!(block.files[0].path, "locale/pt-BR/texts.cdb");
+
+        let locales = crate::locale::CardLocales::discover(&[r.dir.unwrap().join(LOCALES_DIR)]);
+        assert_eq!(locales.available(), vec!["pt-BR"]);
+        let row = locales.row("pt-BR", 999999001).unwrap();
+        assert_eq!(row.name.as_deref(), Some("Nome do Pacote"));
+        assert_eq!(row.desc.as_deref(), Some("Texto do Pacote"));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn a_tampered_locale_table_is_rejected() {
+        let tmp = std::env::temp_dir().join(format!("dlpack-locale-tamper-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let dir = tmp.join("pack");
+        fs::create_dir_all(dir.join("locale/pt-BR")).unwrap();
+        let cards = cdb_bytes();
+        let table = locale_cdb_bytes("pt-BR", &[(999999001, "Nome", "Texto")]);
+        fs::write(dir.join("cards.cdb"), &cards).unwrap();
+        fs::write(dir.join("locale/pt-BR/texts.cdb"), &table).unwrap();
+        let entry = LocaleEntry {
+            tag: "pt-BR".into(),
+            path: "locale/pt-BR/texts.cdb".into(),
+            size: table.len() as u64,
+            sha256: sha(&table),
+        };
+        let files = vec![
+            FileEntry { path: "cards.cdb".into(), size: cards.len() as u64, sha256: sha(&cards) },
+            FileEntry { path: entry.path.clone(), size: entry.size, sha256: entry.sha256.clone() },
+        ];
+        let block = LocalesBlock {
+            count: 1,
+            content_sha256: locale_content_sha(&[&entry]),
+            files: vec![entry.clone()],
+        };
+        let manifest = Manifest {
+            format: FORMAT_V1.into(),
+            id: "pack-t".into(),
+            created: String::new(),
+            base: serde_json::Value::Null,
+            counts: serde_json::Value::Null,
+            codes: Vec::new(),
+            files: files.clone(),
+            decks: None,
+            locales: Some(block.clone()),
+        };
+        fs::write(dir.join(MANIFEST), serde_json::to_vec(&manifest).unwrap()).unwrap();
+        verify_dir(&dir, &manifest).expect("the intact pack verifies");
+
+        // A table whose bytes moved is caught by its file entry.
+        fs::write(dir.join("locale/pt-BR/texts.cdb"), locale_cdb_bytes("pt-BR", &[(1, "Outro", "Outro")])).unwrap();
+        let err = verify_dir(&dir, &manifest).unwrap_err();
+        assert!(err.contains("sha256") || err.contains("size"), "unclear refusal: {err}");
+        fs::write(dir.join("locale/pt-BR/texts.cdb"), &table).unwrap();
+
+        // A block whose aggregate hash claims other content is refused even with intact files.
+        let mut bad = manifest.clone();
+        bad.locales = Some(LocalesBlock { content_sha256: sha(b"not-the-content"), ..block });
+        let err = verify_dir(&dir, &bad).unwrap_err();
+        assert!(err.contains("locales block"), "unclear refusal: {err}");
+
+        // The table's own meta has to agree with its tag and row count.
+        let wrong_count = locale_cdb_bytes("pt-BR", &[(999999001, "Nome", "Texto")]);
+        {
+            let p = tmp.join("other.cdb");
+            fs::write(&p, &wrong_count).unwrap();
+            let con = rusqlite::Connection::open(&p).unwrap();
+            con.execute("UPDATE meta SET value='2' WHERE key='count'", []).unwrap();
+        }
+        let mangled = fs::read(tmp.join("other.cdb")).unwrap();
+        fs::write(dir.join("locale/pt-BR/texts.cdb"), &mangled).unwrap();
+        let mut m2 = manifest.clone();
+        let mut e2 = entry.clone();
+        e2.size = mangled.len() as u64;
+        e2.sha256 = sha(&mangled);
+        m2.files[1] = FileEntry { path: e2.path.clone(), size: e2.size, sha256: e2.sha256.clone() };
+        m2.locales = Some(LocalesBlock { count: 1, content_sha256: locale_content_sha(&[&e2]), files: vec![e2] });
+        let err = verify_dir(&dir, &m2).unwrap_err();
+        assert!(err.contains("meta count"), "unclear refusal: {err}");
         let _ = fs::remove_dir_all(&tmp);
     }
 }

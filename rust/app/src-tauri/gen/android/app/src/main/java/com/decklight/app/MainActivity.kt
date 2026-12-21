@@ -76,6 +76,10 @@ class MainActivity : TauriActivity() {
     webView.addJavascriptInterface(DownloadJob.Bridge(this), "DecklightJobs")
     webView.addJavascriptInterface(ThemeBridge(), "DecklightTheme")
     webView.addJavascriptInterface(LinkBridge(this), "DecklightLink")
+    // The per-app language (Android Settings › Apps or the in-app picker); LocaleBridge.kt documents the JS contract.
+    webView.addJavascriptInterface(LocaleBridge(this), "DecklightLocale")
+    // A room duel's foreground service (plan §6.9); RoomDuelBridge.kt documents the JS contract.
+    webView.addJavascriptInterface(RoomDuelBridge(this), "DecklightRoomDuel")
     val cb = object : ConnectivityManager.NetworkCallback() {
       override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = notifyNet()
       override fun onLost(network: Network) = notifyNet()
@@ -162,9 +166,11 @@ class MainActivity : TauriActivity() {
   }
 
   // The phone switched dark mode (uiMode is in configChanges, so the activity stays): the System choice follows.
+  // A per-app language change arrives the same way (locale is in configChanges; see LocaleBridge.kt).
   override fun onConfigurationChanged(newConfig: Configuration) {
     super.onConfigurationChanged(newConfig)
     webView?.evaluateJavascript("window.__decklightUiMode && window.__decklightUiMode()", null)
+    notifyLocale()
   }
 
   private fun notifyNet() {
@@ -173,10 +179,17 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  // The language can change in Android Settings while the app is in the background; the page decides whether to follow
+  // (only while its own choice, ygo-lang, is "system").
+  private fun notifyLocale() {
+    webView?.evaluateJavascript(LocaleBridge.announceScript(LocaleBridge.currentTag()), null)
+  }
+
   // DownloadJob posts "Answer ready" only when the app is not on screen.
   override fun onResume() {
     super.onResume()
     visible = true
+    notifyLocale()
   }
 
   override fun onPause() {

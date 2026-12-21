@@ -1,37 +1,37 @@
-//! `decklight-analyze`: validate v2 records and read a game from one seat's information set.
+//! `decklight analyze`: validate v2 records and read a game from one seat's information set.
 //!
-//! Exit codes: 0 ok, 1 invalid record, 3 usage, IO, a missing card text or a repeated game key. Every error says
-//! what to do.
+//! The catalog binary dispatches `analyze …` here; the functions stay in the library so the Ask tools and corpus
+//! jobs share them. Exit codes: 0 ok, 1 invalid record, 3 usage, IO, a missing card text or a repeated game key.
+//! Every error says what to do.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 
-use decklight_analysis::record::{self, Row};
-use decklight_analysis::table::{Ctx, table_of};
-use decklight_analysis::tools::{self, Filters};
-use decklight_analysis::view;
-use decklight_analysis::{metrics, validate};
+use crate::record::{self, Row};
+use crate::table::{Ctx, table_of};
+use crate::tools::{self, Filters};
+use crate::view;
+use crate::{metrics, validate};
 
 const USAGE: &str = "\
-decklight-analyze — read v2 match records from one seat's information set
+decklight analyze — read v2 match records from one seat's information set
 
 usage:
-  decklight-analyze validate <files...>
-  decklight-analyze table <file> [--rebuild] [--json]
-  decklight-analyze index <dir> [-o index.jsonl]
-  decklight-analyze find <index.jsonl> [--source S] [--kind K] [--end-kind K] [--first 0|1]
-                                   [--winner 0|1] [--deck-has CODE] [--t1-min N] [--t1-max N]
-                                   [--turns-max N] [--json]
-  decklight-analyze identify <record> [--seat S] [--json]
-  decklight-analyze timeline <record> --seat S [--json]
-  decklight-analyze decisions <record> --seat S [--turn T] [--json]
-  decklight-analyze board <record> --seat S (--k K | --turn T [--start|--end]) [--json]
-  decklight-analyze belief <record> --seat S (--k K | --turn T [--start|--end]) [--json]
-  decklight-analyze card <code> [--record R] [--json]
-  decklight-analyze metrics <record> [--seat S] [--json]
-  decklight-analyze key-turns <record> --seat S [--json]
-  decklight-analyze corpus <dir|records...> [--window W ...] [--json]
+  decklight analyze validate <files...>
+  decklight analyze table <file> [--rebuild] [--json]
+  decklight analyze index <dir> [-o index.jsonl]
+  decklight analyze find <index.jsonl> [--source S] [--kind K] [--end-kind K] [--first 0|1]
+                                  [--winner 0|1] [--deck-has CODE] [--t1-min N] [--t1-max N]
+                                  [--turns-max N] [--json]
+  decklight analyze identify <record> [--seat S] [--json]
+  decklight analyze timeline <record> --seat S [--json]
+  decklight analyze decisions <record> --seat S [--turn T] [--json]
+  decklight analyze board <record> --seat S (--k K | --turn T [--start|--end]) [--json]
+  decklight analyze belief <record> --seat S (--k K | --turn T [--start|--end]) [--json]
+  decklight analyze card <code> [--record R] [--json]
+  decklight analyze metrics <record> [--seat S] [--json]
+  decklight analyze key-turns <record> --seat S [--json]
+  decklight analyze corpus <dir|records...> [--window W ...] [--json]
 
   validate   checks the JSON schema and the §5 invariants of every record
   table      prints the stored decision table (or rebuilds it from the replay)
@@ -53,19 +53,18 @@ usage:
 exit codes: 0 ok, 1 invalid record, 3 usage, IO, missing card text or a repeated game key
 ";
 
-fn main() -> ExitCode {
-    match run() {
-        Ok(0) => ExitCode::SUCCESS,
-        Ok(code) => ExitCode::from(code as u8),
+pub fn run(argv: Vec<String>) -> i32 {
+    match dispatch(argv) {
+        Ok(code) => code,
         Err((code, msg)) => {
             eprintln!("{msg}");
-            ExitCode::from(code as u8)
+            code
         }
     }
 }
 
-fn run() -> Result<i32, (i32, String)> {
-    let mut args = std::env::args().skip(1);
+fn dispatch(argv: Vec<String>) -> Result<i32, (i32, String)> {
+    let mut args = argv.into_iter();
     let Some(cmd) = args.next() else {
         return Err((3, format!("no command given.\n\n{USAGE}")));
     };
@@ -146,7 +145,7 @@ fn num<T: std::str::FromStr>(opts: &[(String, String)], name: &str) -> Result<Op
 fn load_record(file: &str) -> Result<(PathBuf, record::Record), (i32, String)> {
     let path = PathBuf::from(file);
     let value = record::load_value(&path).map_err(|e| (3, e))?;
-    if let Err(e) = decklight_analysis::validate(&value) {
+    if let Err(e) = crate::validate(&value) {
         return Err((1, format!("INVALID {file}: {e}; fix the record before reading it")));
     }
     let rec = record::Record::from_value(value).map_err(|e| (1, format!("INVALID {file}: {e}")))?;
@@ -154,7 +153,7 @@ fn load_record(file: &str) -> Result<(PathBuf, record::Record), (i32, String)> {
 }
 
 fn load_ctx() -> Result<Ctx, (i32, String)> {
-    let root = decklight_analysis::find_root().map_err(|e| (3, e))?;
+    let root = crate::find_root().map_err(|e| (3, e))?;
     Ctx::load(&root).map_err(|e| (3, e))
 }
 
@@ -167,7 +166,7 @@ fn validate_cmd(files: Vec<String>) -> Result<i32, (i32, String)> {
     for f in &files {
         let path = PathBuf::from(f);
         let value = record::load_value(&path).map_err(|e| (3, e))?;
-        match decklight_analysis::validate(&value) {
+        match crate::validate(&value) {
             Ok(()) => ok += 1,
             Err(e) => {
                 bad += 1;
@@ -191,7 +190,7 @@ fn table_cmd(args: Vec<String>) -> Result<i32, (i32, String)> {
         let ctx = load_ctx()?;
         table_of(&rec, &ctx, true).map_err(|e| (3, e))?
     } else {
-        table_of(&rec, &decklight_analysis::Ctx::empty(), false).map_err(|e| (1, e))?
+        table_of(&rec, &crate::Ctx::empty(), false).map_err(|e| (1, e))?
     };
     if json {
         let text = serde_json::to_string_pretty(&rows)
@@ -626,8 +625,8 @@ fn table_text(rows: &[Row]) -> String {
     );
     for r in rows {
         let pick = match &r.pick {
-            decklight_analysis::Pick::One(v) => v.to_string(),
-            decklight_analysis::Pick::Many(v) => format!("{v:?}"),
+            crate::Pick::One(v) => v.to_string(),
+            crate::Pick::Many(v) => format!("{v:?}"),
         };
         let c = r.count[0];
         let _ = writeln!(

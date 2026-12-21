@@ -3,6 +3,7 @@
 //   you monster: [Field] [M1..M5] [GY]      you S/T: [Extra] [S1..S5] [Deck]
 //   bot S/T:     [Deck] [S5..S1] [Extra]    bot monster: [GY] [M5..M1] [Field]
 import {cardHTML, thumbHTML, esc, isHidden} from "./card.js";
+import {t} from "../lib/i18n.js";
 
 // zp: {index, label} when a "choose a zone" prompt lets you tap this slot.
 function slotHTML(card, ctx, extraCls, zp) {
@@ -12,7 +13,8 @@ function slotHTML(card, ctx, extraCls, zp) {
       (card ? cardHTML(card, Object.assign({}, ctx, {kb: false})) : '<span class="zmark" aria-hidden="true"></span>') +
       (zp.hint ? '<span class="hintbadge" aria-hidden="true">' + zp.hint.rank + " · " + zp.hint.pct + "%</span>" : "") + "</button>";
   }
-  if (!card) return '<div class="' + cls + '"></div>';
+  // The empty Field Zone shows its name (CSS draws data-tag); other empty zones are blank.
+  if (!card) return '<div class="' + cls + '"' + (/\bfieldz\b/.test(cls) ? ' data-tag="' + esc(t("render.board.field_tag")) + '"' : "") + "></div>";
   return '<div class="' + cls + '">' + cardHTML(card, ctx) + "</div>";
 }
 
@@ -33,7 +35,7 @@ function pileHTML(o) {
       : '<div class="card back"></div>';
   }
   return "<" + el + ' class="slot side pile' + (n ? "" : " empty") + '"' + open +
-    ' aria-label="' + esc(o.label + " " + n) + '">' + face +
+    ' aria-label="' + esc(t("render.board.pile", {label: t("render.board." + o.pile), n})) + '">' + face +
     (n ? '<span class="cnt">' + n + "</span>" : '<span class="ptag">' + esc(o.tag) + "</span>") +
     "</" + el + ">";
 }
@@ -42,21 +44,22 @@ function gyHTML(side, who, mock) {
   const gy = side.gy || [];
   const bn = (side.banished || []).length;
   const ban = bn
-    ? '<button class="banpill" data-pile="banished:' + who + '" aria-label="Banished ' + bn + '"><span class="bp" aria-hidden="true">' +
+    ? '<button class="banpill" data-pile="banished:' + who + '" aria-label="' + esc(t("render.board.banished", {n: bn})) +
+      '"><span class="bp" aria-hidden="true">' +
       '<svg viewBox="0 0 12 12"><circle cx="6" cy="6" r="4.5"/><path d="M3 9 9 3"/></svg>' + bn + "</span></button>"
     : "";
   return '<div class="gycell">' +
-    pileHTML({tag: "GY", label: "Graveyard", count: gy.length, top: topOf(gy), mock, pile: "gy", who, openable: true}) +
+    pileHTML({tag: t("render.board.gy_tag"), label: t("render.board.gy"), count: gy.length, top: topOf(gy), mock, pile: "gy", who, openable: true}) +
     ban + "</div>";
 }
 
 function deckHTML(side, who) {
-  return pileHTML({tag: "Deck", label: "Deck", count: side.deck || 0, pile: "deck", who});
+  return pileHTML({tag: t("render.board.deck_tag"), label: t("render.board.deck"), count: side.deck || 0, pile: "deck", who});
 }
 
 function extraHTML(side, who) {
   const n = side.extra_count != null ? side.extra_count : (side.extra || []).length;
-  return pileHTML({tag: "Extra", label: "Extra Deck", count: n, pile: "extra", who, openable: who === "you"});
+  return pileHTML({tag: t("render.board.extra_tag"), label: t("render.board.extra"), count: n, pile: "extra", who, openable: who === "you"});
 }
 
 // One side's two rows. `mirror` = bot (point-symmetric).
@@ -88,14 +91,8 @@ export function sideHTML(side, opts) {
     '<div class="zrow" data-row="szone">' + extraHTML(side, who) + s.join("") + deckHTML(side, who) + "</div>";
 }
 
-const PHASES = [
-  ["draw", "Draw"],
-  ["standby", "Standby"],
-  ["main1", "Main 1"],
-  ["battle", "Battle"],
-  ["main2", "Main 2"],
-  ["end", "End"],
-];
+// Phase keys, in turn order; the words come from the catalog (`render.phase.<key>`).
+const PHASES = ["draw", "standby", "main1", "battle", "main2", "end"];
 
 // EMZ strip on the same 7-column grid: phase in columns 1-2, EMZ over M2 and M4
 // (columns 3 and 5), turn number in columns 6-7. The EMZ is shared: your
@@ -104,9 +101,12 @@ export function midHTML(view, opts) {
   opts = opts || {};
   const yours = view.turn_player === "you";
   const names = opts.names || null;
-  const at = PHASES.findIndex(([k]) => k === view.phase);
+  const at = PHASES.findIndex((k) => k === view.phase);
   const track = PHASES.map((_, i) => '<i class="' + (i < at ? "done" : i === at ? "cur" : "") + '"></i>').join("");
-  const name = at >= 0 ? PHASES[at][1] : view.phase;
+  const name = at >= 0 ? t("render.phase." + PHASES[at]) : view.phase;
+  const turnSr = names && names[yours ? 0 : 1]
+    ? t("render.board.turn_of", {name: names[yours ? 0 : 1]})
+    : t(yours ? "render.board.turn_you" : "render.board.turn_bot");
   const emzSlot = (mine, theirs, zp) => {
     const c = mine || theirs;
     const hb = opts.hint || {};
@@ -123,11 +123,12 @@ export function midHTML(view, opts) {
   const bot = view.bot.emz || [null, null];
   return (
     '<div class="phase ' + (yours ? "you" : "bot") + '">' +
-    '<span class="sr-only">' + (names && names[yours ? 0 : 1] ? esc(names[yours ? 0 : 1]) + "’s turn" : (yours ? "Your turn" : "Bot's turn")) + "</span>" +
+    '<span class="sr-only">' + esc(turnSr) + "</span>" +
     '<span class="pname">' + esc(name) + "</span>" +
     '<span class="track" aria-hidden="true">' + track + "</span></div>" +
     emzSlot(you[0], bot[1], (opts.zpick || {}).left) + emzSlot(you[1], bot[0], (opts.zpick || {}).right) +
-    '<div class="turnno"><span><i class="mk ' + (yours ? "you" : "bot") + '" aria-hidden="true"></i>Turn</span><b>' + view.turn + "</b></div>"
+    '<div class="turnno"><span><i class="mk ' + (yours ? "you" : "bot") + '" aria-hidden="true"></i>' +
+    esc(t("render.board.turn")) + "</span><b>" + view.turn + "</b></div>"
   );
 }
 
@@ -137,7 +138,7 @@ export function midHTML(view, opts) {
 export function winchanceHTML(wc) {
   if (!wc || typeof wc.p !== "number") return "";
   const pct = Math.round(wc.p * 100);
-  return '<div id="winchance" data-key="winchance" role="img" aria-label="Win chance ' + pct + '%">' +
+  return '<div id="winchance" data-key="winchance" role="img" aria-label="' + esc(t("render.board.winchance", {pct})) + '">' +
     '<div class="wcbar" aria-hidden="true"><i style="width:' + pct + '%"></i></div>' +
     '<span class="wctext">' + pct + "%</span></div>";
 }
@@ -153,30 +154,34 @@ export function phaseBtnsHTML(prompt, locked, hintByIndex, showHint, undo) {
   if (!btns.length && !showHint && !(undo && undo.show)) return "";
   const practice = showHint || (undo && undo.show) ? " practice" : "";
   return '<span class="phasebtns' + practice + '">' +
-    (showHint ? '<button class="hintbtn sm" data-act="hint" aria-label="Ask the bot for a hint"' +
-      (locked ? " disabled" : "") + ">Hint</button>" : "") +
-    (undo && undo.show ? '<button class="hintbtn sm" data-act="undo" aria-label="Undo your last decision"' +
-      (undo.enabled ? "" : ' disabled aria-disabled="true"') + ">Undo</button>" : "") +
+    (showHint ? '<button class="hintbtn sm" data-act="hint" aria-label="' + esc(t("render.board.hint_aria")) + '"' +
+      (locked ? " disabled" : "") + ">" + esc(t("render.board.hint")) + "</button>" : "") +
+    (undo && undo.show ? '<button class="hintbtn sm" data-act="undo" aria-label="' + esc(t("render.board.undo_aria")) + '"' +
+      (undo.enabled ? "" : ' disabled aria-disabled="true"') + ">" + esc(t("render.board.undo")) + "</button>" : "") +
     btns.map((o) => {
     const hint = hb[o.index] || null;
+    const label = t(PHASE_BTN_KEYS[o.verb] || "render.board.btn_phase");
     const aria = hint
-      ? "Hint " + hint.rank + ", " + o.label + ", bot's confidence " + hint.pct + "%"
-      : o.label;
+      ? t("render.board.hint_aria_label", {rank: hint.rank, label, pct: hint.pct})
+      : label;
     return '<button class="phbtn' + (o.verb === "end_turn" ? "" : " primary") + (hint ? " hinted" : "") +
       '" data-opt="' + o.index + '"' +
       (locked ? " disabled" : "") + ' aria-label="' + esc(aria) + '">' +
-      esc({to_battle: "Battle", to_main2: "Main 2", end_turn: "End turn"}[o.verb] || o.label) +
+      esc(label) +
       (hint ? '<span class="hintbadge" aria-hidden="true">' + hint.rank + " · " + hint.pct + "%</span>" : "") +
       "</button>";
   }).join("") + "</span>";
 }
 
+const PHASE_BTN_KEYS = {to_battle: "render.board.btn_battle", to_main2: "render.board.btn_main2", end_turn: "render.board.btn_end_turn"};
+
 // The pass-until-end-of-turn chip (item 7): visible while the flag is on, with its own Undo.
 // The words carry the state (never colour alone) and the button is a 24 px target.
 export function passChipHTML(active) {
   if (!active) return "";
-  return '<div id="passchip" data-key="passchip" role="status"><span>Passing until end of turn · </span>' +
-    '<button class="chipbtn" data-act="passturnoff" aria-label="Stop passing until the end of the turn">Undo</button></div>';
+  return '<div id="passchip" data-key="passchip" role="status"><span>' + esc(t("render.board.pass_chip")) + " </span>" +
+    '<button class="chipbtn" data-act="passturnoff" aria-label="' + esc(t("render.board.pass_stop_aria")) + '">' +
+    esc(t("render.board.undo")) + "</button></div>";
 }
 
 // The message both controls send; one place so the on/off pair cannot drift.
@@ -187,20 +192,22 @@ export function passTurnMsg(on) {
 export function barHTML(side, who, opts) {
   opts = opts || {};
   const frac = Math.max(0, Math.min(1, side.lp / 8000));
-  const name = opts.name || (who === "you" ? "You" : "decklight");
+  const name = opts.name || (who === "you" ? t("render.board.you") : "decklight");
   let right = "";
   if (who === "bot") {
     if (opts.thinking) {
       // A person (room duel) is "choosing"; the bot is "thinking".
-      right += '<span class="think"><span class="pulse"></span>' + (opts.thinking.who ? "choosing " : "thinking ") +
-        Math.max(0, Math.round(opts.thinking.seconds || 0)) + "s</span>";
+      const seconds = Math.max(0, Math.round(opts.thinking.seconds || 0));
+      right += '<span class="think"><span class="pulse"></span>' +
+        esc(t(opts.thinking.who ? "render.board.choosing" : "render.board.thinking", {s: seconds})) + "</span>";
     }
     const n = (side.hand || []).length;
-    right += '<span class="handcount" aria-label="' + esc(opts.name || "Bot") + ' hand ' + n + '"><i></i><i></i><b>' + n + "</b></span>";
+    right += '<span class="handcount" aria-label="' + esc(t("render.board.hand_count", {name: opts.name || t("render.board.bot"), n})) +
+      '"><i></i><i></i><b>' + n + "</b></span>";
     if (opts.pauseShow) {
       // Lucide "pause" / "play" (lucide.dev), ISC licence.
       right += '<button class="iconbtn pausebtn" data-act="pausetoggle" aria-pressed="' + (opts.paused ? "true" : "false") +
-        '" aria-label="' + (opts.paused ? "Resume" : "Pause") + '">' +
+        '" aria-label="' + esc(t(opts.paused ? "render.board.resume" : "render.board.pause")) + '">' +
         (opts.paused
           ? '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"/></svg>'
           : '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/></svg>') +
@@ -209,12 +216,12 @@ export function barHTML(side, who, opts) {
     // Watch's player (opts.noMenu) has no game menu: Watch's own bar holds a replay's controls (speed, Export, close),
     // and the duel's rows (Surrender, Back to lobby, the bot) mean nothing in a replay.
     if (!opts.noMenu) {
-      right += '<button class="iconbtn" data-act="gamemenu" aria-label="Game menu">' +
+      right += '<button class="iconbtn" data-act="gamemenu" aria-label="' + esc(t("render.board.game_menu")) + '">' +
         '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M4 10h12M4 14h12"/></svg></button>';
     }
   } else {
     right += opts.phaseBtns || "";
-    right += '<button class="iconbtn" data-act="log" aria-label="Open log">' +
+    right += '<button class="iconbtn" data-act="log" aria-label="' + esc(t("render.board.open_log")) + '">' +
       '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5h12M4 10h12M4 15h8"/></svg></button>';
   }
   return (
@@ -231,14 +238,17 @@ export function barHTML(side, who, opts) {
 // as well as a colour; a negated link keeps a slash. Spoken as one line per link.
 export function chainHTML(chain, mock, negated, opp = "decklight", solving = 0) {
   if (!chain || !chain.length) return "";
-  return '<span class="clabel" aria-hidden="true">Chain</span>' + chain.map((link, i) => {
+  return '<span class="clabel" aria-hidden="true">' + esc(t("render.chain.label")) + "</span>" + chain.map((link, i) => {
     const c = link.card;
     const newest = i === chain.length - 1 ? " new" : "";
     const neg = negated && negated.has(i + 1);
     const bot = link.controller === "bot";
-    const said = "Chain " + (i + 1) + ": " + ((c && c.name) || "a card") + ", " + (bot ? opp + "'s" : "yours") + (neg ? ", negated" : "");
+    const said = t("render.chain.said", {
+      n: i + 1, card: (c && c.name) || t("render.chain.a_card"), opp, owner: bot ? "bot" : "you", negated: neg ? "yes" : "",
+    });
+    const title = t("render.chain.title", {card: (c && c.name) || "", negated: neg ? "yes" : ""});
     return '<div class="link ' + (bot ? "bot" : "you") + newest + (neg ? " neg" : "") + (solving === i + 1 ? " solving" : "") + '" role="img" aria-label="' + esc(said) + '"' +
-      (c && c.uid ? ' data-uid="' + esc(c.uid) + '"' : "") + ' title="' + esc(((c && c.name) || "") + (neg ? " (negated)" : "")) + '">' +
+      (c && c.uid ? ' data-uid="' + esc(c.uid) + '"' : "") + ' title="' + esc(title) + '">' +
       thumbHTML(c, mock) + '<span class="cn">' + (i + 1) + "</span>" +
       (neg ? '<span class="negx"></span>' : "") + "</div>";
   }).join("");

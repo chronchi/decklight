@@ -9,6 +9,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::{Value, json};
 
+use decklight_view::English;
+
 /// A startup stage. `Library` is the build itself (cards, scripts, engine, texts, embeddings, deck catalog);
 /// `Cards` the card-search index; `Nets` the two warm ONNX sets in the pool; `Belief` the product's belief search
 /// (S1 + MyCard prior + Rust-core worlds); `Raw` the fast opponent's policy. `Product` and `Fast` are the per-mode
@@ -58,7 +60,7 @@ pub struct Startup {
     /// The Bot stage ran to its end (every flag it could set did; `blocked` says it ended with an error).
     bot_done: AtomicBool,
     errors: Mutex<Errors>,
-    message: Mutex<String>,
+    message: Mutex<English>,
 }
 
 impl Startup {
@@ -72,7 +74,7 @@ impl Startup {
             raw: AtomicBool::new(!staged),
             bot_done: AtomicBool::new(!staged),
             errors: Mutex::new(Errors::default()),
-            message: Mutex::new(String::new()),
+            message: Mutex::new(English::plain("")),
         }
     }
 
@@ -155,11 +157,17 @@ impl Startup {
         if parts.is_empty() { None } else { Some(parts.join("; ")) }
     }
 
+    /// A progress sentence from a caller that has no catalog key (the app's unpack step).
     pub fn set_message(&self, msg: impl Into<String>) {
-        *self.message.lock().unwrap() = msg.into();
+        *self.message.lock().unwrap() = English::plain(msg.into());
     }
 
-    pub fn message(&self) -> String {
+    /// A progress sentence with its `{msg, args}` pair (S48: `/__ready` carries `msg`, `msg_args` and `text`).
+    pub fn set_message_english(&self, msg: English) {
+        *self.message.lock().unwrap() = msg;
+    }
+
+    pub fn message(&self) -> English {
         self.message.lock().unwrap().clone()
     }
 
@@ -182,12 +190,25 @@ impl Startup {
         let cards = self.error(Stage::Cards);
         let bot_error = self.bot_error();
         let blocked = bot_error.is_some();
-        let msg = global.clone().or(cards.clone()).unwrap_or_else(|| self.message());
+        // S48: `msg` is the key ("" when the sentence has none), `msg_args` its arguments, `text` the English.
+        let (msg, msg_args, text) = match global.clone().or(cards.clone()) {
+            Some(e) => (json!(""), json!({}), json!(e)),
+            None => {
+                let m = self.message();
+                let (key, args) = match &m.msg {
+                    Some(text) => (json!(text.msg), Value::Object(text.args.clone())),
+                    None => (json!(""), json!({})),
+                };
+                (key, args, json!(m.text))
+            }
+        };
         json!({
             "ready": self.ready(),
             "failed": global.is_some(),
             "client": true,
             "msg": msg,
+            "msg_args": msg_args,
+            "text": text,
             "staged": self.staged,
             "library": self.library.load(Ordering::SeqCst),
             "cards": self.cards.load(Ordering::SeqCst),
@@ -209,6 +230,8 @@ impl Startup {
             "failed": false,
             "client": true,
             "msg": "",
+            "msg_args": {},
+            "text": "",
             "staged": false,
             "library": true,
             "cards": true,
@@ -273,7 +296,8 @@ mod tests {
         s.set_error(Stage::Library, "no cards");
         let j = s.json();
         assert_eq!(j["failed"], true);
-        assert_eq!(j["msg"], "no cards");
+        assert_eq!(j["msg"], "");
+        assert_eq!(j["text"], "no cards");
         assert_eq!(j["ready"], false);
     }
 
@@ -288,7 +312,8 @@ mod tests {
         assert_eq!(j["ready"], true);
         assert_eq!(j["failed"], false);
         assert_eq!(j["cards"], false);
-        assert_eq!(j["msg"], "the card search index panicked");
+        assert_eq!(j["msg"], "");
+        assert_eq!(j["text"], "the card search index panicked");
     }
 
     #[test]

@@ -699,7 +699,7 @@ mod turns {
         let p = Scripted::new(vec![calls(&[("echo", "{}")]), rejected]);
         let f = go(&s, &c.id, Input::New { parent: None, text: "hi", attach: &[], meta: &json!({}) }, &setup(&p)).unwrap_err();
         assert_eq!(f.action, "replace_key");
-        assert!(f.message.starts_with("OpenCode Go rejected the key"), "{}", f.message);
+        assert!(f.message.text().starts_with("OpenCode Go rejected the key"), "{}", f.message.text());
         let b = s.branch(&c.id, None).unwrap();
         assert_eq!(b.iter().map(|r| r.role.as_str()).collect::<Vec<_>>(), vec!["user", "assistant", "tool", "error"]);
         assert_eq!(s.get(&c.id).unwrap().tokens(), 11, "tokens of the failed turn count");
@@ -729,7 +729,7 @@ mod turns {
         let p = Scripted::new(vec![]);
         let f = go(&s, &c.id, Input::New { parent: None, text: "hi", attach: &[], meta: &json!({}) }, &setup(&p)).unwrap_err();
         assert_eq!(f.action, "new_chat");
-        assert!(f.message.contains("300000 of its 300000"), "{}", f.message);
+        assert!(f.message.text().contains("300000 of its 300000"), "{}", f.message.text());
         assert!(s.rows(&c.id).unwrap().is_empty() && p.requests().is_empty(), "nothing stored, nothing sent");
         assert_eq!(go(&s, &c.id, Input::Again { user: "nope" }, &setup(&p)).unwrap_err().action, "new_chat");
         let _ = std::fs::remove_dir_all(dir);
@@ -764,10 +764,10 @@ mod turns {
     fn empty_questions_and_answering_a_non_question_are_refused() {        let (s, dir) = store();
         let c = s.create("opencode-go", "m").unwrap();
         let p = Scripted::new(vec![text("Hi.")]);
-        assert_eq!(go(&s, &c.id, Input::New { parent: None, text: "   ", attach: &[], meta: &json!({}) }, &setup(&p)).unwrap_err().message, "Type a question first.");
+        assert_eq!(go(&s, &c.id, Input::New { parent: None, text: "   ", attach: &[], meta: &json!({}) }, &setup(&p)).unwrap_err().message.text(), "Type a question first.");
         let sent = go(&s, &c.id, Input::New { parent: None, text: "hi", attach: &[], meta: &json!({}) }, &setup(&p)).unwrap();
         let f = go(&s, &c.id, Input::Again { user: &sent.ids[0] }, &setup(&p)).unwrap_err();
-        assert!(f.message.contains("Only a question"));
+        assert!(f.message.text().contains("Only a question"));
         let _ = std::fs::remove_dir_all(dir);
     }
 

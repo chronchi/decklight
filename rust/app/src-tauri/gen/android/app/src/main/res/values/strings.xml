@@ -1,4 +1,44 @@
 <resources>
     <string name="app_name">"decklight"</string>
     <string name="main_activity_title">"decklight"</string>
+
+    <!-- DownloadJob: notification channels (created once, so the name is fixed for this install). -->
+    <string name="channel_downloads">Downloads</string>
+    <string name="channel_downloads_desc">Card art and on-device models downloading in the background</string>
+    <string name="channel_answering">Answering</string>
+    <string name="channel_answering_desc">Ask answering with the app in the background</string>
+    <string name="channel_answers">Answers</string>
+    <string name="channel_answers_desc">An Ask answer is ready (or failed) while the app was in the background</string>
+
+    <!-- DownloadJob: notifications. The title of a download itself comes from the server's status.json. -->
+    <string name="notif_answering">Answering</string>
+    <string name="notif_question_placeholder">Your question</string>
+    <string name="notif_answer_ready">Answer ready</string>
+    <string name="notif_answer_failed">The answer failed: open Ask to see why and try again</string>
+    <string name="notif_download_default">a download</string>
+    <string name="notif_downloading">Downloading %1$s</string>
+    <string name="notif_waiting_wifi">Waiting for Wi-Fi · %1$s of %2$s GB</string>
+    <string name="notif_progress">%1$s of %2$s GB</string>
+    <string name="notif_starting">Starting…</string>
+
+    <!-- DownloadJob: the error the web client shows when the system refuses the background job. -->
+    <string name="job_refused">Android refused the background job</string>
+    <string name="job_refused_detail">Android refused the background job: %1$s</string>
+
+    <!-- RoomDuelService: the one notification of a duel in progress (plan §6.9). It names no opponent. -->
+    <string name="channel_room_duel">Duel</string>
+    <string name="channel_room_duel_desc">A room duel in progress</string>
+    <string name="notif_room_duel">Duel in progress — decklight</string>
+
+    <!-- ShareBridge: errors and share-sheet text the web client shows. -->
+    <string name="share_error">%1$s failed: %2$s</string>
+    <string name="share_what_reset">clearing the share folder</string>
+    <string name="share_what_write">writing %1$s</string>
+    <string name="share_what_send">opening the share sheet</string>
+    <string name="share_no_files">no files to share</string>
+    <string name="share_not_written">%1$s was not written</string>
+    <string name="share_cannot_create">cannot create %1$s</string>
+    <string name="share_files_count">%1$d files</string>
+    <string name="share_default_name">export</string>
+    <string name="share_default_deck">deck</string>
 </resources>

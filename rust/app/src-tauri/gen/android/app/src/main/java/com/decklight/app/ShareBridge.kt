@@ -19,40 +19,44 @@ class ShareBridge(private val activity: MainActivity) {
 
   private fun safe(name: String): String {
     val cleaned = name.replace(Regex("[^\\p{L}\\p{N} .,_()-]"), "").trim().trimStart('.')
-    return cleaned.take(120).ifEmpty { "export" }
+    return cleaned.take(120).ifEmpty { activity.getString(R.string.share_default_name) }
   }
 
   private fun attempt(what: String, f: () -> Unit): String = try {
     f(); ""
   } catch (e: Exception) {
     Log.w("decklight", "$what failed", e)
-    "$what failed: ${e.message ?: e.javaClass.simpleName}"
+    activity.getString(R.string.share_error, what, e.message ?: e.javaClass.simpleName)
   }
 
   @JavascriptInterface
-  fun reset(): String = attempt("clearing the share folder") {
+  fun reset(): String = attempt(activity.getString(R.string.share_what_reset)) {
     dir.listFiles()?.forEach { it.delete() }
-    if (!dir.isDirectory && !dir.mkdirs()) throw IllegalStateException("cannot create ${dir.path}")
+    if (!dir.isDirectory && !dir.mkdirs()) {
+      throw IllegalStateException(activity.getString(R.string.share_cannot_create, dir.path))
+    }
   }
 
   @JavascriptInterface
-  fun begin(name: String): String = attempt("writing $name") { File(dir, safe(name)).writeBytes(ByteArray(0)) }
+  fun begin(name: String): String = attempt(activity.getString(R.string.share_what_write, name)) {
+    File(dir, safe(name)).writeBytes(ByteArray(0))
+  }
 
   @JavascriptInterface
-  fun append(name: String, b64: String): String = attempt("writing $name") {
+  fun append(name: String, b64: String): String = attempt(activity.getString(R.string.share_what_write, name)) {
     FileOutputStream(File(dir, safe(name)), true).use { it.write(Base64.decode(b64, Base64.DEFAULT)) }
   }
 
   @JavascriptInterface
-  fun send(namesJson: String, mime: String): String = attempt("opening the share sheet") {
+  fun send(namesJson: String, mime: String): String = attempt(activity.getString(R.string.share_what_send)) {
     val names = JSONArray(namesJson)
     val uris = ArrayList<Uri>()
     for (i in 0 until names.length()) {
       val f = File(dir, safe(names.getString(i)))
-      if (!f.isFile) throw IllegalStateException("${f.name} was not written")
+      if (!f.isFile) throw IllegalStateException(activity.getString(R.string.share_not_written, f.name))
       uris.add(FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", f))
     }
-    if (uris.isEmpty()) throw IllegalStateException("no files to share")
+    if (uris.isEmpty()) throw IllegalStateException(activity.getString(R.string.share_no_files))
     val send = if (uris.size == 1) {
       Intent(Intent.ACTION_SEND).apply { putExtra(Intent.EXTRA_STREAM, uris[0]) }
     } else {
@@ -60,7 +64,7 @@ class ShareBridge(private val activity: MainActivity) {
     }
     send.type = mime.ifEmpty { "application/octet-stream" }
     send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    val title = if (uris.size == 1) names.getString(0) else "${uris.size} files"
+    val title = if (uris.size == 1) names.getString(0) else activity.getString(R.string.share_files_count, uris.size)
     activity.runOnUiThread { activity.startActivity(Intent.createChooser(send, title)) }
   }
 
@@ -70,11 +74,13 @@ class ShareBridge(private val activity: MainActivity) {
       val cleaned = fileName.replace(Regex("[^A-Za-z0-9 ._-]"), "").trim()
       var base = if (cleaned.lowercase().endsWith(".ydk")) cleaned.dropLast(4) else cleaned
       base = base.trim().take(56).trim().trimEnd('.', ' ')
-      if (base.isEmpty()) base = "deck"
+      if (base.isEmpty()) base = activity.getString(R.string.share_default_deck)
       val name = "$base.ydk"
 
       val dir = File(activity.cacheDir, "share")
-      if (!dir.isDirectory && !dir.mkdirs()) throw IllegalStateException("cannot create ${dir.path}")
+      if (!dir.isDirectory && !dir.mkdirs()) {
+        throw IllegalStateException(activity.getString(R.string.share_cannot_create, dir.path))
+      }
       val file = File(dir, name)
       file.writeText(text)
 

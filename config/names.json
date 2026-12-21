@@ -68,19 +68,19 @@
   {
     "id": "winchance_bot",
     "name": "Win-chance model (bot games)",
-    "definition": "Value net trained on bot-vs-bot outcomes: v in [-1, 1] is the expected result from the actor's side, read as 50 x (1 + v) win chance (points, 0-100).",
+    "definition": "Value net trained on bot-vs-bot outcomes: v in [-1, 1] is the expected result from the actor's side, read through the committed win-chance calibration as a win chance (points, 0-100).",
     "old_ids": ["value_p2"]
   },
   {
     "id": "winchance_human",
     "name": "Win-chance model (human games)",
-    "definition": "Value net trained on recorded human game outcomes: v in [-1, 1] is the expected result from the actor's side, read as 50 x (1 + v) win chance (points, 0-100).",
+    "definition": "Value net trained on recorded human game outcomes: v in [-1, 1] is the expected result from the actor's side, read through the committed win-chance calibration as a win chance (points, 0-100).",
     "old_ids": ["human value", "V_h", "value_human"]
   },
   {
     "id": "turn_end_reward",
     "name": "Turn-end win-chance reward",
-    "definition": "PPO reward from the change in win chance across a turn window: 50 x the change in v (percentage points).",
+    "definition": "PPO advantage from the change in human value across a turn window, v in [-1, 1] (a change of 0.1 v is 5 percentage points; PPO trains in v units).",
     "old_ids": ["turn-window value reward"]
   },
   {
@@ -98,7 +98,7 @@
   {
     "id": "mark",
     "name": "Review mark",
-    "definition": "Category from win_pts_lost: Good at -3 or above, Inaccuracy at -7 or above, Mistake at -15 or above, Blunder below -15; Missed response replaces it when a passed response window offered an activation, the policy put at least half its mass on activating and activating scored higher (category).",
+    "definition": "Category from win_pts_lost: good at -3 or above, inaccuracy at -7 or above, mistake at -15 or above, blunder below -15, shown as Good, Inaccuracy, Mistake and Blunder; missed replaces it when a passed response window offered an activation, the policy put at least half its mass on activating and activating scored higher (category; wire enums good, inaccuracy, mistake, blunder, missed).",
     "old_ids": ["Review marks", "mark_for_delta thresholds"]
   },
   {

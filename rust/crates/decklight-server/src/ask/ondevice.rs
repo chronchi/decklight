@@ -427,6 +427,7 @@ pub fn reply_of(msg: &Value, no_tool_calls: bool) -> Reply {
 
 /// The provider for one installed model.
 pub struct OnDevice {
+    pub(crate) assets: Arc<crate::storage_assets::Assets>,
     pub rt: Arc<Runtime>,
     pub path: PathBuf,
     pub name: String,
@@ -436,6 +437,7 @@ pub struct OnDevice {
 
 impl Provider for OnDevice {
     fn complete(&self, req: &Request, on_text: &mut dyn FnMut(&str), cancel: &AtomicBool) -> Result<Reply, ProviderError> {
+        let _lease = self.assets.read_lease().map_err(|e| ProviderError::Fatal { status: None, msg: e.to_string() })?;
         let status = |t: &str| if let Some(f) = &self.status { f(t) };
         let msg = self.rt.complete(&self.path, &self.name, req, cancel, &status)?;
         let reply = reply_of(&msg, req.no_tool_calls);
@@ -480,9 +482,16 @@ pub struct Downloads {
 
 impl Downloads {
     pub fn new(root: &Path) -> Arc<Downloads> {
-        // Nothing downloads at start: a status or network file left by a killed process is stale.
-        crate::bgjob::clear(root);
-        let _ = std::fs::remove_file(root.join("downloads/network"));
+        Self::new_owned(root, true)
+    }
+
+    pub(crate) fn new_owned(root: &Path, writes: bool) -> Arc<Downloads> {
+        if writes {
+            crate::bgjob::clear(root);
+            if let Err(e) = std::fs::remove_file(root.join("downloads/network"))
+                && e.kind() != std::io::ErrorKind::NotFound
+            { eprintln!("ALERT storage: download network state: {e}"); }
+        }
         Arc::new(Downloads {
             root: root.to_path_buf(),
             current: Mutex::new(None),
@@ -617,21 +626,7 @@ impl Downloads {
         }
     }
 
-    pub fn remove(&self, id: &str) -> Result<(), String> {
-        let m = model(id).ok_or(format!("unknown on-device model {id:?}"))?;
-        if self.running().as_deref() == Some(id) {
-            self.pause();
-            for _ in 0..50 {
-                if self.running().is_none() {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(100));
-            }
-        }
-        let _ = std::fs::remove_dir_all(install_dir(&self.root, m));
-        *self.error.lock().unwrap() = None;
-        Ok(())
-    }
+
 }
 
 fn free_bytes(path: &Path) -> Option<u64> {
@@ -729,7 +724,7 @@ mod tests {
         let s = d.status();
         assert_eq!(s["models"][0]["state"], "paused");
         assert_eq!(s["models"][0]["bytes"], 3);
-        d.remove(m.id).unwrap();
+        std::fs::remove_file(install_dir(&dir, m).join(format!("{}.part", m.file.path))).unwrap();
         assert_eq!(d.status()["models"][0]["state"], "none");
         let _ = std::fs::remove_dir_all(&dir);
     }

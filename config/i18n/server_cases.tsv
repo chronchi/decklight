@@ -1,0 +1,316 @@
+key	args	en
+ask.analysis.err.no_game	{"seat":0}	seat 0 has no decisions in this game
+ask.analysis.err.no_step	{"seat":0,"k":7}	seat 0 has no decision at step 7; use one of its step IDs from key_turns or decisions
+ask.analysis.err.no_turn	{"seat":0,"turn":3}	seat 0 has no decisions on turn 3
+ask.analysis.note.criteria	{}	criteria: 1 answered board, 2 activation spent early, 3 first own-turn LP loss, 4 plays left, 5 not judgeable
+ask.analysis.note.hidden_card	{}	read from your seat: a hidden card carries no code or name
+ask.analysis.note.selected_game	{}	The user selected this exact game. Use its record ID and the preloaded key turns. Call replay with record history to look up other games.
+ask.analysis.note.step_ids	{}	step ids are (turn, seat, k); a row with valid false is shown, never judged
+ask.attach.cut	{}	the attachment was cut to fit; use focused tool calls and state what was unavailable
+ask.attach.photo	{}	Photo
+ask.attach.photo_note	{}	The attached photo:
+ask.attach.selected_game	{}	The user selected this exact game. Use its record ID and the preloaded key turns. Call replay with record history to look up other games.
+ask.err.fatal	{"detail":"boom"}	boom; try again
+ask.err.internal	{}	The answer stopped on an internal error (a bug): try again, and report it if it repeats
+ask.err.limit_wait	{"provider":"OpenCode Go","wait":"6 h","detail":"429"}	OpenCode Go limit reached: try again in 6 h, or switch to another provider or model (429)
+ask.err.no_images	{"provider":"OpenCode Go","detail":"vision"}	OpenCode Go's model cannot read photos: pick a model that accepts images, or ask without the photo (vision)
+ask.err.offline	{"provider":"OpenCode Go","detail":"dns"}	Could not reach OpenCode Go: no internet connection. Check Wi-Fi or mobile data, then try again (dns)
+ask.err.refused	{"provider":"OpenCode Go","detail":"400"}	OpenCode Go refused the request: check the provider settings (400)
+ask.err.refused_model	{"provider":"OpenCode Go","detail":"model"}	OpenCode Go refused the model: pick another one (model)
+ask.err.rejected_key	{"provider":"OpenCode Go","detail":"401"}	OpenCode Go rejected the key: replace it in Settings (401)
+ask.err.retry	{"provider":"OpenCode Go","detail":"500"}	OpenCode Go did not answer after several tries (500); try again
+ask.err.stopped	{}	Stopped.
+ask.err.too_long	{"detail":"context length"}	This chat is too long for the model: start a new chat or pick a model with a longer context (context length)
+ask.err.unknown_model	{"provider":"OpenCode Go","detail":"404"}	OpenCode Go does not know this model: pick another one (404)
+ask.replay.bot_prob_note	{}	bot_prob is the bot's policy; win_chance (percent) plays one step ahead with the bot on both sides and reads the value net, calibrated on bot games: an estimate, not a solved line
+ask.replay.no_games	{}	no saved games yet: play a game first
+ask.replay.no_games_samples	{"list":"sample-1, sample-2"}	no saved games yet: play a game first (sample games show how it works: sample-1, sample-2)
+ask.text.unofficial	{}	* The above text is unofficial
+server.card.kind.effect	{}	Effect
+server.card.kind.fusion	{}	Fusion
+server.card.kind.link	{}	Link
+server.card.kind.normal	{}	Normal
+server.card.kind.pendulum	{}	Pendulum
+server.card.kind.ritual	{}	Ritual
+server.card.kind.synchro	{}	Synchro
+server.card.kind.tuner	{}	Tuner
+server.card.kind.xyz	{}	Xyz
+server.card.spell	{}	Spell
+server.card.trap	{}	Trap
+server.card.type_monster	{"kinds":"Fusion"}	Fusion Monster
+server.card.unknown	{"code":"0x1f"}	type 0x1f
+server.deck.keep_invalid	{}	Choose a saved deck, a card and how many printed copies to keep.
+server.deck.list_invalid	{}	Choose one of the deck builder's lists.
+server.deck.list_missing	{"list":"tcg"}	The tcg list asset is missing. Update the app assets to check this deck.
+server.deck_size.copies_max	{"copies":3,"card":1234,"n":4}	3 copies max: #1234 ×4
+server.deck_size.forbidden	{"card":1234}	Forbidden: #1234
+server.deck_size.limited	{"card":1234,"n":2}	Limited (1): #1234 ×2
+server.deck_size.more	{"label":"Main","n":39,"min":40,"k":1}	Main 39/40 · 1 more
+server.deck_size.over	{"label":"Extra","n":16,"max":15,"k":1}	Extra 16/15 · 1 too many
+server.deck_size.semi_limited	{"card":1234,"n":3}	Semi-limited (2): #1234 ×3
+server.decks.bad_spec	{}	deck must be a deck id, {"ydk": "..."} or {"user": "<id>"}
+server.decks.bad_spec_short	{}	deck must be a deck id or {"ydk": "..."}
+server.decks.builtin	{}	Built in Decks
+server.decks.illegal	{"what":"main_count","cur":39,"min":40,"max":60,"code":0}	illegal deck (main-deck count: have 39, allowed 40-60)
+server.decks.illegal	{"what":"unknown_card","cur":0,"min":0,"max":0,"code":1234,"card":"#1234"}	illegal deck (unknown card: have 0, allowed 0-0): 1234 (#1234)
+server.decks.import_array	{"key":"main"}	main must be an array of card codes
+server.decks.import_positive	{"key":"main"}	main must contain positive card codes
+server.decks.live_source	{"provider":"YGOPRODeck","id":"abc"}	Live tournament list · YGOPRODeck · abc
+server.decks.other_decks_note	{}	used against other decks
+server.decks.pasted	{"n":2}	Pasted deck 2
+server.decks.unknown	{"id":"blue-eyes"}	unknown deck 'blue-eyes'
+server.decks.unknown_detail	{"id":"blue-eyes","detail":"boom"}	unknown deck 'blue-eyes': boom
+server.err.already_studied	{"which":"easy","games":10}	already studied (easy primer with 10 games)
+server.err.bot_loading	{}	the bot is still loading
+server.err.bot_loading_belief	{}	the bot is still loading (the product's belief search)
+server.err.bot_loading_fast	{}	the bot is still loading (the fast opponent's model)
+server.err.bot_loading_models	{}	the bot is still loading (the product's models)
+server.err.bot_loading_undo	{}	the bot is still loading (undo needs it)
+server.err.cancel_needs_bot	{}	Cancel needs the full bot
+server.err.card_get_code	{}	card_get.code must be a positive card code
+server.err.chain_setting	{}	settings.chain must be auto|all
+server.err.deck_import_ydk	{}	deck_import.ydk must be the .ydk text
+server.err.deck_not_ready	{"detail":"Main 39/40 · 1 more"}	the deck cannot be marked ready: Main 39/40 · 1 more
+server.err.deck_save_cover	{}	deck_save.cover must be a positive card code
+server.err.deck_save_id	{}	deck_save.id must be a deck id
+server.err.deck_state	{}	deck_state.state must be "draft" or "ready"
+server.err.describe_not_installed	{}	describe mode not installed
+server.err.detail	{"detail":"upstream driver error"}	upstream driver error
+server.err.embeddings_load	{"detail":"boom"}	card embeddings could not be loaded: boom
+server.err.fast_opponent	{"detail":"boom"}	could not start the fast opponent: boom
+server.err.hint_failed	{"detail":"boom"}	hint failed: boom (see server log)
+server.err.hints_need_bot	{}	Hints need the full bot
+server.err.hints_practice_only	{}	Hints are only in practice mode
+server.err.illegal_option	{"index":7,"n":3}	illegal option: option 7 of 3
+server.err.illegal_option_detail	{"detail":"bad response"}	illegal option: bad response
+server.err.leave_room_first	{}	leave the room first
+server.err.live_failed	{"action":"import","detail":"timeout"}	the live provider could not finish the import: timeout; try again
+server.err.live_hash	{}	deck_import_live.list_sha256 must be the 64-character hash the list showed
+server.err.live_id	{}	deck_import_live.id must be a tournament list id
+server.err.live_import_start	{"detail":"boom"}	could not start the live import: boom
+server.err.live_list_changed	{}	the live list changed upstream: search again and pick the current list
+server.err.live_lookup_start	{"detail":"boom"}	could not start the live lookup: boom
+server.err.live_op	{}	deck_import_live.op must be 1-120 letters, digits, ':' '-' '_'
+server.err.live_search_q	{}	deck_import_live_search.q must be a deck name or archetype
+server.err.live_search_start	{"detail":"boom"}	could not start the live search: boom
+server.err.live_show_id	{}	deck_import_live_show.id must be a tournament list id
+server.err.live_stopped	{"action":"search"}	the live search was stopped; try again
+server.err.live_timeout	{"action":"lookup"}	the live provider took too long during the lookup; try again
+server.err.loading	{"stage":"cards"}	Loading the card search…
+server.err.no_active_game	{}	no active game (send new_game first)
+server.err.no_client	{}	no client connection
+server.err.no_client_product	{}	no client connection to run the product duel
+server.err.no_client_study	{}	no client connection to run the study
+server.err.no_finished_game	{}	no finished game to review (finish a game first)
+server.err.no_prompt	{}	no prompt is waiting for you right now
+server.err.no_review	{}	no review yet (send review first)
+server.err.not_in_room	{}	not in a room
+server.err.not_json	{}	not JSON
+server.err.off_in_rooms	{}	Off in rooms
+server.err.opponent_start	{"mode":"fast","detail":"boom"}	could not start the fast opponent: boom
+server.err.option_index	{}	index must be an option number
+server.err.pack_duel_running	{}	finish the duel first: a card-pack update only runs while no duel is running
+server.err.pack_no_source	{}	New cards come with Decklight updates. Get the newest release at github.com/chronchi/decklight/releases and install it over this one; your decks and saved games stay.
+server.err.pack_running	{}	a card-pack update is already running
+server.err.pack_start	{}	could not start the card-pack update
+server.err.pass_turn_bool	{}	pass_turn.on must be true|false
+server.err.practice_bool	{}	practice must be true|false
+server.err.preparing_cards	{}	Card search is still preparing…
+server.err.primer_needs_deck	{}	primer needs my_deck
+server.err.product_nets	{"detail":"missing","dir":"/tmp/onnx"}	could not start the product opponent: missing. The product's nets live in /tmp/onnx (export them with scripts/release/export_onnx.py, or pass --onnx <dir>)
+server.err.product_worker_gone	{}	the product worker is gone
+server.err.puzzle_bad	{"which":"'p1'","field":"seat"}	bad puzzle 'p1': 'seat'
+server.err.puzzle_decks	{"detail":"boom"}	puzzle decks unavailable: boom
+server.err.puzzle_duel	{"detail":"boom"}	could not start the puzzle duel: boom
+server.err.puzzle_no_decks	{}	puzzle decks unavailable: 'decks'
+server.err.puzzle_over	{}	the puzzle position is already game over
+server.err.puzzle_solution	{"detail":"boom"}	puzzle solution failed: boom
+server.err.puzzle_solution_decks	{}	puzzle solution failed: 'decks'
+server.err.puzzle_solution_log	{"detail":"boom"}	puzzle solution failed: boom (see server log)
+server.err.puzzle_unknown	{"which":"'p1'"}	unknown puzzle 'p1'
+server.err.rematch_bool	{}	rematch.yes must be true|false
+server.err.replay_failed	{"detail":"boom"}	replay failed: boom
+server.err.review_failed	{"detail":"boom"}	review failed: boom (see server log)
+server.err.review_frame_failed	{"detail":"boom"}	review_frame failed: boom
+server.err.review_frame_k	{}	review_frame.k must be a decision number
+server.err.review_needs_bot	{}	Review needs the full bot
+server.err.review_unavailable	{}	review is unavailable (calibration missing)
+server.err.room_first_bool	{}	room_first.first must be true|false
+server.err.room_ready_bool	{}	room_ready.ready must be true|false
+server.err.room_rps_hand	{}	room_rps.hand must be 1 (scissors), 2 (rock) or 3 (paper)
+server.err.save_failed	{"detail":"disk full"}	this game could not be saved, so it will not appear in Games: disk full. Copy this message into a bug report so the record format can be fixed
+server.err.scan_failed	{"detail":"timeout"}	could not scan: timeout
+server.err.search_mode	{"which":"\"x\""}	unknown search mode "x"
+server.err.search_text_long	{"max":80}	the search text is longer than 80 characters; use a shorter deck name
+server.err.seat_needs_full	{}	this online room game is saved as one seat's stream: Watch, the game page and the text export open it; replay, bot_view and Review need a full record
+server.err.semantic_search	{"detail":"boom"}	could not start the semantic search: boom
+server.err.stale_deck	{"rev":4,"state":"ready"}	this deck changed (now revision 4 · ready); reload it and try again
+server.err.stale_prompt	{}	stale prompt (a newer one is waiting)
+server.err.study_start	{"detail":"boom"}	could not start the study: boom
+server.err.tournament_id_long	{}	the tournament list id is too long
+server.err.undo_needs_bot	{}	Undo needs the full bot
+server.err.undo_practice_only	{}	Undo is only in practice mode
+server.err.unknown_card	{"code":89631139}	unknown card 89631139
+server.err.unknown_decision	{"k":3}	unknown decision 3
+server.err.unknown_deck	{"which":"'d'"}	unknown deck 'd'
+server.err.unknown_deck_plain	{}	unknown deck
+server.err.unknown_first	{"which":"'x'"}	unknown first 'x' (rps|me|bot)
+server.err.unknown_message	{"which":"'nope'"}	unknown message 'nope'
+server.err.unknown_mode	{"which":"'x'"}	unknown mode 'x' (product|fast|random)
+server.err.unknown_model	{"which":"'m'"}	unknown model 'm'
+server.err.wait_bot	{}	Wait for the bot to finish
+server.err.winchance_setting	{}	settings.winchance must be true|false
+server.export.end	{"result":"Win","lp_you":8000,"lp_opp":0}	End: Win · LP you 8000 · opponent 0
+server.export.err.bad_format	{"format":"mp4"}	cannot export as "mp4": pick EDOPro replay or Text (video, GIF and image are made on the phone)
+server.export.err.game	{"id":"abc","detail":"boom"}	game abc: boom
+server.export.err.no_game	{}	no game to export: open a game or tick some in Select
+server.export.err.replay	{"title":"Blue Eyes vs Branded","detail":"boom"}	could not make the EDOPro replay of Blue Eyes vs Branded: boom
+server.export.err.seat_replay	{}	an online room game is saved as one seat's stream: the EDOPro replay file needs a full record; export the text or a video instead
+server.export.err.stopped	{}	stopped
+server.export.err.too_many	{"n":60,"max":50}	60 games ticked: export at most 50 at a time
+server.export.err.turn_order	{"from":3,"to":2}	from turn 3 is after to turn 2: pick the turns again
+server.export.fallbacks	{"which":"duelist"}	Duelist
+server.export.fallbacks	{"which":"them"}	opponent
+server.export.fallbacks	{"which":"you"}	Your deck
+server.export.header	{"you":"Your deck","them":"opponent","result":"Win","turns":3,"went":"second","day":"2026-11-15"}	Your deck vs opponent · Win · 3 turns · you went second · 2026-11-15
+server.export.seat_tag	{"seat":"opp"}	(opp)
+server.export.seat_tag	{"seat":"you"}	(you)
+server.export.title	{"you":"Blue Eyes","them":"Branded"}	Blue Eyes vs Branded
+server.export.title	{"you":"Your deck","them":"opponent"}	Your deck vs opponent
+server.export.turn	{"n":2,"mine":true,"lp_you":8000,"lp_opp":6100}	Turn 2 · your turn · LP you 8000 · opponent 6100
+server.model.base	{}	Base model
+server.online.deck_selection	{}	Choose a saved deck and refresh the room list.
+server.packs.installed	{}	Card pack installed. Restart the server to use it.
+server.packs.not_published	{}	No card pack is published at the pack address yet (HTTP 404). The built-in cards stay in use; try again later.
+server.packs.rejected	{}	The newest card pack was rejected; using the previous pack.
+server.packs.rollback_failed	{"detail":"offline"}	card pack rollback failed: offline
+server.packs.rolled_back	{}	Rolled back to the previous card pack. Restart the server to use it.
+server.packs.update_failed	{"detail":"offline"}	Card pack update failed: offline. The cards already on this device stay in use; try again later.
+server.puzzle.difficulty.easy	{}	Easy
+server.puzzle.difficulty.hard	{}	Hard
+server.puzzle.difficulty.medium	{}	Medium
+server.puzzle.goal	{"kind":"win","lp":"8,000"}	Win this turn · opponent has 8,000 LP
+server.review.missed_note	{"agent":{"msg":"view.label.activate","args":{"card":14558127}},"pp":-4.2}	You passed; the agent would activate Activate #14558127 (-4.2 pp)
+server.room.answer_failed	{"detail":"bad response"}	Could not answer the duel (bad response)
+server.room.bad_address	{}	Use an address like 192.0.2.20 or name:7911
+server.room.bad_hand	{}	hand must be 1 (scissors), 2 (rock) or 3 (paper)
+server.room.bad_option	{"n":3}	index must be an option number (0..3)
+server.room.broken_packet	{"detail":"eof"}	The room sent a broken packet (eof)
+server.room.closed	{}	the room has closed
+server.room.closed_by	{"who":"Kai"}	Kai closed the room
+server.room.connection_lost	{"who":"Kai"}	The connection to Kai was lost
+server.room.connection_lost_short	{}	Connection lost
+server.room.create.best_of	{}	Choose one duel (Bo1) or best of three (Bo3).
+server.room.create.closed	{}	The room closed. Create it again to keep playing with the same rules.
+server.room.create.draw	{}	Cards drawn each turn must be between 0 and 10.
+server.room.create.hand	{}	The starting hand must be between 1 and 20 cards.
+server.room.create.lflist	{}	Choose a banlist from the list, or no banlist.
+server.room.create.lp	{}	Life points must be between 1 and 99999.
+server.room.create.mode	{}	Choose one of the offered rule sets.
+server.room.create.name	{}	Enter a duelist name of at most 19 characters, with no line breaks.
+server.room.create.not_host	{}	The server did not seat you as the room's host. Leave and create the room again.
+server.room.create.notes	{}	Notes may use at most 199 bytes and cannot contain NUL characters.
+server.room.create.password	{}	Use a password of at most 19 characters, with no line breaks (leave it empty for an open room).
+server.room.create.pool	{}	Choose OCG, TCG, both or any cards.
+server.room.create.rules_changed	{"detail":"the banlist TCG 2026.10"}	The server did not accept the banlist TCG 2026.10; the room was closed.
+server.room.create.server	{}	Choose a server from the list.
+server.room.create.time	{}	The time limit must be 0 (none) or up to 3600 seconds.
+server.room.created_note	{"server":"EU Central · Casual"}	Listed on EU Central · Casual. Anyone there can read these notes.
+server.room.deck_refused	{"detail":"bad card 1234"}	Your deck was refused: bad card 1234
+server.room.deck_size	{"section":"main","current":39,"min":40,"max":60}	The room requires 40–60 cards in main. Your deck has 39.
+server.room.err.full	{}	That room is full or has closed
+server.room.err.password	{}	Wrong password
+server.room.err.refused	{}	The room refused to let you join
+server.room.host_name	{"name":"Kai"}	Kai's room
+server.room.host_starts	{}	the host starts the duel with room_start
+server.room.join_closed	{}	The room closed the connection before confirming a player seat.
+server.room.join_timeout	{}	The room did not confirm a player seat in time.
+server.room.match_live	{}	the match is still going; finish it or leave the room
+server.room.msgs_disagree	{}	The room rejected our move (the app and the room disagree about the duel)
+server.room.no_active_duel	{}	no active duel
+server.room.no_duel	{}	no duel to surrender
+server.room.no_player_seat	{}	No player seat was free; the room had filled or the duel had started.
+server.room.no_port	{}	could not open a port for the room (7911-7920 are all taken)
+server.room.no_rematch	{}	no rematch was offered
+server.room.no_rps	{}	no rock-paper-scissors to answer
+server.room.no_turn_order	{}	no turn order to choose
+server.room.not_connected	{}	not connected
+server.room.not_lobby	{}	not in a room lobby
+server.room.not_siding	{}	the siding step is not open
+server.room.not_your_turn	{}	it is not your turn to choose
+server.room.note_shared	{}	Games may be shared anonymously for research
+server.room.only_host	{}	only the host starts the duel
+server.room.region.both	{}	OCG/TCG
+server.room.region.ocg	{}	OCG
+server.room.region.tcg	{}	TCG
+server.room.rules	{"region":"both","lp":8000,"mode":"custom"}	OCG/TCG · 8000 LP · Custom rules
+server.room.rules	{"region":"both","lp":8000,"mode":"goat"}	OCG/TCG · 8000 LP · GOAT
+server.room.rules	{"region":"both","lp":8000,"mode":"rush"}	OCG/TCG · 8000 LP · Rush Duel
+server.room.rules	{"region":"both","lp":8000,"mode":"speed"}	OCG/TCG · 8000 LP · Speed Duel
+server.room.rules	{"region":"ocg","lp":8000,"mode":"4"}	OCG · 8000 LP · Master Rule 4
+server.room.rules	{"region":"tcg","lp":8000,"mode":"5"}	TCG · 8000 LP · Master Rule 5
+server.room.seat_cannot_resume	{}	Disconnected. EDOPro servers do not let you rejoin your seat.
+server.room.send_failed	{"detail":"broken pipe"}	send failed: broken pipe
+server.room.side_bad	{}	a side deck needs main, extra and side card lists
+server.room.side_invalid	{"detail":"main must stay 40 cards, not 39"}	This side deck was not sent: main must stay 40 cards, not 39
+server.room.side_locked	{}	the unchanged deck was already sent for this duel
+server.room.side_refused	{}	The server refused this side deck. Check the pile sizes, Skill and Legend limits, and registered cards.
+server.room.start_failed	{"detail":"boom"}	could not start the room: boom
+server.room.start_timeout	{}	The duel did not start. Check that the other player is ready, then press Start duel again.
+server.room.unreachable	{"host":"192.0.2.20","port":7911}	Could not reach 192.0.2.20:7911
+server.room.version_mismatch	{"room":"41.1","app":"42.0"}	Your app and the room use different EDOPro versions (room 41.1, app 42.0). Update the card pack.
+server.room.wait_ready	{}	wait until the other player is ready
+server.rooms.scan_failed	{"detail":"in use"}	Could not scan this network (in use)
+server.rooms.scanning	{}	Another app on this device is scanning. Try again in a moment.
+server.start.bot_panicked	{"detail":"boom"}	the bot's loader panicked: boom
+server.start.cards_panicked	{"detail":"boom"}	the card search index panicked: boom
+server.start.loading_bot	{}	Loading the bot…
+server.start.loading_cards	{}	Loading the card search…
+server.storage.analysis_unlinked	{}	This analysis is not linked to a saved game.
+server.storage.asset_locked	{}	Art and models are managed by another running copy of the app. Close it and try again.
+server.storage.assets_kept	{"n":3}	3 files changed or arrived since the preview and were kept
+server.storage.backup	{}	Storage settings were restored from a backup; recent stars or limit changes may be missing. Review the size limit to turn it back on.
+server.storage.busy	{}	Busy
+server.storage.cap_effect	{}	When the limit is exceeded, Decklight removes the oldest unstarred games after an ordinary match save. The same match-log effects apply
+server.storage.cap_stopped	{"n":3}	Stopped: storage is already within your limit. 3 games kept.
+server.storage.check_log	{"name":"example","error":"read failed"}	Could not check match log example: read failed. It stays and is checked again at next start.
+server.storage.empty_trash	{}	Empty Trash permanently
+server.storage.expired	{}	This preview expired. Review again.
+server.storage.external	{}	Managed outside the app
+server.storage.file_changed	{}	The file changed. Review deletion again.
+server.storage.full_effect_many	{}	The full match logs keep these games' messages
+server.storage.full_effect_one	{}	The full match log keeps this game's messages
+server.storage.full_kept	{"n":3,"size":"1.2 MB"}	3 full logs (1.2 MB) kept. Review their retention reasons in Online match logs
+server.storage.full_unknown	{}	Kept full: reason not recorded
+server.storage.game_missing	{}	Saved game file is missing
+server.storage.hosted_review	{}	Review needs a game you played in
+server.storage.interrupted	{}	A deletion was interrupted and may not have finished. Review your saved games.
+server.storage.lan_found	{"n":3}	3 LAN games found that are not in your list
+server.storage.last_effect_many	{}	Deleting the last saved game of a match also removes its slim match log
+server.storage.last_effect_one	{}	Deleting the last saved game also removes its slim match log
+server.storage.log_changed	{}	The match log changed. Review deletion again.
+server.storage.log_effect	{}	Saved games keep their existing capabilities. Games stored only in these logs can no longer be recovered
+server.storage.logs_protected	{"n":3,"size":"1.2 MB"}	3 logs (1.2 MB) kept because their games are starred or live
+server.storage.orphan	{}	Match log without saved games
+server.storage.over_limit	{"size":"1.2 MB"}	Over your limit by 1.2 MB
+server.storage.payload_missing	{}	Saved game payload is unavailable.
+server.storage.permanent	{}	Delete permanently
+server.storage.protected	{}	This item is protected and was kept.
+server.storage.rebuild_effect	{}	This can bring back games you deleted
+server.storage.receipts_missing	{}	Save receipts are unavailable
+server.storage.recovered	{"n":3}	Recovered 3 games from match logs
+server.storage.reset	{}	Storage settings were reset.
+server.storage.select_assets	{}	Select fewer files.
+server.storage.select_fewer	{}	Select fewer games.
+server.storage.slim_effect_many	{}	These games' messages will no longer be available in their match logs
+server.storage.slim_effect_one	{}	This game's messages will no longer be available in its match log
+server.storage.slim_sync	{}	Could not confirm the match log copy was written; it is checked again at next start
+server.storage.starred	{}	This game is starred and was kept.
+server.storage.state_unavailable	{}	Storage settings are unavailable. Try again after checking file access.
+server.storage.too_many	{}	Too many reviews open. Close one and try again.
+server.storage.unclean	{}	Match did not finish cleanly
+server.storage.verify_failed	{}	Verification failed
+view.caption.win	{}	Wins the duel
+view.event.auto_passed	{}	(auto-passed)
+view.title.replay	{"you":"Blue Eyes","them":"Branded","seed":4711}	Blue Eyes vs Branded · seed 4711 · decklight
+view.title.turn	{"turn":4,"who":"Kai"}	Turn 4: Kai turn

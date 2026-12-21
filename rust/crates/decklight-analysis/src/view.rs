@@ -16,9 +16,10 @@ use decklight_core::constants as C;
 use decklight_core::messages as M;
 use decklight_core::query::CardState;
 use decklight_edopro::filter;
+use decklight_view::msg::Text;
 use decklight_view::stream::{StreamSource, StreamState};
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use ygoenv_sys::{Decision, DuelConfig, Env, Obs};
 
 use crate::record::{hex_decode, hex_encode, Opt, Record, Row, StepId};
@@ -298,6 +299,12 @@ pub struct Line {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub step: Option<StepId>,
     pub text: String,
+    /// The `ask.analysis.line.*`/`ask.analysis.decide` key that renders `text` (i18n Phase 0).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub msg: Option<&'static str>,
+    /// The key's typed arguments; a card is a passcode, `0` = hidden (`{card, select, 0 {…}}`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub args: Option<Map<String, Value>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub cards: Vec<CardMention>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -307,6 +314,54 @@ pub struct Line {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lp: Option<[i64; 2]>,
 }
+
+/// Attach the message that renders a line's English (`msg` + `args` beside `text`).
+fn say(mut line: Line, msg: Text) -> Line {
+    line.msg = Some(msg.msg);
+    line.args = Some(msg.args);
+    line
+}
+
+/// A card argument: its passcode, `0` when the seat cannot see it (`describe` then says "a hidden card").
+fn card_code(c: &CardMention) -> i64 {
+    c.code.map(i64::from).unwrap_or(0)
+}
+
+/// Every `ask.analysis.*` key this module writes on a frame (i18n Phase 0, schema §3.7 N1-N6).
+/// The test below asserts each exists in `web/i18n/en/ask.json`; `analysis_cases.tsv` dumps their English.
+pub const KEYS: &[&str] = &[
+    "ask.analysis.board_note",
+    "ask.analysis.decide",
+    "ask.analysis.line.activate",
+    "ask.analysis.line.attack",
+    "ask.analysis.line.chain_resolve",
+    "ask.analysis.line.damage",
+    "ask.analysis.line.damage_from",
+    "ask.analysis.line.draws",
+    "ask.analysis.line.draws_hidden",
+    "ask.analysis.line.flipsummon",
+    "ask.analysis.line.lp_becomes",
+    "ask.analysis.line.no_source",
+    "ask.analysis.line.no_source_while",
+    "ask.analysis.line.pays",
+    "ask.analysis.line.recovers",
+    "ask.analysis.line.set",
+    "ask.analysis.line.spsummon",
+    "ask.analysis.line.summon",
+    "ask.analysis.line.wins",
+    "ask.analysis.lp_source_note",
+    "ask.analysis.step.response",
+    "ask.analysis.step.turn_end",
+    "ask.analysis.step.turn_start",
+    "ask.analysis.summary.activated",
+    "ask.analysis.summary.answered",
+    "ask.analysis.summary.attacked",
+    "ask.analysis.summary.damage",
+    "ask.analysis.summary.none",
+    "ask.analysis.summary.set",
+    "ask.analysis.summary.summoned",
+    "ask.analysis.summary.unseen",
+];
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Turn {
@@ -526,13 +581,21 @@ pub fn timeline(rec: &Record, seat: i64, ctx: &Ctx) -> Result<Vec<Turn>, String>
                 } else {
                     "flip summons"
                 };
-                turn.lines.push(Line {
+                let key = if t == C::MSG_SUMMONING {
+                    "ask.analysis.line.summon"
+                } else if t == C::MSG_SPSUMMONING {
+                    "ask.analysis.line.spsummon"
+                } else {
+                    "ask.analysis.line.flipsummon"
+                };
+                let line = Line {
                     kind: "summon".into(),
                     step,
                     text: format!("{verb} {}", describe(&card)),
-                    cards: vec![card],
+                    cards: vec![card.clone()],
                     ..Default::default()
-                });
+                };
+                turn.lines.push(say(line, Text::new(key).card(card_code(&card))));
             }
             C::MSG_SET => {
                 // The server zeroes a set card's code even for its owner's opponents; the seat itself knows
@@ -544,7 +607,7 @@ pub fn timeline(rec: &Record, seat: i64, ctx: &Ctx) -> Result<Vec<Turn>, String>
                 let pos = rd_u32(msg, 11).unwrap_or(0);
                 let known = con as u32 == seat as u32 && code != 0;
                 let card = mention_at(ctx, if known { code } else { 0 }, con, loc, seq, pos, seat as u32);
-                turn.lines.push(Line {
+                let line = Line {
                     kind: "set".into(),
                     step,
                     text: if known {
@@ -552,9 +615,10 @@ pub fn timeline(rec: &Record, seat: i64, ctx: &Ctx) -> Result<Vec<Turn>, String>
                     } else {
                         "sets a set card".into()
                     },
-                    cards: vec![card],
+                    cards: vec![card.clone()],
                     ..Default::default()
-                });
+                };
+                turn.lines.push(say(line, Text::new("ask.analysis.line.set").card(card_code(&card))));
             }
             C::MSG_CHAINING => {
                 let code = rd_u32(msg, 1).unwrap_or(0);
@@ -568,23 +632,28 @@ pub fn timeline(rec: &Record, seat: i64, ctx: &Ctx) -> Result<Vec<Turn>, String>
                 if code != 0 {
                     last_source = Some((code, con));
                 }
-                turn.lines.push(Line {
+                let line = Line {
                     kind: "activation".into(),
                     step,
                     text: format!("activates {} (chain {n})", describe(&card)),
-                    cards: vec![card],
+                    cards: vec![card.clone()],
                     ..Default::default()
-                });
+                };
+                turn.lines.push(say(
+                    line,
+                    Text::new("ask.analysis.line.activate").card(card_code(&card)).int("link", n as i64),
+                ));
             }
             C::MSG_CHAIN_SOLVING => {
                 let idx = rd_u8(msg, 1).unwrap_or(1) as usize;
                 resolving = chain.get(idx.saturating_sub(1)).copied();
-                turn.lines.push(Line {
+                let line = Line {
                     kind: "chain".into(),
                     step,
                     text: format!("chain link {idx} resolves"),
                     ..Default::default()
-                });
+                };
+                turn.lines.push(say(line, Text::new("ask.analysis.line.chain_resolve").int("link", idx as i64)));
             }
             C::MSG_CHAIN_END => {
                 chain.clear();
@@ -617,13 +686,19 @@ pub fn timeline(rec: &Record, seat: i64, ctx: &Ctx) -> Result<Vec<Turn>, String>
                 if tcard.seen != "hidden" {
                     cards.push(tcard.clone());
                 }
-                turn.lines.push(Line {
+                let line = Line {
                     kind: "attack".into(),
                     step,
                     text: format!("{} attacks {}", describe(&card), describe(&tcard)),
                     cards,
                     ..Default::default()
-                });
+                };
+                turn.lines.push(say(
+                    line,
+                    Text::new("ask.analysis.line.attack")
+                        .card(card_code(&card))
+                        .arg("target", json!(card_code(&tcard))),
+                ));
             }
             C::MSG_DAMAGE | C::MSG_PAY_LPCOST | C::MSG_RECOVER => {
                 let player = rd_u8(msg, 1).unwrap_or(2) as i64;
@@ -633,6 +708,15 @@ pub fn timeline(rec: &Record, seat: i64, ctx: &Ctx) -> Result<Vec<Turn>, String>
                     C::MSG_DAMAGE => format!("{amount} damage to seat {player}"),
                     C::MSG_PAY_LPCOST => format!("seat {player} pays {amount} LP"),
                     _ => format!("seat {player} recovers {amount} LP"),
+                };
+                let mut line_msg = match t {
+                    C::MSG_DAMAGE => {
+                        Text::new("ask.analysis.line.damage").int("n", amount).int("seat", player)
+                    }
+                    C::MSG_PAY_LPCOST => {
+                        Text::new("ask.analysis.line.pays").int("seat", player).int("n", amount)
+                    }
+                    _ => Text::new("ask.analysis.line.recovers").int("seat", player).int("n", amount),
                 };
                 if t == C::MSG_DAMAGE && msg.len() >= 20 {
                     // newer cores append the damaging card's loc_info after the amount: a source the message names
@@ -649,22 +733,31 @@ pub fn timeline(rec: &Record, seat: i64, ctx: &Ctx) -> Result<Vec<Turn>, String>
                     );
                     if code != 0 && card.seen != "hidden" {
                         text += &format!(" from {}", describe(&card));
+                        line_msg = Text::new("ask.analysis.line.damage_from")
+                            .int("n", amount)
+                            .int("seat", player)
+                            .card(card_code(&card));
                         cards.push(card);
                     }
                 }
                 if cards.is_empty() {
                     // EDOPro's message names no source. Never attribute it: a continuous effect (e.g. an opponent's
                     // Enneacraft floodgates) deals damage while one's own card resolves. Give the context.
+                    let said = line_msg;
                     text += " (the message names no source";
+                    line_msg = Text::new("ask.analysis.line.no_source").message("said", &said);
                     if let Some((code, con)) = resolving.or(last_source) {
                         let card = mention_at(ctx, code, con, 0, 0, 0, seat as u32);
                         if card.seen != "hidden" {
                             text += &format!("; it happened while {} was resolving or had just been used", describe(&card));
+                            line_msg = Text::new("ask.analysis.line.no_source_while")
+                                .message("said", &said)
+                                .card(card_code(&card));
                         }
                     }
                     text += ")";
                 }
-                turn.lines.push(Line {
+                let line = Line {
                     kind: if t == C::MSG_DAMAGE { "damage" } else { "lp" }.into(),
                     step,
                     text,
@@ -672,24 +765,31 @@ pub fn timeline(rec: &Record, seat: i64, ctx: &Ctx) -> Result<Vec<Turn>, String>
                     player: Some(player),
                     amount: Some(amount),
                     lp: Some(state.lp),
-                });
+                    ..Default::default()
+                };
+                turn.lines.push(say(line, line_msg));
             }
             C::MSG_LPUPDATE => {
                 let player = rd_u8(msg, 1).unwrap_or(2) as i64;
-                turn.lines.push(Line {
+                let lp = state.lp.get(player as usize).copied().unwrap_or(0);
+                let line = Line {
                     kind: "lp".into(),
                     step,
-                    text: format!("seat {player} LP becomes {}", state.lp.get(player as usize).copied().unwrap_or(0)),
+                    text: format!("seat {player} LP becomes {lp}"),
                     player: Some(player),
                     lp: Some(state.lp),
                     ..Default::default()
-                });
+                };
+                turn.lines.push(say(
+                    line,
+                    Text::new("ask.analysis.line.lp_becomes").int("seat", player).int("lp", lp),
+                ));
             }
             C::MSG_DRAW => {
                 let player = rd_u8(msg, 1).unwrap_or(2) as i64;
                 let n = rd_u32(msg, 2).unwrap_or(0) as i64;
                 let mut cards = Vec::new();
-                let text = if player == seat {
+                let (text, key) = if player == seat {
                     for i in 0..n as usize {
                         let code = rd_u32(msg, 6 + 8 * i).unwrap_or(0);
                         if code != 0 {
@@ -704,7 +804,7 @@ pub fn timeline(rec: &Record, seat: i64, ctx: &Ctx) -> Result<Vec<Turn>, String>
                             ));
                         }
                     }
-                    format!("seat {player} draws {n}")
+                    (format!("seat {player} draws {n}"), "ask.analysis.line.draws")
                 } else {
                     // an opponent's draw is a count; a face-up draw is the exception the message reveals
                     for i in 0..n as usize {
@@ -722,22 +822,27 @@ pub fn timeline(rec: &Record, seat: i64, ctx: &Ctx) -> Result<Vec<Turn>, String>
                             ));
                         }
                     }
-                    format!("seat {player} draws {n} (codes hidden)")
+                    (format!("seat {player} draws {n} (codes hidden)"), "ask.analysis.line.draws_hidden")
                 };
-                turn.lines.push(Line {
+                let line = Line {
                     kind: "draw".into(),
                     step,
                     text,
                     cards,
                     player: Some(player),
                     ..Default::default()
-                });
+                };
+                turn.lines.push(say(line, Text::new(key).int("seat", player).int("n", n)));
             }
-            C::MSG_WIN => turn.lines.push(Line {
-                kind: "end".into(),
-                text: format!("seat {} wins", rd_u8(msg, 1).unwrap_or(2)),
-                ..Default::default()
-            }),
+            C::MSG_WIN => {
+                let winner = rd_u8(msg, 1).unwrap_or(2) as i64;
+                let line = Line {
+                    kind: "end".into(),
+                    text: format!("seat {winner} wins"),
+                    ..Default::default()
+                };
+                turn.lines.push(say(line, Text::new("ask.analysis.line.wins").int("seat", winner)));
+            }
             _ => {}
         }
         // A select for this seat is a decision: pick it up from the stored table in order (opts must match, so a
@@ -762,17 +867,25 @@ pub fn timeline(rec: &Record, seat: i64, ctx: &Ctx) -> Result<Vec<Turn>, String>
                         format!("{} {}", o.0, if name.is_empty() { format!("#{}", o.1) } else { name })
                     })
                     .collect();
-                turn.lines.push(Line {
+                let picks = if picked.is_empty() { "-".to_string() } else { picked.join(" + ") };
+                let line = Line {
                     kind: "decision".into(),
                     step,
                     text: format!(
                         "decides: {} ({} options), picks {}",
                         row.window,
                         row.opts.len(),
-                        if picked.is_empty() { "-".to_string() } else { picked.join(" + ") }
+                        picks
                     ),
                     ..Default::default()
-                });
+                };
+                turn.lines.push(say(
+                    line,
+                    Text::new("ask.analysis.decide")
+                        .string("window", &row.window)
+                        .int("n", row.opts.len() as i64)
+                        .string("picks", &picks),
+                ));
             }
         }
         turn.lp_end = state.lp;
@@ -784,24 +897,81 @@ pub fn timeline(rec: &Record, seat: i64, ctx: &Ctx) -> Result<Vec<Turn>, String>
     Ok(turns)
 }
 
+/// One part of a turn summary: its English and the message that renders it (i18n Phase 0).
+#[derive(Clone, Debug, Serialize)]
+pub struct SummaryPart {
+    pub text: String,
+    pub msg: &'static str,
+    pub args: Map<String, Value>,
+}
+
+/// A turn's summary sentence: the unchanged English `text` and the parts a catalog can render
+/// (`ask.analysis.summary.*`), joined by the client in the reader's language.
+#[derive(Clone, Debug, Serialize)]
+pub struct Summary {
+    pub text: String,
+    pub parts: Vec<SummaryPart>,
+}
+
+impl std::fmt::Display for Summary {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text)
+    }
+}
+
+impl std::ops::Deref for Summary {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.text
+    }
+}
+
+impl PartialEq<&str> for Summary {
+    fn eq(&self, other: &&str) -> bool {
+        self.text == *other
+    }
+}
+
+/// A turn summary names at most this many cards before `+N more` (`turn_summary`).
+const SUMMARY_SHOW: usize = 3;
+
+/// The shown names, joined for the frozen English `text` (the catalog message joins `name1..3` instead).
+fn summary_names(list: &[(String, u32)]) -> String {
+    let shown = list.iter().take(SUMMARY_SHOW).map(|(n, _)| n.clone()).collect::<Vec<_>>().join(", ");
+    if list.len() > SUMMARY_SHOW { format!("{shown} +{} more", list.len() - SUMMARY_SHOW) } else { shown }
+}
+
+/// The list as message arguments: nothing is joined here, the catalog does it (`ask.analysis.summary.*`).
+fn summary_list_args(msg: Text, list: &[(String, u32)]) -> Text {
+    let mut t = msg
+        .int("n", list.len() as i64)
+        .arg("cards", json!(list.iter().map(|(_, c)| *c).collect::<Vec<_>>()))
+        .int("more", (list.len() - SUMMARY_SHOW.min(list.len())) as i64);
+    for i in 0..SUMMARY_SHOW {
+        if let Some((name, _)) = list.get(i) {
+            t = t.string(&format!("name{}", i + 1), name);
+        }
+    }
+    t
+}
+
 /// One line in words for a turn (the Turns lane, `timeline`'s `summary`): the turn player's summons, other
 /// activations, sets, attacks and damage dealt, then the other side's activations, in order and by name. Built from
 /// the turn's lines only, so it names what the viewer saw: a hidden card is counted, never named.
-pub fn turn_summary(t: &Turn, seat: i64) -> String {
-    const SHOW: usize = 3;
-    fn push(list: &mut Vec<String>, name: String) {
-        if !list.contains(&name) {
-            list.push(name);
+pub fn turn_summary(t: &Turn, seat: i64) -> Summary {
+    fn push(list: &mut Vec<(String, u32)>, card: &CardMention) {
+        let Some(name) = card.name.clone() else { return };
+        if !list.iter().any(|(n, _)| *n == name) {
+            list.push((name, card.code.unwrap_or(0)));
         }
     }
-    fn names(list: &[String]) -> String {
-        let shown = list.iter().take(SHOW).cloned().collect::<Vec<_>>().join(", ");
-        if list.len() > SHOW { format!("{shown} +{} more", list.len() - SHOW) } else { shown }
+    fn part(text: String, msg: Text) -> SummaryPart {
+        SummaryPart { text, msg: msg.msg, args: msg.args }
     }
     let tp = t.turn_player as u32;
     let named = |c: &CardMention| match (&c.code, &c.name) {
-        (Some(_), Some(n)) => Some(n.clone()),
-        _ => None,
+        (Some(_), Some(_)) => true,
+        _ => false,
     };
     let (mut summoned, mut activated, mut answered) = (Vec::new(), Vec::new(), Vec::new());
     let (mut sets, mut hidden_acts, mut attacks, mut dealt) = (0usize, 0usize, 0usize, 0i64);
@@ -813,16 +983,18 @@ pub fn turn_summary(t: &Turn, seat: i64) -> String {
         let mine = c.controller.map_or(true, |p| p == tp);
         match l.kind.as_str() {
             "summon" if mine => {
-                if let Some(n) = named(c) {
-                    push(&mut summoned, n);
+                if named(c) {
+                    push(&mut summoned, c);
                 }
             }
             "set" if mine => sets += 1,
             "attack" if mine => attacks += 1,
             "activation" => match (named(c), mine) {
-                (Some(n), true) if !summoned.contains(&n) => push(&mut activated, n),
-                (Some(n), false) => push(&mut answered, n),
-                (None, false) => hidden_acts += 1,
+                (true, true) if !summoned.iter().any(|(n, _)| Some(n) == c.name.as_ref()) => {
+                    push(&mut activated, c)
+                }
+                (true, false) => push(&mut answered, c),
+                (false, false) => hidden_acts += 1,
                 _ => {}
             },
             _ => {}
@@ -830,37 +1002,75 @@ pub fn turn_summary(t: &Turn, seat: i64) -> String {
     }
     let mut parts = Vec::new();
     if !summoned.is_empty() {
-        parts.push(format!("summoned {}", names(&summoned)));
+        let names = summary_names(&summoned);
+        parts.push(part(
+            format!("summoned {names}"),
+            summary_list_args(Text::new("ask.analysis.summary.summoned"), &summoned),
+        ));
     }
     if !activated.is_empty() {
-        parts.push(format!("activated {}", names(&activated)));
+        let names = summary_names(&activated);
+        parts.push(part(
+            format!("activated {names}"),
+            summary_list_args(Text::new("ask.analysis.summary.activated"), &activated),
+        ));
     }
     if sets > 0 {
-        parts.push(format!("set {sets} card{}", if sets == 1 { "" } else { "s" }));
+        parts.push(part(
+            format!("set {sets} card{}", if sets == 1 { "" } else { "s" }),
+            Text::new("ask.analysis.summary.set").int("n", sets as i64),
+        ));
     }
     if attacks > 0 {
-        parts.push(format!("attacked {attacks} time{}", if attacks == 1 { "" } else { "s" }));
+        parts.push(part(
+            format!("attacked {attacks} time{}", if attacks == 1 { "" } else { "s" }),
+            Text::new("ask.analysis.summary.attacked").int("n", attacks as i64),
+        ));
     }
     if dealt > 0 {
-        parts.push(format!("dealt {dealt} damage"));
+        parts.push(part(
+            format!("dealt {dealt} damage"),
+            Text::new("ask.analysis.summary.damage").int("n", dealt),
+        ));
     }
     let other = if t.turn_player == seat { "Opponent" } else { "You" };
     if !answered.is_empty() || hidden_acts > 0 {
-        let mut a = names(&answered);
-        if hidden_acts > 0 {
+        let names_only = summary_names(&answered);
+        let unseen = (hidden_acts > 0).then(|| {
+            Text::new("ask.analysis.summary.unseen").int("n", hidden_acts as i64)
+        });
+        let full = if hidden_acts > 0 {
             let h = format!("{hidden_acts} unseen card{}", if hidden_acts == 1 { "" } else { "s" });
-            a = if a.is_empty() { h } else { format!("{a}, {h}") };
-        }
-        parts.push(format!("{} answered with {a}", other.to_lowercase()));
+            if names_only.is_empty() { h } else { format!("{names_only}, {h}") }
+        } else {
+            names_only.clone()
+        };
+        let msg = summary_list_args(Text::new("ask.analysis.summary.answered"), &answered)
+            .string("other", &other.to_lowercase())
+            .arg("has", json!(i64::from(!answered.is_empty())))
+            .int("hidden", hidden_acts as i64);
+        let msg = match &unseen {
+            Some(u) => msg.message("unseen", u),
+            None => msg,
+        };
+        parts.push(part(format!("{} answered with {full}", other.to_lowercase()), msg));
     }
     if parts.is_empty() {
-        return "No public plays.".into();
+        return Summary {
+            text: "No public plays.".into(),
+            parts: vec![SummaryPart {
+                text: "No public plays.".into(),
+                msg: "ask.analysis.summary.none",
+                args: Map::new(),
+            }],
+        };
     }
-    let mut s = parts.join("; ");
-    if let Some(f) = s.get_mut(0..1) {
+    let mut text = parts.iter().map(|p| p.text.clone()).collect::<Vec<_>>().join("; ");
+    if let Some(f) = text.get_mut(0..1) {
         f.make_ascii_uppercase();
     }
-    s + "."
+    text.push('.');
+    Summary { text, parts }
 }
 
 fn describe(c: &CardMention) -> String {
@@ -1466,6 +1676,16 @@ pub struct StepPoint {
     pub k: Option<i64>,
     pub turn: Option<i64>,
     pub note: String,
+    /// `ask.analysis.step.*` and its arguments (i18n Phase 0).
+    pub note_msg: &'static str,
+    pub note_args: Map<String, Value>,
+}
+
+/// A [`StepPoint`] whose note carries the message that renders it.
+fn step_note(
+    limit: usize, kind: &'static str, k: Option<i64>, turn: Option<i64>, text: String, msg: Text,
+) -> StepPoint {
+    StepPoint { limit, kind, k, turn, note: text, note_msg: msg.msg, note_args: msg.args }
 }
 
 /// One turn: first message, first decision of `seat` (a select for it), last message.
@@ -1684,7 +1904,14 @@ fn step_point(rec: &Record, seat: u32, feed: &SeatFeed, step: Step, ctx: &Ctx) -
                     rec.responses.len()
                 ));
             };
-            Ok(StepPoint { limit, kind: "response", k: Some(k), turn: None, note: format!("at response {k}") })
+            Ok(step_note(
+                limit,
+                "response",
+                Some(k),
+                None,
+                format!("at response {k}"),
+                Text::new("ask.analysis.step.response").int("k", k),
+            ))
         }
         Step::TurnStart(t) => {
             if t < 1 || t > max_turn {
@@ -1696,13 +1923,14 @@ fn step_point(rec: &Record, seat: u32, feed: &SeatFeed, step: Step, ctx: &Ctx) -
                     "turn {t} has no decision for seat {seat}; turns with one: {have:?}"
                 ));
             };
-            Ok(StepPoint {
-                limit: *first,
-                kind: "turn_start",
-                k: None,
-                turn: Some(t),
-                note: format!("before the first decision of turn {t}"),
-            })
+            Ok(step_note(
+                *first,
+                "turn_start",
+                None,
+                Some(t),
+                format!("before the first decision of turn {t}"),
+                Text::new("ask.analysis.step.turn_start").int("turn", t),
+            ))
         }
         Step::TurnEnd(t) => {
             if t < 1 || t > max_turn {
@@ -1711,13 +1939,14 @@ fn step_point(rec: &Record, seat: u32, feed: &SeatFeed, step: Step, ctx: &Ctx) -
             let Some((_, _, last)) = turns.get(&t) else {
                 return Err(format!("turn {t} is outside 1..={max_turn} (the turns this stream carries)"));
             };
-            Ok(StepPoint {
-                limit: last + 1,
-                kind: "turn_end",
-                k: None,
-                turn: Some(t),
-                note: format!("after turn {t}'s last message"),
-            })
+            Ok(step_note(
+                last + 1,
+                "turn_end",
+                None,
+                Some(t),
+                format!("after turn {t}'s last message"),
+                Text::new("ask.analysis.step.turn_end").int("turn", t),
+            ))
         }
     }
 }
@@ -1966,7 +2195,14 @@ pub fn boards_at_steps(rec: &Record, seat: i64, steps: &[Step], ctx: &Ctx) -> Re
                         rec.responses.len()
                     ));
                 };
-                StepPoint { limit, kind: "response", k: Some(*k), turn: None, note: format!("at response {k}") }
+                step_note(
+                    limit,
+                    "response",
+                    Some(*k),
+                    None,
+                    format!("at response {k}"),
+                    Text::new("ask.analysis.step.response").int("k", *k),
+                )
             }
             Step::TurnStart(t) => {
                 if *t < 1 || *t > max_turn {
@@ -1975,13 +2211,14 @@ pub fn boards_at_steps(rec: &Record, seat: i64, steps: &[Step], ctx: &Ctx) -> Re
                 let Some((_, Some(first), _)) = turns.get(t) else {
                     return Err(format!("turn {t} has no decision for seat {seat}"));
                 };
-                StepPoint {
-                    limit: *first,
-                    kind: "turn_start",
-                    k: None,
-                    turn: Some(*t),
-                    note: format!("before the first decision of turn {t}"),
-                }
+                step_note(
+                    *first,
+                    "turn_start",
+                    None,
+                    Some(*t),
+                    format!("before the first decision of turn {t}"),
+                    Text::new("ask.analysis.step.turn_start").int("turn", *t),
+                )
             }
             Step::TurnEnd(t) => {
                 if *t < 1 || *t > max_turn {
@@ -1990,13 +2227,14 @@ pub fn boards_at_steps(rec: &Record, seat: i64, steps: &[Step], ctx: &Ctx) -> Re
                 let Some((_, _, last)) = turns.get(t) else {
                     return Err(format!("turn {t} is outside 1..={max_turn} (the turns this stream carries)"));
                 };
-                StepPoint {
-                    limit: last + 1,
-                    kind: "turn_end",
-                    k: None,
-                    turn: Some(*t),
-                    note: format!("after turn {t}'s last message"),
-                }
+                step_note(
+                    last + 1,
+                    "turn_end",
+                    None,
+                    Some(*t),
+                    format!("after turn {t}'s last message"),
+                    Text::new("ask.analysis.step.turn_end").int("turn", *t),
+                )
             }
         };
         points.push((point.limit, i, point));
@@ -2050,13 +2288,14 @@ pub fn boards_at_turn_ends(
     for i in 0..feed.messages.len() {
         while ti < targets.len() && targets[ti].0 == i {
             let (limit, turn) = targets[ti];
-            let point = StepPoint {
+            let point = step_note(
                 limit,
-                kind: "turn_end",
-                k: None,
-                turn: Some(turn),
-                note: format!("after turn {turn}'s last message"),
-            };
+                "turn_end",
+                None,
+                Some(turn),
+                format!("after turn {turn}'s last message"),
+                Text::new("ask.analysis.step.turn_end").int("turn", turn),
+            );
             out.insert(turn, board_value(rec, seat, &state, &point, ctx));
             ti += 1;
         }
@@ -2067,13 +2306,14 @@ pub fn boards_at_turn_ends(
         if limit != feed.messages.len() {
             return Err(format!("turn {turn}: the stream ended before its last message"));
         }
-        let point = StepPoint {
+        let point = step_note(
             limit,
-            kind: "turn_end",
-            k: None,
-            turn: Some(turn),
-            note: format!("after turn {turn}'s last message"),
-        };
+            "turn_end",
+            None,
+            Some(turn),
+            format!("after turn {turn}'s last message"),
+            Text::new("ask.analysis.step.turn_end").int("turn", turn),
+        );
         out.insert(turn, board_value(rec, seat, &state, &point, ctx));
         ti += 1;
     }
@@ -2161,6 +2401,8 @@ fn board_value(rec: &Record, seat: i64, state: &StreamState<'_>, point: &StepPoi
             "k": point.k,
             "turn": point.turn,
             "note": point.note,
+            "note_msg": point.note_msg,
+            "note_args": point.note_args,
             "limit": point.limit,
         },
         "turn": state.turn.max(1),
@@ -2324,6 +2566,8 @@ pub fn belief(rec: &Record, seat: i64, step: Step, ctx: &Ctx) -> Result<Value, S
             "k": point.k,
             "turn": point.turn,
             "note": point.note,
+            "note_msg": point.note_msg,
+            "note_args": point.note_args,
             "limit": point.limit,
         },
         "opponent_hand": {
@@ -2409,6 +2653,8 @@ pub fn t1_end_board(rec: &Record, seat: i64, ctx: &Ctx) -> Result<Value, String>
             "turn": 1,
             "kind": "turn_end",
             "note": "after turn 1's last message",
+            "note_msg": "ask.analysis.step.turn_end",
+            "note_args": {"turn": 1},
         },
         "last_step": last_step,
         "monsters": monsters,
@@ -2421,6 +2667,8 @@ pub fn t1_end_board(rec: &Record, seat: i64, ctx: &Ctx) -> Result<Value, String>
         "note": format!(
             "the turn-1 player's field as seat {seat} sees it; a card that is not public has no code"
         ),
+        "note_msg": "ask.analysis.board_note",
+        "note_args": {"seat": seat},
     }))
 }
 
@@ -2454,6 +2702,8 @@ pub fn lp_lost_own_turn(rec: &Record, seat: i64, ctx: &Ctx) -> Result<Value, Str
                     "after": now,
                     "source": line.cards.first(),
                     "text": line.text,
+                    "msg": line.msg,
+                    "args": line.args,
                 }));
             }
             prev = now;
@@ -2469,5 +2719,280 @@ pub fn lp_lost_own_turn(rec: &Record, seat: i64, ctx: &Ctx) -> Result<Value, Str
         "viewer": seat,
         "by_seat": by_seat,
         "note": "a source is named only when the damage message carries one",
+        "note_msg": "ask.analysis.lp_source_note",
+        "note_args": {},
     }))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `key \t args \t en` rows; `tests/js/i18n_parity.test.mjs` asserts `t(key, args) === en`.
+    type Cases = Vec<(String, String, String)>;
+
+    fn record(cases: &mut Cases, key: &str, args: Map<String, Value>, en: &str) {
+        cases.push((key.to_string(), Value::Object(args).to_string(), en.to_string()));
+    }
+
+    fn record_text(cases: &mut Cases, text: &Text, en: &str) {
+        record(cases, text.msg, text.args.clone(), en);
+    }
+
+    fn record_line(cases: &mut Cases, line: &Line) {
+        if let (Some(msg), Some(args)) = (line.msg, line.args.clone()) {
+            record(cases, msg, args, &line.text);
+        }
+    }
+
+    /// A card the seat can see; no name, so the English is the crate's `#<code>` fallback (the TSV's resolver).
+    fn seen(code: u32) -> CardMention {
+        CardMention {
+            seen: "public".into(),
+            controller: Some(0),
+            location: Some(C::LOCATION_MZONE),
+            sequence: Some(0),
+            position: Some(1),
+            code: Some(code),
+            name: None,
+        }
+    }
+
+    fn line(kind: &str, text: String, msg: Text) -> Line {
+        say(Line { kind: kind.into(), text, ..Default::default() }, msg)
+    }
+
+    /// The synthetic frames the crate can produce, with the same args `timeline`/`turn_summary` build.
+    fn cases() -> Cases {
+        let mut c: Cases = Vec::new();
+        let card = seen(100);
+        let target = seen(200);
+        let hidden = CardMention::hidden();
+        for (key, card, en) in [
+            ("ask.analysis.line.summon", &card, "summons #100"),
+            ("ask.analysis.line.summon", &hidden, "summons a hidden card"),
+            ("ask.analysis.line.spsummon", &card, "special summons #100"),
+            ("ask.analysis.line.flipsummon", &card, "flip summons #100"),
+            ("ask.analysis.line.activate", &card, "activates #100 (chain 1)"),
+            ("ask.analysis.line.activate", &hidden, "activates a hidden card (chain 1)"),
+        ] {
+            let msg = if key == "ask.analysis.line.activate" {
+                Text::new(key).card(card_code(card)).int("link", 1)
+            } else {
+                Text::new(key).card(card_code(card))
+            };
+            record_line(&mut c, &line("summon", en.into(), msg));
+        }
+        record_line(
+            &mut c,
+            &line("set", "sets #100".into(), Text::new("ask.analysis.line.set").card(100)),
+        );
+        record_line(
+            &mut c,
+            &line("set", "sets a set card".into(), Text::new("ask.analysis.line.set").card(0)),
+        );
+        record_line(
+            &mut c,
+            &line("chain", "chain link 2 resolves".into(), Text::new("ask.analysis.line.chain_resolve").int("link", 2)),
+        );
+        for (target, en) in [(&target, "#100 attacks #200"), (&hidden, "#100 attacks a hidden card")] {
+            record_line(
+                &mut c,
+                &line(
+                    "attack",
+                    en.into(),
+                    Text::new("ask.analysis.line.attack").card(100).arg("target", json!(card_code(target))),
+                ),
+            );
+        }
+        record_line(
+            &mut c,
+            &line("attack", "a hidden card attacks #200".into(), Text::new("ask.analysis.line.attack").card(0).arg("target", json!(200))),
+        );
+        let damage = Text::new("ask.analysis.line.damage").int("n", 1200).int("seat", 1);
+        record_line(&mut c, &line("damage", "1200 damage to seat 1".into(), damage.clone()));
+        record_line(
+            &mut c,
+            &line("damage", "1200 damage to seat 1 from #200".into(), Text::new("ask.analysis.line.damage_from").int("n", 1200).int("seat", 1).card(200)),
+        );
+        record_line(
+            &mut c,
+            &line("lp", "seat 0 pays 500 LP".into(), Text::new("ask.analysis.line.pays").int("seat", 0).int("n", 500)),
+        );
+        record_line(
+            &mut c,
+            &line("lp", "seat 1 recovers 500 LP".into(), Text::new("ask.analysis.line.recovers").int("seat", 1).int("n", 500)),
+        );
+        record_line(
+            &mut c,
+            &line("damage", "1200 damage to seat 1 (the message names no source)".into(), Text::new("ask.analysis.line.no_source").message("said", &damage)),
+        );
+        let pays = Text::new("ask.analysis.line.pays").int("seat", 0).int("n", 500);
+        record(
+            &mut c,
+            "ask.analysis.line.no_source",
+            json!({"said": pays.to_json()}).as_object().unwrap().clone(),
+            "seat 0 pays 500 LP (the message names no source)",
+        );
+        record_line(
+            &mut c,
+            &line(
+                "damage",
+                "1200 damage to seat 1 (the message names no source; it happened while #200 was resolving or had just been used)".into(),
+                Text::new("ask.analysis.line.no_source_while").message("said", &damage).card(200),
+            ),
+        );
+        record_line(
+            &mut c,
+            &line("lp", "seat 0 LP becomes 6800".into(), Text::new("ask.analysis.line.lp_becomes").int("seat", 0).int("lp", 6800)),
+        );
+        record_line(
+            &mut c,
+            &line("draw", "seat 0 draws 1".into(), Text::new("ask.analysis.line.draws").int("seat", 0).int("n", 1)),
+        );
+        record_line(
+            &mut c,
+            &line("draw", "seat 1 draws 2 (codes hidden)".into(), Text::new("ask.analysis.line.draws_hidden").int("seat", 1).int("n", 2)),
+        );
+        record_line(
+            &mut c,
+            &line("end", "seat 1 wins".into(), Text::new("ask.analysis.line.wins").int("seat", 1)),
+        );
+        record_line(
+            &mut c,
+            &line("decision", "decides: own_main (3 options), picks -".into(), Text::new("ask.analysis.decide").string("window", "own_main").int("n", 3).string("picks", "-")),
+        );
+        record_line(
+            &mut c,
+            &line("decision", "decides: own_main (3 options), picks activate #100 + summon #200".into(), Text::new("ask.analysis.decide").string("window", "own_main").int("n", 3).string("picks", "activate #100 + summon #200")),
+        );
+
+        // The summary parts (`turn_summary`), joined by the client: each part is a whole phrase.
+        fn record_list(c: &mut Cases, key: &'static str, names: &[(&str, u32)], en: &str) {
+            let list: Vec<(String, u32)> = names.iter().map(|(n, code)| ((*n).to_string(), *code)).collect();
+            let msg = summary_list_args(Text::new(key), &list);
+            record(c, msg.msg, msg.args, en);
+        }
+        record_list(
+            &mut c,
+            "ask.analysis.summary.summoned",
+            &[("#100", 100), ("#200", 200)],
+            "summoned #100, #200",
+        );
+        record_list(
+            &mut c,
+            "ask.analysis.summary.summoned",
+            &[("#100", 100), ("#200", 200), ("#300", 300), ("#400", 400)],
+            "summoned #100, #200, #300 +1 more",
+        );
+        record_list(&mut c, "ask.analysis.summary.activated", &[("#100", 100)], "activated #100");
+        record(&mut c, "ask.analysis.summary.set", json!({"n": 1}).as_object().unwrap().clone(), "set 1 card");
+        record(&mut c, "ask.analysis.summary.set", json!({"n": 2}).as_object().unwrap().clone(), "set 2 cards");
+        record(&mut c, "ask.analysis.summary.attacked", json!({"n": 1}).as_object().unwrap().clone(), "attacked 1 time");
+        record(&mut c, "ask.analysis.summary.damage", json!({"n": 2800}).as_object().unwrap().clone(), "dealt 2800 damage");
+        let unseen = Text::new("ask.analysis.summary.unseen").int("n", 2);
+        record_text(&mut c, &unseen, "2 unseen cards");
+        record(&mut c, "ask.analysis.summary.none", Map::new(), "No public plays.");
+        for (other, names, hidden, en) in [
+            ("you", vec![], 1i64, "you answered with 1 unseen card"),
+            ("opponent", vec![("#100", 100u32)], 0, "opponent answered with #100"),
+            ("you", vec![("#100", 100u32), ("#200", 200)], 2, "you answered with #100, #200, 2 unseen cards"),
+        ] {
+            let list: Vec<(String, u32)> = names.iter().map(|(n, code)| ((*n).to_string(), *code)).collect();
+            let msg = summary_list_args(Text::new("ask.analysis.summary.answered"), &list)
+                .string("other", other)
+                .arg("has", json!(i64::from(!list.is_empty())))
+                .int("hidden", hidden);
+            let msg = if hidden > 0 {
+                msg.message("unseen", &Text::new("ask.analysis.summary.unseen").int("n", hidden))
+            } else {
+                msg
+            };
+            record(&mut c, msg.msg, msg.args, en);
+        }
+
+        record(&mut c, "ask.analysis.board_note", json!({"seat": 0}).as_object().unwrap().clone(), "the turn-1 player's field as seat 0 sees it; a card that is not public has no code");
+        record(&mut c, "ask.analysis.lp_source_note", Map::new(), "a source is named only when the damage message carries one");
+        record(&mut c, "ask.analysis.step.response", json!({"k": 3}).as_object().unwrap().clone(), "at response 3");
+        record(&mut c, "ask.analysis.step.turn_start", json!({"turn": 2}).as_object().unwrap().clone(), "before the first decision of turn 2");
+        record(&mut c, "ask.analysis.step.turn_end", json!({"turn": 2}).as_object().unwrap().clone(), "after turn 2's last message");
+        record(&mut c, "ask.analysis.criterion.1", Map::new(), "every activation window on the opponent's turn was used");
+        record(&mut c, "ask.analysis.criterion.2", Map::new(), "the last activation was followed by a chain window that offered no activation");
+        record(&mut c, "ask.analysis.criterion.3", json!({"prev": 8000, "now": 6800}).as_object().unwrap().clone(), "first own-turn LP loss (8000 -> 6800)");
+        record(&mut c, "ask.analysis.criterion.4", Map::new(), "the main phase ended while a summon or a hand activation was legal");
+        record(&mut c, "ask.analysis.criterion.5", Map::new(), "the decision is shown, not judged");
+        c
+    }
+
+    /// The `ask.analysis.*` key literals in the crate's source, so a key added to a producer is never missed.
+    fn literal_keys(source: &str) -> std::collections::BTreeSet<String> {
+        let mut out = std::collections::BTreeSet::new();
+        let mut rest = source;
+        while let Some(i) = rest.find("\"ask.analysis.") {
+            let tail = &rest[i + 1..];
+            if let Some(j) = tail.find('"') {
+                let key = &tail[..j];
+                if !key.ends_with('.') {
+                    out.insert(key.to_string());
+                }
+            }
+            rest = &rest[i + 14..];
+        }
+        out
+    }
+
+    #[test]
+    fn dump_analysis_cases() {
+        let cases = cases();
+        let mut seen: std::collections::BTreeMap<(String, String), String> = std::collections::BTreeMap::new();
+        for (key, args, en) in &cases {
+            if let Some(previous) = seen.insert((key.clone(), args.clone()), en.clone()) {
+                assert_eq!(&previous, en, "{key} with {args} renders two English strings");
+            }
+        }
+        let mut rows = cases.clone();
+        rows.sort();
+        rows.dedup();
+        let dumped: std::collections::BTreeSet<String> = rows.iter().map(|r| r.0.clone()).collect();
+        let mut expected: std::collections::BTreeSet<String> =
+            KEYS.iter().chain(crate::metrics::KEYS.iter()).map(|k| k.to_string()).collect();
+        let missing: Vec<&String> = expected.iter().filter(|k| !dumped.contains(*k)).collect();
+        assert!(missing.is_empty(), "keys with no dump case: {missing:?}");
+        for key in &dumped {
+            assert!(expected.remove(key), "dumped a key outside the interface: {key}");
+        }
+        assert!(expected.is_empty(), "interface keys not dumped: {expected:?}");
+
+        let mut out = String::from("key\targs\ten\n");
+        for (key, args, en) in &rows {
+            out.push_str(&format!("{key}\t{args}\t{en}\n"));
+        }
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../config/i18n/analysis_cases.tsv");
+        std::fs::write(&path, out).expect("write config/i18n/analysis_cases.tsv");
+    }
+
+    #[test]
+    fn every_emitted_key_exists_in_the_english_catalog() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../web/i18n/en/ask.json");
+        let text = std::fs::read_to_string(&path).expect("read web/i18n/en/ask.json");
+        let catalog: Value = serde_json::from_str(&text).expect("parse ask.json");
+        let map = catalog.as_object().expect("ask.json is an object");
+        let mut emitted = literal_keys(include_str!("view.rs"));
+        emitted.extend(literal_keys(include_str!("metrics.rs")));
+        for key in &emitted {
+            assert!(map.contains_key(key), "web/i18n/en/ask.json lacks {key}");
+        }
+        // The key list is exactly what the source writes (a stale entry is as wrong as a missing one).
+        let mut listed: std::collections::BTreeSet<String> =
+            KEYS.iter().chain(crate::metrics::KEYS.iter()).map(|k| k.to_string()).collect();
+        for key in &listed {
+            assert!(emitted.contains(key), "KEYS lists {key} but no producer writes it");
+        }
+        listed.extend(emitted);
+        for key in &listed {
+            assert!(map.contains_key(key), "web/i18n/en/ask.json lacks {key}");
+        }
+    }
+}
+

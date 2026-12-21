@@ -6,14 +6,17 @@
 import {esc, imgUrl, cardArtOn} from "../../render/card.js";
 import {still, stillDone, liveBoard, liveError} from "../../lib/stills.js";
 import {deckBlockHTML} from "./deck-block.js";
+import {markKey} from "../../render/stats.js";
+import {msgText, t, asText} from "../../lib/i18n.js";
 
-const PHASE = {draw: "Draw", standby: "Standby", main1: "Main 1", battle: "Battle", main2: "Main 2", end: "End"};
-export const phaseName = (p) => PHASE[p] || (p ? String(p) : "");
-const ACTION_NAME = {to_end: "End phase", to_battle: "Enter Battle Phase", pass: "Pass", activate: "Activate",
-  summon: "Normal Summon", spsummon: "Special Summon", mset: "Set monster", set: "Set", reposition: "Change position"};
+const PHASES = ["draw", "standby", "main1", "battle", "main2", "end"];
+export const phaseName = (p) => (PHASES.includes(p) ? t("render.phase." + p) : p ? String(p) : "");
+const ACTION_NAME = {to_end: "askui.action.to_end", to_battle: "askui.action.to_battle", pass: "askui.action.pass",
+  activate: "askui.action.activate", summon: "askui.action.summon", spsummon: "askui.action.spsummon",
+  mset: "askui.action.mset", set: "askui.action.set", reposition: "askui.action.reposition"};
 export function decisionOptionName(o) {
-  const action = ACTION_NAME[o.kind] || String(o.kind || "Option").replaceAll("_", " ");
-  return o.name ? action + " · " + o.name : action;
+  const action = ACTION_NAME[o.kind] ? t(ACTION_NAME[o.kind]) : String(o.kind || t("askui.action.option")).replaceAll("_", " ");
+  return o.name ? t("askui.opt.named", {action, name: o.name}) : action;
 }
 const MAX_BLOCKS = 3;
 function parse(s) {
@@ -21,12 +24,29 @@ function parse(s) {
   try { return JSON.parse(s); } catch (e) { return null; }
 }
 
-// The review's grades (server.rs mark_for_win_pts_lost), so the chat and the review call the same pick the same thing.
-export function grade(win_pts_lost) {
+// A saved-game link a historical result can still open. New results carry the resolved record in `ref.record`; a
+// result without one may predate the pin and hold only the model-facing alias ("last", or an old "game-1" label).
+// Those show "This analysis is not linked to a saved game" and no link (plan rev 7 §3.3).
+const ALIAS = /^game-\d+$/;
+export function analysisLink(result, fallback) {
+  const pinned = result && result.ref && result.ref.record;
+  if (typeof pinned === "string" && pinned && pinned !== "last") return pinned;
+  const id = typeof fallback === "string" ? fallback : "";
+  return id && id !== "last" && !ALIAS.test(id) ? id : null;
+}
+
+// The review's grades (server.rs mark_for_win_pts_lost), so the chat and the review call the same pick the same
+// thing. C19: a decision that carries the server's `mark` enum uses it; only a markless option falls back to the
+// thresholds (the model-facing check still sends the English word, which `markKey` maps back to the enum).
+export function grade(win_pts_lost, mark) {
+  if (mark) {
+    const key = markKey(mark);
+    return key === "good" ? "" : t("askui.grade." + key);
+  }
   if (win_pts_lost >= -3) return "";
-  if (win_pts_lost >= -7) return "INACCURACY";
-  if (win_pts_lost >= -15) return "MISTAKE";
-  return "BLUNDER";
+  if (win_pts_lost >= -7) return t("askui.grade.inaccuracy");
+  if (win_pts_lost >= -15) return t("askui.grade.mistake");
+  return t("askui.grade.blunder");
 }
 
 // What the answer's tool calls can show, in call order: one block per game, turn and decision, and one per saved
@@ -55,7 +75,10 @@ export function blockSpecs(calls) {
     const kind = r.block && r.block.kind;
     const id = (r.block && r.block.record) || (r.summary && r.summary.record);
     if (c.name === "key_turns" && kind === "analysis_key_turns" && r.summary) { add({kind: "keyturns", key: "k:" + id, id, r: r.summary}); continue; }
-    if (c.name === "game_metrics" && kind === "analysis_metrics" && r.summary) { add({kind: "metrics", key: "m:" + id, id, r: r.summary}); continue; }
+    if (c.name === "game_metrics" && kind === "analysis_metrics" && r.summary) {
+      add({kind: "metrics", key: "m:" + id, id, link: analysisLink(r, id), r: r.summary});
+      continue;
+    }
     if (c.name === "board" && kind === "analysis_board" && r.summary && r.summary.turn != null) {
       const step = r.summary.step || {};
       const k = step.k != null ? step.k : r.block.step && r.block.step.k;
@@ -109,11 +132,15 @@ function mc(c, o) {
   if (!c) return "";
   o = o || {};
   const def = c.p === "def" || (c.p === "set" && o.mon);
-  if (!c.c) return '<span class="ab-mc ab-back' + (def ? " ab-def" : "") + '" role="img" aria-label="' + (def ? "Face-down monster" : "Set card") + '"></span>';
+  if (!c.c) return '<span class="ab-mc ab-back' + (def ? " ab-def" : "") + '" role="img" aria-label="' + esc(def ? t("askui.card.face_down") : t("askui.card.set")) + '"></span>';
   const art = cardArtOn() ? ' style="background-image:url(' + esc(imgUrl(c.c, "small")) + ')"' : "";
   const st = c.a != null && !o.hand ? '<span class="ab-st">' + c.a + "</span>" : "";
+  const name = c.n || t("askui.card.name");
+  const aria = o.gone
+    ? (c.a != null ? t("askui.card.aria_atk_gone", {name, atk: c.a}) : t("askui.card.aria_gone", {name}))
+    : (c.a != null ? t("askui.card.aria_atk", {name, atk: c.a}) : t("askui.card.aria", {name}));
   return '<span class="ab-mc' + (art ? "" : " ab-noart") + (def ? " ab-def" : "") + (o.hl ? " ab-hl" : "") + (o.gone ? " ab-gone" : "") +
-    '" role="img" aria-label="' + esc((c.n || "Card") + (c.a != null ? ", ATK " + c.a : "") + (o.gone ? ", just left the field" : "")) + '"' + art + ">" + st + "</span>";
+    '" role="img" aria-label="' + esc(aria) + '"' + art + ">" + st + "</span>";
 }
 // A card's small art (option thumbnails on the Games screen's decision page).
 export const miniCard = (code, name) => mc({c: code, n: name});
@@ -125,39 +152,39 @@ export function cardRowHTML(c, note) {
   if (!c) return "";
   const hidden = c.hidden === true || c.seen === "hidden" || !c.code;
   const th = hidden ? '<div class="ab-th ab-nocard" aria-hidden="true"></div>' : '<div class="ab-th">' + miniCard(c.code, c.name) + "</div>";
-  const label = hidden ? "a face-down card" : esc(c.name || "#" + c.code);
-  const seen = hidden ? "not known" : c.seen === "own" ? "your hand" : c.seen === "revealed" ? "shown to you" : "face up";
+  const label = hidden ? t("askui.card.hidden") : esc(c.name || "#" + c.code);
+  const seen = hidden ? t("askui.card.not_known") : c.seen === "own" ? t("askui.card.your_hand") : c.seen === "revealed" ? t("askui.card.shown") : t("askui.card.face_up");
   const body = '<div class="ab-ol">' + label + (note ? '<span class="ab-ad">' + esc(note) + "</span>" : "") +
     '<span class="ab-tags"><span class="ab-tag">' + esc(seen) + "</span></span></div>";
   return hidden ? '<div class="ab-opt gm-crow">' + th + body + "</div>"
     : '<button class="ab-opt gm-crow" data-act="ask:card" data-code="' + esc(c.code) + '">' + th + body + "</button>";
 }
 
-// The five key-turn criteria in plain words (metrics.rs §3, chosen before the outcome is read).
-export const KEY_WORDS = {
-  1: "Every chance to respond on their turn was used",
-  2: "You ran out of responses while they kept playing",
-  3: "You lost life points on your own turn",
-  4: "Your main phase ended with plays left",
-  5: "This step's record is uncertain: shown, not judged",
-};
+// The five key-turn criteria in plain words (metrics.rs §3, chosen before the outcome is read). Getters, so a
+// locale switch changes the words on the next render (the Games screen reads KEY_WORDS too).
+export const KEY_WORDS = {};
+for (const n of [1, 2, 3, 4, 5]) {
+  Object.defineProperty(KEY_WORDS, n, {get: () => t("askui.criterion." + n), enumerable: true});
+}
 
 // The key turns of a `key_turns` summary as rows (the page and the chat's block read the same list): a turn, the
 // criterion in words, and the step Watch opens at.
 export function keyTurnsHTML(sum, id) {
   const hits = ((sum && sum.hits) || []).filter((h) => h && typeof h === "object");
   const more = ((sum && sum.hits) || []).find((h) => typeof h === "string");
-  let h = '<p class="gm-note">Chosen from the game record before looking at who won.</p>';
-  if (!hits.length) return h + '<p class="gm-note">No key turns in this game.</p>';
+  let h = '<p class="gm-note">' + t("askui.keyturns.chosen") + "</p>";
+  if (!hits.length) return h + '<p class="gm-note">' + t("askui.keyturns.none") + "</p>";
   h += '<ul class="gm-kts" role="list">' + hits.map((hit) => {
     const steps = (hit.steps || []).filter((s) => s && s.k != null);
     const k = steps.length ? steps[0].k : null;
-    const words = KEY_WORDS[hit.criterion] || hit.note || "Key turn";
+    const words = KEY_WORDS[hit.criterion]
+      || (hit.msg ? msgText(hit) : hit.criterion ? t("ask.analysis.criterion." + hit.criterion, hit.args || {}) : "")
+      || hit.note || t("askui.keyturns.fallback");
     const attrs = k != null ? ' data-act="games:watstep" data-id="' + esc(id) + '" data-k="' + esc(k) + '" data-turn="' + esc(hit.turn) + '"' : " disabled";
-    const aria = "Turn " + hit.turn + ": " + words + (k != null ? ". Opens the replay at this step" : "");
+    const aria = t(k != null ? "askui.keyturns.aria_open" : "askui.keyturns.aria", {turn: hit.turn, words});
     return '<li><button class="gm-turn gm-kt"' + attrs + ' aria-label="' + esc(aria) + '"><span class="gm-tn">T' + esc(hit.turn) + "</span><span><span>" +
-      esc(words) + "</span>" + (steps.length > 1 ? '<span class="gm-who"> · ' + steps.length + " steps</span>" : "") +
-      '</span><span class="gm-lp">Watch ›</span></button></li>';
+      esc(words) + "</span>" + (steps.length > 1 ? '<span class="gm-who"> · ' + t("askui.keyturns.steps", {n: steps.length}) + "</span>" : "") +
+      '</span><span class="gm-lp">' + t("askui.keyturns.watch") + "</span></button></li>";
   }).join("") + "</ul>";
   if (more) h += '<p class="gm-note">' + esc(more) + "</p>";
   return h;
@@ -167,23 +194,23 @@ export function keyTurnsHTML(sum, id) {
 // the timeline says otherwise). A quit is named as one, never as a win.
 export function terminationText(sum, start) {
   const m = (sum && sum.metrics) || {};
-  const t = m.termination;
+  const term = m.termination;
   const seat = sum && sum.seat != null ? sum.seat : 0;
-  const who = (s) => (s === seat ? "You" : "The opponent");
-  if (!t || !t.end) return "The game has no recorded ending.";
-  const end = t.end;
-  if (t.quit && t.quitter != null) {
-    const q = t.quitter;
-    const lp = end.lp && end.lp[q] != null ? " with " + end.lp[q] + " LP" : "";
-    return who(q) + " left on turn " + end.turn + lp + " (counted as a quit, not a win)";
+  const who = (s) => (s === seat ? "you" : "other");
+  if (!term || !term.end) return t("askui.term.none");
+  const end = term.end;
+  if (term.quit && term.quitter != null) {
+    const q = term.quitter;
+    const lp = end.lp && end.lp[q] != null ? end.lp[q] : null;
+    return t(lp != null ? "askui.term.quit_lp" : "askui.term.quit", {side: who(q), turn: end.turn, lp: lp ?? ""});
   }
   const winner = end.winner;
-  if (winner == null) return "The game ended on turn " + end.turn + " (" + String(end.kind || "no result").replace(/_/g, " ") + ").";
+  if (winner == null) return t("askui.term.ended", {turn: end.turn, kind: end.kind ? String(end.kind).replace(/_/g, " ") : t("askui.term.no_result")});
   const loser = 1 - winner;
   const lp = end.lp || [];
   const from = Array.isArray(start) ? start[loser] : start != null ? start : 8000;
-  if (loser === seat) return "You lost on turn " + end.turn + " by LP (" + from + " → " + lp[loser] + ")";
-  return "You won on turn " + end.turn + " by LP (the opponent " + from + " → " + lp[loser] + ")";
+  if (loser === seat) return t("askui.term.lost_lp", {turn: end.turn, from, to: lp[loser]});
+  return t("askui.term.won_lp", {turn: end.turn, from, to: lp[loser]});
 }
 
 // The user's own play as "x of y" rows (`game_metrics`): a refused metric keeps the library's message and action.
@@ -201,23 +228,23 @@ export function playNumbers(sum) {
   const interaction = pick(m.interaction && m.interaction.by_seat);
   if (!refuse(interaction)) {
     let offered = 0, used = 0, step = null;
-    for (const t of interaction || []) for (const w of (t && t.windows) || []) {
+    for (const turn of interaction || []) for (const w of (turn && turn.windows) || []) {
       offered += w.offered || 0; used += w.used || 0;
       if (!step && w.used_steps && w.used_steps.length) step = w.used_steps[0];
     }
-    add("Responses used", used + " of " + offered, "when a card could answer", step);
+    add(t("askui.play.responses"), t("askui.play.of", {used, offered: offered}), t("askui.play.responses_note"), step);
   }
   const held = pick(m.held_unused && m.held_unused.by_seat);
   if (!refuse(held)) {
     const h = (held && held.held || []).length, u = (held && held.used || []).length, n = (held && held.unused || []).length;
-    add("Hand traps used", u + " of " + h, n ? n + " never used" : "all used", held && held.steps && held.steps[0]);
+    add(t("askui.play.held"), t("askui.play.of", {used: u, offered: h}), n ? t("askui.play.never_used", {n}) : t("askui.play.all_used"), held && held.steps && held.steps[0]);
   }
   const ended = pick(m.ended_with_plays && m.ended_with_plays.by_seat);
-  if (!refuse(ended)) add("Main phases ended with plays left", String((ended && ended.count) || 0), "a summon or hand activation was still legal", ended && ended.steps && ended.steps[0]);
+  if (!refuse(ended)) add(t("askui.play.ended"), String((ended && ended.count) || 0), t("askui.play.ended_note"), ended && ended.steps && ended.steps[0]);
   const attack = pick(m.attack_when_able && m.attack_when_able.by_seat);
-  if (!refuse(attack)) add("Attacks when able", (attack && attack.attacks || 0) + " of " + (attack && attack.opportunities || 0), "battle decisions offering an attack", attack && ((attack.attack_steps && attack.attack_steps[0]) || (attack.steps && attack.steps[0])));
+  if (!refuse(attack)) add(t("askui.play.attacks"), t("askui.play.of", {used: (attack && attack.attacks || 0), offered: (attack && attack.opportunities || 0)}), t("askui.play.attacks_note"), attack && ((attack.attack_steps && attack.attack_steps[0]) || (attack.steps && attack.steps[0])));
   const cards = pick(m.cards_used && m.cards_used.by_seat);
-  if (!refuse(cards)) add("Cards used", String((cards && cards.used || []).length), "activated, summoned or set", cards && cards.used && cards.used[0] && cards.used[0].steps && cards.used[0].steps[0]);
+  if (!refuse(cards)) add(t("askui.play.cards"), String((cards && cards.used || []).length), t("askui.play.cards_note"), cards && cards.used && cards.used[0] && cards.used[0].steps && cards.used[0].steps[0]);
   return rows;
 }
 
@@ -226,10 +253,10 @@ export function playNumbers(sum) {
 export function stillHTML(key, f, label, ns, id, choice) {
   const e = still(key, f);
   if (e.error) {
-    return '<div class="ab-fail" role="alert">Could not draw the board: ' + esc(e.error) + ' <button class="ak-btn" data-act="' + ns + ':still" data-key="' + esc(key) + '">Try again</button></div>';
+    return '<div class="ab-fail" role="alert">' + esc(t("askui.still.failed", {detail: asText(e.error)})) + ' <button class="ak-btn" data-act="' + ns + ':still" data-key="' + esc(key) + '">' + t("askui.retry") + "</button></div>";
   }
-  if (!e.url) return '<div class="ab-still ab-sw" role="img" aria-label="' + esc(label) + '"><span>Drawing the board…</span></div>';
-  return '<button class="ab-still" data-act="' + ns + ':watchat" data-id="' + esc(id) + '" data-choice="' + esc(choice) + '" aria-label="' + esc(label + ". Opens the replay here") +
+  if (!e.url) return '<div class="ab-still ab-sw" role="img" aria-label="' + esc(label) + '"><span>' + t("askui.still.drawing") + "</span></div>";
+  return '<button class="ab-still" data-act="' + ns + ':watchat" data-id="' + esc(id) + '" data-choice="' + esc(choice) + '" aria-label="' + esc(t("askui.still.opens", {label})) +
     '"><img src="' + esc(e.url) + '" alt=""></button>';
 }
 
@@ -240,15 +267,15 @@ const PREV = ICO('<path d="m14.5 6-6 6 6 6"/>'), NEXT = ICO('<path d="m9.5 6 6 6
 
 function loadingHTML(fr, key, what, ns) {
   if (fr && fr.error) {
-    return '<div class="ab-fail" role="alert">Could not show ' + what + ": " + esc(fr.error) +
-      ' <button class="ak-btn" data-act="' + (ns || "ask") + ':frames" data-key="' + esc(key) + '">Try again</button></div>';
+    return '<div class="ab-fail" role="alert">' + esc(t("askui.block.failed_" + what, {detail: asText(fr.error)})) +
+      ' <button class="ak-btn" data-act="' + (ns || "ask") + ':frames" data-key="' + esc(key) + '">' + t("askui.retry") + "</button></div>";
   }
-  return '<div class="ab-wait" role="status">Replaying the game…</div>';
+  return '<div class="ab-wait" role="status">' + t("askui.block.replaying") + "</div>";
 }
 
 function spark(r, hot, hotLabel) {
   const log = r.log || [];
-  const pts = log.map((t) => ({turn: t.turn, y: (t.lp_at_start || [])[0], o: (t.lp_at_start || [])[1]}));
+  const pts = log.map((row) => ({turn: row.turn, y: (row.lp_at_start || [])[0], o: (row.lp_at_start || [])[1]}));
   const fin = r.final_lp || {};
   pts.push({turn: null, y: fin.you, o: fin.opponent});
   const top = Math.max(8000, ...pts.map((p) => Math.max(p.y || 0, p.o || 0)));
@@ -258,22 +285,25 @@ function spark(r, hot, hotLabel) {
   const every = n > 14 ? Math.ceil(n / 12) : 1;
   const labels = pts.map((p, i) => (p.turn != null && (i % every === 0) ? '<text x="' + (x(i) - 2).toFixed(1) + '" y="54">' + p.turn + "</text>" : "")).join("");
   const dots = pts.map((p, i) => (p.turn != null && hot.has(p.turn) ? '<circle class="ab-hot" cx="' + x(i).toFixed(1) + '" cy="' + yv(p.y).toFixed(1) + '" r="3.5"/>' : "")).join("");
-  const label = "Life points by turn: you ended at " + (fin.you != null ? fin.you : "?") + ", the opponent at " + (fin.opponent != null ? fin.opponent : "?") +
-    (hot.size ? "; marked: turn " + [...hot].join(", ") : "");
+  const label = t(hot.size ? "askui.spark.label_marked" : "askui.spark.label", {
+    you: fin.you != null ? fin.you : "?",
+    opponent: fin.opponent != null ? fin.opponent : "?",
+    turns: [...hot].join(", "),
+  });
   return '<svg class="ab-spark" viewBox="0 0 352 56" role="img" aria-label="' + esc(label) + '"><line class="ab-g" x1="6" x2="346" y1="46" y2="46"/>' + labels +
     '<path class="ab-o" d="' + path("o") + '"/><path class="ab-y" d="' + path("y") + '"/>' + dots + "</svg>" +
-    '<div class="ab-legend"><span><i class="ab-ly"></i>You</span><span><i class="ab-lo"></i>Opponent</span>' +
-    (hot.size ? '<span class="ab-lr"><i class="ab-lh"></i>' + (hotLabel || "the turn" + (hot.size > 1 ? "s" : "") + " this answer looked at") + "</span>" : "") + "</div>";
+    '<div class="ab-legend"><span><i class="ab-ly"></i>' + t("askui.spark.you") + '</span><span><i class="ab-lo"></i>' + t("askui.spark.opponent") + "</span>" +
+    (hot.size ? '<span class="ab-lr"><i class="ab-lh"></i>' + (hotLabel || t("askui.spark.marked", {n: hot.size})) + "</span>" : "") + "</div>";
 }
 
 export function gameHTML(b, hotLabel) {
   const r = b.r;
-  const res = r.result === "you won" ? ['<span class="ab-res ab-w">WON</span>'] : r.result === "you lost" ? ['<span class="ab-res ab-l">LOST</span>'] : [""];
-  const went = r.you_went === "first" ? "you went 1st" : r.you_went === "second" ? "you went 2nd" : "";
-  const sub = [r.turns != null ? r.turns + " turns" : "", went, r.ended_by ? "by " + r.ended_by : ""].filter(Boolean).join(" · ");
-  return '<div class="ab-rb" role="group" aria-label="' + esc("Game " + (r.your_deck || "") + " against " + (r.opponent_deck || "") + ", " + (r.result || "")) + '">' +
-    '<div class="ab-rh"><span class="ab-k">Game</span>' + res[0] + '<span class="ab-r">' + esc(sub) + "</span></div>" +
-    '<div class="ab-title">' + esc((r.your_deck || "Your deck") + " vs " + (r.opponent_deck || "opponent")) + "</div>" + spark(r, b.hot, hotLabel) + "</div>";
+  const res = r.result === "you won" ? ['<span class="ab-res ab-w">' + t("askui.game.won") + "</span>"] : r.result === "you lost" ? ['<span class="ab-res ab-l">' + t("askui.game.lost") + "</span>"] : [""];
+  const went = r.you_went === "first" ? t("askui.game.went_first") : r.you_went === "second" ? t("askui.game.went_second") : "";
+  const sub = [r.turns != null ? t("askui.game.turns", {n: r.turns}) : "", went, r.ended_by ? t("askui.game.ended_by", {how: r.ended_by}) : ""].filter(Boolean).join(" · ");
+  return '<div class="ab-rb" role="group" aria-label="' + esc(t("askui.game.aria", {your: r.your_deck || "", opponent: r.opponent_deck || "", result: r.result || ""})) + '">' +
+    '<div class="ab-rh"><span class="ab-k">' + t("askui.game.heading") + "</span>" + res[0] + '<span class="ab-r">' + esc(sub) + "</span></div>" +
+    '<div class="ab-title">' + esc(t("askui.game.vs", {your: r.your_deck || t("askui.game.your_deck"), opponent: r.opponent_deck || t("askui.game.opponent")})) + "</div>" + spark(r, b.hot, hotLabel) + "</div>";
 }
 
 // One step of every playing turn (the chat's and the Games screen's timers): `uis` maps a sequence's key to its
@@ -310,45 +340,45 @@ export function stepSeqs(uis, frames) {
 export function seqHTML(b, fr, ui, ns) {
   ns = ns || "ask";
   // b.xp: the Games screen's export action for this turn (an icon in the header; the chat has none).
-  const xp = b.xp ? '<button class="ak-ibtn gm-xpi" data-act="' + esc(b.xp) + '" aria-label="Export this turn">' + b.xpIcon + "</button>" : "";
-  const head = '<div class="ab-rh"><span class="ab-k">Turn ' + esc(b.turn) + "</span>" + (fr && fr.player === "opponent" ? "Opponent's plays" : "Your plays") + xp +
-    (fr && fr.decisions ? '<span class="ab-r">decisions ' + esc(fr.decisions) + "</span>" : "") + "</div>";
-  if (!fr || !Array.isArray(fr.frames)) return '<div class="ab-rb" role="group" aria-label="Turn ' + esc(b.turn) + '">' + head + loadingHTML(fr, b.key, "this turn", ns) + "</div>";
+  const xp = b.xp ? '<button class="ak-ibtn gm-xpi" data-act="' + esc(b.xp) + '" aria-label="' + t("askui.seq.export") + '">' + b.xpIcon + "</button>" : "";
+  const head = '<div class="ab-rh"><span class="ab-k">' + esc(t("askui.turn.n", {n: b.turn})) + "</span>" + esc(fr && fr.player === "opponent" ? t("askui.seq.opp_plays") : t("askui.seq.your_plays")) + xp +
+    (fr && fr.decisions ? '<span class="ab-r">' + esc(t("askui.seq.decisions", {n: fr.decisions})) + "</span>" : "") + "</div>";
+  if (!fr || !Array.isArray(fr.frames)) return '<div class="ab-rb" role="group" aria-label="' + esc(t("askui.turn.n", {n: b.turn})) + '">' + head + loadingHTML(fr, b.key, "turn", ns) + "</div>";
   const fs = fr.frames;
-  if (!fs.length) return '<div class="ab-rb">' + head + '<div class="ab-wait">No plays on this turn.</div></div>';
+  if (!fs.length) return '<div class="ab-rb">' + head + '<div class="ab-wait">' + t("askui.seq.no_plays") + "</div></div>";
   const i = Math.min(fs.length - 1, Math.max(0, ui.i || 0));
   const f = fs[i];
-  const who = f.who === "you" ? '<span class="ab-who ab-y">YOU</span>' : f.who === "opp" ? '<span class="ab-who ab-o">OPP</span>' : "";
+  const who = f.who === "you" ? '<span class="ab-who ab-y">' + t("askui.seq.your_tag") + "</span>" : f.who === "opp" ? '<span class="ab-who ab-o">' + t("askui.seq.opp_tag") + "</span>" : "";
   const dots = fs.map((_, k) => '<i class="' + (k === i ? "ab-on" : k < i ? "ab-done" : "") + '"></i>').join("");
   const k = esc(b.key);
-  const label = "Board, turn " + b.turn + ", play " + (i + 1) + " of " + fs.length + ": " + (f.text || "");
+  const label = t("askui.seq.label", {turn: b.turn, at: i + 1, n: fs.length, text: f.text || ""});
   // The turn being played or stepped through is the live board; a board that could not start says so (Try again).
   const lerr = ui.board && liveError(b.key);
-  const board = lerr ? '<div class="ab-fail" role="alert">Could not start the board: ' + esc(lerr) + ' <button class="ak-btn" data-act="' + ns + ':still" data-key="live:' + k + '">Try again</button></div>'
+  const board = lerr ? '<div class="ab-fail" role="alert">' + esc(t("askui.seq.board_failed", {detail: lerr})) + ' <button class="ak-btn" data-act="' + ns + ':still" data-key="live:' + k + '">' + t("askui.retry") + "</button></div>"
     : (ui.board && liveBoard(b.key, fs.map((x) => x.screen), i, {label, ns, id: fr.id || b.id, choice: f.choice})) || stillHTML(b.key + ":" + i, f.screen, label, ns, fr.id || b.id, f.choice);
-  return '<div class="ab-rb" role="group" aria-label="' + esc("Turn " + b.turn + ", play " + (i + 1) + " of " + fs.length) + '">' + head + board +
+  return '<div class="ab-rb" role="group" aria-label="' + esc(t("askui.seq.group", {turn: b.turn, at: i + 1, n: fs.length})) + '">' + head + board +
     '<div class="ab-cap"' + (ui.playing ? "" : ' aria-live="polite"') + ">" + who + "<span>" + esc(f.text) + "</span></div>" +
-    '<div class="ab-scrub"><button class="ab-sb" data-act="' + ns + ':seq" data-key="' + k + '" data-do="prev" aria-label="Previous play"' + (i === 0 ? " disabled" : "") + ">" + PREV + "</button>" +
-    '<button class="ab-pp" data-act="' + ns + ':seq" data-key="' + k + '" data-do="play" aria-label="' + (ui.playing ? "Pause" : "Play the turn") + '">' + (ui.playing ? PAUSE : PLAY) + "</button>" +
-    '<button class="ab-sb" data-act="' + ns + ':seq" data-key="' + k + '" data-do="next" aria-label="Next play"' + (i === fs.length - 1 ? " disabled" : "") + ">" + NEXT + "</button>" +
+    '<div class="ab-scrub"><button class="ab-sb" data-act="' + ns + ':seq" data-key="' + k + '" data-do="prev" aria-label="' + t("askui.seq.prev") + '"' + (i === 0 ? " disabled" : "") + ">" + PREV + "</button>" +
+    '<button class="ab-pp" data-act="' + ns + ':seq" data-key="' + k + '" data-do="play" aria-label="' + (ui.playing ? t("askui.seq.pause") : t("askui.seq.play")) + '">' + (ui.playing ? PAUSE : PLAY) + "</button>" +
+    '<button class="ab-sb" data-act="' + ns + ':seq" data-key="' + k + '" data-do="next" aria-label="' + t("askui.seq.next") + '"' + (i === fs.length - 1 ? " disabled" : "") + ">" + NEXT + "</button>" +
     '<span class="ab-dots" aria-hidden="true">' + dots + '</span><span class="ab-n">' + (i + 1) + " / " + fs.length + "</span></div>" +
-    (fr.more ? '<div class="ab-note">' + fr.more + (ns === "ask" ? " more plays on this turn are in the replay tool's log." : " more plays on this turn are not shown.") + "</div>" : "") + "</div>";
+    (fr.more ? '<div class="ab-note">' + esc(t(ns === "ask" ? "askui.seq.more_ask" : "askui.seq.more_plain", {n: fr.more})) + "</div>" : "") + "</div>";
 }
 
 function boardBlockHTML(b, fr) {
-  const head = '<div class="ab-rh"><span class="ab-k">Decision ' + esc(b.decision) + "</span>" +
-    (fr && fr.turn != null ? "Turn " + esc(fr.turn) + " · " + esc(phaseName(fr.phase)) : "") + "</div>";
-  if (!fr || !fr.screen) return '<div class="ab-rb">' + head + loadingHTML(fr, b.key, "this decision") + "</div>";
-  return '<div class="ab-rb" role="group" aria-label="' + esc("Board at decision " + b.decision) + '">' + head +
-    stillHTML(b.key, fr.screen, "Board at decision " + b.decision, "ask", fr.id || b.id, fr.choice) +
-    (fr.you_picked ? '<div class="ab-cap"><span class="ab-who ab-y">YOU</span><span>' + esc(fr.you_picked) + "</span></div>" : "") + "</div>";
+  const head = '<div class="ab-rh"><span class="ab-k">' + esc(t("askui.block.decision", {n: b.decision})) + "</span>" +
+    (fr && fr.turn != null ? esc(t("askui.block.turn_phase", {turn: fr.turn, phase: phaseName(fr.phase)})) : "") + "</div>";
+  if (!fr || !fr.screen) return '<div class="ab-rb">' + head + loadingHTML(fr, b.key, "decision") + "</div>";
+  return '<div class="ab-rb" role="group" aria-label="' + esc(t("askui.board.at_decision", {n: b.decision})) + '">' + head +
+    stillHTML(b.key, fr.screen, t("askui.board.at_decision", {n: b.decision}), "ask", fr.id || b.id, fr.choice) +
+    (fr.you_picked ? '<div class="ab-cap"><span class="ab-who ab-y">' + t("askui.seq.your_tag") + "</span><span>" + esc(fr.you_picked) + "</span></div>" : "") + "</div>";
 }
 
 function optHTML(o, tags, cls, best) {
   const th = o.code ? '<div class="ab-th">' + mc({c: o.code, n: o.option}) + "</div>" : '<div class="ab-th ab-nocard">' + NEXT + "</div>";
   return '<div class="ab-opt' + (cls ? " " + cls : "") + '">' + th + '<div class="ab-ol">' + esc(o.option) +
-    (tags.length ? '<div class="ab-tags">' + tags.map(([t, c]) => '<span class="ab-tag ' + c + '">' + t + "</span>").join("") + "</div>" : "") +
-    '</div><div class="ab-nums"><div class="ab-w">' + esc(o.win_chance) + '%</div><div class="ab-p">bot ' + esc(o.bot_prob) + "%</div></div>" +
+    (tags.length ? '<div class="ab-tags">' + tags.map(([tag, c]) => '<span class="ab-tag ' + c + '">' + tag + "</span>").join("") + "</div>" : "") +
+    '</div><div class="ab-nums"><div class="ab-w">' + esc(o.win_chance) + '%</div><div class="ab-p">' + esc(t("askui.bot.prob", {pct: o.bot_prob})) + "</div></div>" +
     '<div class="ab-bars" aria-hidden="true"><i style="width:' + Math.max(0, Math.min(100, +o.bot_prob || 0)) + '%"></i></div></div>';
 }
 
@@ -365,39 +395,39 @@ export function botHTML(b, fr, ui, seqFr, o) {
   const yi = rows.findIndex(same);
   if (yours && yi < 0) rows.push(yours);
   const best = Math.max(...rows.map((o) => +o.win_chance || 0));
-  const head = '<div class="ab-rh"><span class="ab-k">Decision ' + esc(r.decision) + "</span>Turn " + esc(r.turn) + " · " + esc(phaseName(r.phase)) +
-    '<span class="ab-r">bot\'s view</span></div>';
-  let h = '<div class="ab-rb" role="group" aria-label="' + esc("Bot's view of decision " + r.decision) + '">' + head;
+  const head = '<div class="ab-rh"><span class="ab-k">' + esc(t("askui.block.decision", {n: r.decision})) + "</span>" + esc(t("askui.block.turn_phase", {turn: r.turn, phase: phaseName(r.phase)})) +
+    '<span class="ab-r">' + t("askui.bot.view") + "</span></div>";
+  let h = '<div class="ab-rb" role="group" aria-label="' + esc(t("askui.bot.aria", {n: r.decision})) + '">' + head;
   const bk = o.key || "d:" + r.id + ":" + r.decision;
-  h += fr && fr.screen ? stillHTML(bk, fr.screen, "Board at decision " + r.decision, ns, r.id, fr.choice) : loadingHTML(fr, bk, "the board", ns);
+  h += fr && fr.screen ? stillHTML(bk, fr.screen, t("askui.board.at_decision", {n: r.decision}), ns, r.id, fr.choice) : loadingHTML(fr, bk, "board", ns);
   const now = Math.max(0, Math.min(100, +r.win_chance_now || 0));
-  h += '<div class="ab-gauge">Win chance before <div class="ab-bar" aria-hidden="true"><i style="width:' + now + '%"></i></div><b>' + esc(r.win_chance_now) + "%</b></div>";
+  h += '<div class="ab-gauge">' + t("askui.bot.win_chance") + ' <div class="ab-bar" aria-hidden="true"><i style="width:' + now + '%"></i></div><b>' + esc(r.win_chance_now) + "%</b></div>";
   h += '<div class="ab-opts">' + rows.map((o, j) => {
     const tags = [];
     const mine = same(o);
-    if (j === 0) tags.push(["BOT'S PICK", "ab-bot"]);
+    if (j === 0) tags.push([t("askui.bot.pick"), "ab-bot"]);
     if (mine) {
-      tags.push(["YOUR PICK", "ab-you"]);
+      tags.push([t("askui.bot.yours"), "ab-you"]);
       const d = Math.round((+o.win_chance || 0) - best);
       const g = grade(d);
-      if (g) tags.push(["−" + Math.abs(d) + " PP · " + g, "ab-bad"]);
+      if (g) tags.push([t("askui.bot.pp_grade", {pp: Math.abs(d), grade: g}), "ab-bad"]);
     }
     return optHTML(o, tags, mine ? "ab-mine" : j === 0 ? "ab-best" : "", best);
   }).join("") + "</div>";
-  h += '<p class="ab-help">Win chance looks one step ahead with the bot on both sides: an estimate, not a solved line.</p>';
+  h += '<p class="ab-help">' + t("askui.bot.note") + "</p>";
   const sk = o.seqKey || "t:" + r.id + ":" + r.turn;
   if (o.acts != null) return h + (o.acts ? '<div class="ab-acts">' + o.acts + "</div>" : "") + "</div>";
   h += '<div class="ab-acts"><button class="ak-btn" data-act="' + ns + ':watch" data-key="' + esc(b.key) + '" aria-expanded="' + !!ui.watch + '">' +
-    (ui.watch ? "Hide the turn" : "Watch the turn") + "</button></div></div>";
+    esc(ui.watch ? t("askui.bot.hide_turn") : t("askui.bot.watch_turn")) + "</button></div></div>";
   if (ui.watch) h += seqHTML({kind: "seq", key: sk, id: r.id, turn: r.turn}, seqFr, ui.seqUi || {}, ns);
   return h;
 }
 
 function aboardHTML(b, fr) {
-  const head = '<div class="ab-rh"><span class="ab-k">Board</span>Turn ' + esc(b.turn) + (b.k != null ? '<span class="ab-r">at step ' + esc(b.k) + "</span>" : "") + "</div>";
-  if (!fr || !Array.isArray(fr.frames)) return '<div class="ab-rb">' + head + loadingHTML(fr, b.key, "this step", "ask") + "</div>";
+  const head = '<div class="ab-rh"><span class="ab-k">' + t("askui.aboard.heading") + "</span>" + esc(t("askui.turn.n", {n: b.turn})) + (b.k != null ? '<span class="ab-r">' + esc(t("askui.aboard.at_step", {n: b.k})) + "</span>" : "") + "</div>";
+  if (!fr || !Array.isArray(fr.frames)) return '<div class="ab-rb">' + head + loadingHTML(fr, b.key, "step", "ask") + "</div>";
   const fs = fr.frames;
-  if (!fs.length) return '<div class="ab-rb">' + head + '<div class="ab-wait">No plays on this turn.</div></div>';
+  if (!fs.length) return '<div class="ab-rb">' + head + '<div class="ab-wait">' + t("askui.seq.no_plays") + "</div></div>";
   // The closest play at or before the step: frames carry how many choices the game had made by then.
   let i = fs.length - 1;
   if (b.k != null) {
@@ -405,24 +435,31 @@ function aboardHTML(b, fr) {
     for (let j = 0; j < fs.length; j++) if (fs[j].choice <= b.k) i = j;
   }
   const f = fs[i];
-  return '<div class="ab-rb" role="group" aria-label="' + esc("Board at turn " + b.turn + (b.k != null ? ", step " + b.k : "")) + '">' + head +
-    stillHTML(b.key + ":" + i, f.screen, "Board at turn " + b.turn + (b.k != null ? ", step " + b.k : ""), "ask", b.id, f.choice) +
+  const label = b.k != null ? t("askui.aboard.label_step", {turn: b.turn, step: b.k}) : t("askui.aboard.label", {turn: b.turn});
+  return '<div class="ab-rb" role="group" aria-label="' + esc(label) + '">' + head +
+    stillHTML(b.key + ":" + i, f.screen, label, "ask", b.id, f.choice) +
     (f.text ? '<div class="ab-cap">' + esc(f.text) + "</div>" : "") + "</div>";
 }
 
 function keyTurnsBlock(b) {
-  return '<div class="ab-rb" role="group" aria-label="Key turns">' + '<div class="ab-rh"><span class="ab-k">Key turns</span><span class="ab-r">analysis</span></div>' +
+  return '<div class="ab-rb" role="group" aria-label="' + t("askui.keyturns.heading") + '">' + '<div class="ab-rh"><span class="ab-k">' + t("askui.keyturns.heading") + '</span><span class="ab-r">' + t("askui.keyturns.tag") + "</span></div>" +
     keyTurnsHTML(b.r, b.id) + "</div>";
 }
 
 function metricsBlock(b) {
   const rows = playNumbers(b.r).filter((r) => !r.refused).slice(0, 3);
   const refused = playNumbers(b.r).find((r) => r.refused);
-  return '<div class="ab-rb" role="group" aria-label="Game analysis">' + '<div class="ab-rh"><span class="ab-k">Analysis</span></div>' +
+  // Only a pinned game id (or a legacy concrete one) opens the analysis; an alias-only historical block stays
+  // readable but has no active link.
+  const link = b.link
+    ? '<div class="ab-acts"><button class="ak-btn" data-act="games:analysis" data-id="' + esc(b.link) + '">' + t("askui.metrics.open") + "</button></div>"
+    : '<p class="ab-help ab-linkmiss" role="note">' + t("server.storage.analysis_unlinked") +
+      ' <b class="ab-un">' + t("askui.metrics.unlinked") + "</b></p>";
+  return '<div class="ab-rb" role="group" aria-label="' + t("askui.metrics.heading") + '">' + '<div class="ab-rh"><span class="ab-k">' + t("askui.metrics.tag") + "</span></div>" +
     '<p class="ab-title">' + esc(terminationText(b.r)) + "</p>" +
     (refused ? '<div class="ab-fail" role="alert">' + esc(refused.label) + (refused.action ? " " + esc(refused.action) : "") + "</div>" :
       '<div class="ab-metrics">' + rows.map((r) => '<span><b>' + esc(r.value) + "</b>" + esc(r.label) + "</span>").join("") + "</div>") +
-    '<div class="ab-acts"><button class="ak-btn" data-act="games:analysis" data-id="' + esc(b.id) + '">Open the analysis</button></div></div>';
+    link + "</div>";
 }
 
 // One block; `frames(key)` is the ask_frames cache, `ui(key)` the block's play state. `opts` carries the saved-deck

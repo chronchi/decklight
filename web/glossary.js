@@ -8,6 +8,7 @@
 // plural/wording variants and are unique across entries (whole-word matches,
 // longest alias first).
 import {esc} from "./render/card.js";
+import {t} from "./lib/i18n.js";
 
 export const GLOSSARY = [
   {
@@ -416,7 +417,7 @@ export function kwHTML(escapedText, tag) {
   for (const h of hits) {
     out += escapedText.slice(pos, h.s) +
       "<" + tag + (tag === "button" ? ' type="button"' : "") + ' class="kw" data-act="kw" data-kw="' + h.id +
-      '" aria-label="' + esc("Rule: " + h.term) + '">' + h.txt + "</" + tag + ">";
+      '" aria-label="' + esc(t("render.glossary.rule_aria", {term: h.term})) + '">' + h.txt + "</" + tag + ">";
     pos = h.e;
   }
   return out + escapedText.slice(pos);

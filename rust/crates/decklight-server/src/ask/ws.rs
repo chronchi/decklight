@@ -30,6 +30,8 @@ use super::provider::{OpenAiCompatible, Provider};
 use super::retry;
 use super::store::{Chat, ChatStore, Policy, Row};
 use super::turn::{self, Input, Setup};
+use super::Fail;
+use crate::i18n;
 use crate::server::App;
 
 /// A provider ready to use: a remote endpoint, an installed on-device model, or the on-device preset with no model
@@ -97,8 +99,19 @@ pub struct Ask {
     pub limits: Limits,
 }
 
-fn error_frame(message: impl Into<String>, action: &str) -> Value {
-    json!({"t": "ask_error", "message": message.into(), "action": action})
+/// A message as the Text object the client renders (`{text, msg, args}`); `English` owns the pair.
+fn text_json(english: &decklight_view::English) -> Value {
+    let mut out = match &english.msg {
+        Some(text) => text.to_json(),
+        None => json!({}),
+    };
+    out["text"] = json!(english.text);
+    out
+}
+
+/// A12: the message is a Text object `{text, msg, args}`; `action` stays the enum the client acts on.
+fn error_frame(message: Fail, action: &str) -> Value {
+    json!({"t": "ask_error", "message": message.json(), "action": action})
 }
 
 /// The action for an error the handlers return as text (their messages already say what to do).
@@ -252,7 +265,7 @@ impl Ask {
                 return Err((format!("{} is not downloaded yet: download it under On this device", m.name), "check_settings"));
             }
             let path = ondevice::model_path(&app.root, m);
-            return Ok((p, Prov::Device(OnDevice { rt: Arc::clone(&app.ondevice), path, name: m.name.to_string(), status: None })));
+            return Ok((p, Prov::Device(OnDevice { assets: Arc::clone(&app.assets), rt: Arc::clone(&app.ondevice), path, name: m.name.to_string(), status: None })));
         }
         let key = app.api_keys.get(&p.id).map_err(|e| (e, "check_settings"))?.unwrap_or_default();
         if p.needs_key && key.is_empty() {
@@ -288,7 +301,13 @@ impl Ask {
             "ask_data" => self.on_data(app, msg, &req),
             _ => return None,
         };
-        Some(vec![with_req(result.unwrap_or_else(|e| { let a = action_for(&e); error_frame(e, a) }), &req)])
+        Some(vec![with_req(
+            result.unwrap_or_else(|e| {
+                let a = action_for(&e);
+                error_frame(Fail::from(e), a)
+            }),
+            &req,
+        )])
     }
 
     fn on_settings(&self, app: &Arc<App>, msg: &Value, req: &Option<Value>) -> Result<Value, String> {
@@ -325,7 +344,7 @@ impl Ask {
             let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| super::replay::frames(&app, &args, &AtomicBool::new(false))));
             let run = run.unwrap_or_else(|_| {
                 eprintln!("ALERT ask: ask_frames panicked for {}", args);
-                Err("the replay crashed (see the server log); try again, or report the game".into())
+                Err("the replay crashed (see the server log); try again, or report the game".to_string())
             });
             let frame = match run {
                 Ok(mut v) => {
@@ -333,7 +352,7 @@ impl Ask {
                     v["key"] = args["key"].clone();
                     v
                 }
-                Err(e) => json!({"t": "ask_frames", "key": args["key"], "error": e}),
+                Err(e) => json!({"t": "ask_frames", "key": args["key"], "error": text_json(&i18n::upstream(e))}),
             };
             app.ask.emit(with_req(frame, &req));
         });
@@ -341,7 +360,7 @@ impl Ask {
     }
 
     /// The Games screens' data (ask/games.rs): the same reads as the replay, bot_view and my_stats tools, on a
-    /// thread. `what` is list, ids (every id under the list's chips and search), delete (to the records' trash), export
+    /// thread. `what` is list, export
     /// (EDOPro replay or text files, ask/export.rs), game,
     /// check (every decision's bot view, with progress frames) or bot (one decision).
     fn on_data(&self, app: &Arc<App>, msg: &Value, req: &Option<Value>) -> Result<Value, String> {
@@ -352,7 +371,7 @@ impl Ask {
         let reviews = || REVIEWS.get_or_init(|| Mutex::new(HashMap::new()));
         let what = msg["what"].as_str().unwrap_or("").to_string();
         // Errors carry the key, so the screen that asked shows them.
-        let refuse = |e: String| Ok(json!({"t": "ask_data", "key": msg["key"], "error": e}));
+        let refuse = |e: Fail| Ok(json!({"t": "ask_data", "key": msg["key"], "error": e.json()}));
         if what == "review_cancel" {
             let key = msg["key"].as_str().unwrap_or("").to_string();
             let flag = reviews().lock().unwrap().get(&key).cloned();
@@ -361,18 +380,18 @@ impl Ask {
             }
             return Ok(json!({"t": "ask_data", "key": msg["key"], "cancelled": flag.is_some()}));
         }
-        if !["list", "ids", "delete", "export", "game", "check", "review", "bot", "watch", "analysis"].contains(&what.as_str()) {
-            return refuse(format!(
-                "unknown ask_data {what:?}: list, ids, delete, export, game, check, review, bot, watch or analysis"
-            ));
+        if !["list", "export", "game", "check", "review", "bot", "watch", "analysis"].contains(&what.as_str()) {
+            return refuse(Fail::from(format!(
+                "unknown ask_data {what:?}: list, export, game, check, review, bot, watch or analysis"
+            )));
         }
         // A cached-only review read (Turns) takes no model, so it neither waits for nor blocks a running one.
         let cached_read = what == "review" && msg["args"]["cached"].as_bool() == Some(true);
         let busy = what == "check" || (what == "review" && !cached_read);
         if busy && MODEL_BUSY.swap(true, Ordering::SeqCst) {
-            return refuse(format!(
+            return refuse(Fail::from(format!(
                 "a {what} of another game is still running: wait for it to finish, then try again"
-            ));
+            )));
         }
         let (app, req, key, args) = (Arc::clone(app), req.clone(), msg["key"].clone(), msg["args"].clone());
         let key_text = key.as_str().unwrap_or("").to_string();
@@ -392,28 +411,26 @@ impl Ask {
                     &req,
                 ));
             };
-            let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match what.as_str() {
-                "list" => super::games::list(&app, &args, stop),
-                "ids" => super::games::ids(&app, &args),
-                "delete" => super::games::delete(&app, &args),
+            let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<Value, Fail> { match what.as_str() {
+                "list" => super::games::list(&app, &args, stop).map_err(Fail::from),
                 "export" => super::export::export(&app, &args, stop),
-                "watch" => super::replay::watch(&app, &args, stop),
+                "watch" => super::replay::watch(&app, &args, stop).map_err(super::replay::path_failure),
                 "analysis" => super::analysis::route(&app, &args),
-                "game" => super::games::page(&app, &args, stop),
-                "check" => super::games::check(&app, &args, stop, &progress),
+                "game" => super::games::page(&app, &args, stop).map_err(super::replay::path_failure),
+                "check" => super::games::check(&app, &args, stop, &progress).map_err(Fail::from),
                 "review" => super::games::review(&app, &args, stop, &progress),
-                _ => super::replay::bot_view(&app, &args, stop),
-            }));
+                _ => super::replay::bot_view(&app, &args, stop).map_err(Fail::from),
+            }}));
             if busy {
                 MODEL_BUSY.store(false, Ordering::SeqCst);
             }
             let run = run.unwrap_or_else(|_| {
                 eprintln!("ALERT games: ask_data {what} panicked for {args}");
-                Err("the replay crashed (see the server log); try again, or report the game".into())
+                Err(Fail::from("the replay crashed (see the server log); try again, or report the game"))
             });
             let mut frame = match run {
                 Ok(v) => json!({"t": "ask_data", "key": key, "result": v}),
-                Err(e) => json!({"t": "ask_data", "key": key, "error": e}),
+                Err(e) => json!({"t": "ask_data", "key": key, "error": e.json()}),
             };
             if what == "review" {
                 // The brief's interface names the payload `data`; the existing Ask protocol uses `result`. Both
@@ -448,7 +465,7 @@ impl Ask {
         let s = s.checked()?;
         let (p, provider) = match self.provider_for(app, &s) {
             Ok(x) => x,
-            Err((m, action)) => return Ok(error_frame(m, action)),
+            Err((m, action)) => return Ok(error_frame(Fail::from(m), action)),
         };
         let (app, req) = (Arc::clone(app), req.clone());
         std::thread::spawn(move || {
@@ -458,13 +475,13 @@ impl Ask {
             };
             let frame = match listed {
                 Ok(models) if models.is_empty() => error_frame(
-                    format!("{} listed no models: type the model name in Settings", p.name),
+                    Fail::from(format!("{} listed no models: type the model name in Settings", p.name)),
                     "check_settings",
                 ),
                 Ok(models) => json!({"t": "ask_models", "preset": p.id, "models": models}),
                 Err(e) => {
                     let (m, action) = turn::explain(&e, &p.name, Duration::from_secs(20));
-                    error_frame(m, action)
+                    error_frame(m.into(), action)
                 }
             };
             app.ask.emit(with_req(frame, &req));
@@ -515,21 +532,21 @@ impl Ask {
         let s = self.settings()?;
         let (p, provider) = match self.provider_for(app, &s) {
             Ok(x) => x,
-            Err((m, action)) => return Ok(error_frame(m, action)),
+            Err((m, action)) => return Ok(error_frame(Fail::from(m), action)),
         };
         // Before `running` is taken and a chat made: returning later left both behind (review 2026-11-15).
         if matches!(provider, Prov::DeviceList) {
-            return Ok(error_frame("Pick a model under On this device first", "check_settings"));
+            return Ok(error_frame(Fail::from("Pick a model under On this device first"), "check_settings"));
         }
         let mut running = self.running.lock().unwrap();
         if running.is_some() {
-            return Ok(error_frame("An answer is still coming: wait for it or stop it first", "cancel"));
+            return Ok(error_frame(Fail::from("An answer is still coming: wait for it or stop it first"), "cancel"));
         }
         let again = msg["again"].as_str().map(str::to_string);
         let text = msg["text"].as_str().unwrap_or("").to_string();
         let has_attach = msg["attach"].as_array().is_some_and(|a| !a.is_empty());
         if again.is_none() && text.trim().is_empty() && !has_attach {
-            return Ok(error_frame("Type a question first.", "none"));
+            return Ok(error_frame(Fail::from("Type a question first."), "none"));
         }
         // Checked (and a photo saved) before a chat is made for it: a refused attachment leaves no empty chat.
         let images = super::attach::images_dir(&self.dir);
@@ -537,7 +554,7 @@ impl Ask {
             Some(_) => (vec![], json!({})),
             None => match super::attach::accept(&msg["attach"], &images) {
                 Ok(a) => a,
-                Err(e) => return Ok(error_frame(e, "none")),
+                Err(e) => return Ok(error_frame(Fail::from(e), "none")),
             },
         };
         // A photo saved for this send (not an edited question's, which another row holds): removed if no question is stored.
@@ -609,12 +626,12 @@ impl Ask {
                     Ok(store) => turn::send(
                         &store, &chat2, input, &setup, &mut tools, &cancel, &mut on_event, &mut retry::sleep_cancellable,
                     ),
-                    Err(e) => Err(turn::Failed { message: e, action: "retry", user: None }),
+                    Err(e) => Err(turn::Failed { message: e.into(), action: "retry", user: None }),
                 }
             }))
             .unwrap_or_else(|_| {
                 Err(turn::Failed {
-                    message: "The answer stopped on an internal error (a bug): try again, and report it if it repeats".into(),
+                    message: i18n::ask_internal().into(),
                     action: "retry",
                     user: None,
                 })
@@ -629,7 +646,7 @@ impl Ask {
             ask.emit(frame(match result {
                 Ok(sent) => json!({"kind": "done", "user": sent.user, "answer": sent.answer, "ids": sent.ids,
                                    "elided": sent.elided, "dropped": sent.dropped}),
-                Err(f) => json!({"kind": "error", "message": f.message, "action": f.action, "user": f.user}),
+                Err(f) => json!({"kind": "error", "message": f.message.json(), "action": f.action, "user": f.user}),
             }));
         });
         Ok(json!({"t": "ask_started", "chat": chat, "preset": s.preset, "model": s.model}))

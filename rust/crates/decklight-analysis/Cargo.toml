@@ -9,10 +9,6 @@ version.workspace = true
 name = "decklight_analysis"
 path = "src/lib.rs"
 
-[[bin]]
-name = "decklight-analyze"
-path = "src/bin/decklight-analyze.rs"
-
 [dependencies]
 ygoenv-sys = { path = "../../ygoenv-sys" }
 decklight-core = { path = "../decklight-core" }

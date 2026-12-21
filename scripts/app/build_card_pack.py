@@ -3,7 +3,9 @@
 A pack is a zip with `manifest.json` (format `decklight.cardpack/2`, file sizes and sha256) and the
 files the Rust loader mounts as an extra card dir. A `/2` pack must carry the opponent-deck prior
 under `decks/prior/` (`--prior-dir`; the `decks` block in the manifest counts and hashes it), so a
-later pack can never silently drop the prior and a prior-only change still builds a pack. The weekly
+later pack can never silently drop the prior and a prior-only change still builds a pack. With
+`--locale-dir` it also carries the per-locale card-text tables under `locale/<tag>/texts.cdb` (the
+`locales` block counts and hashes them; plan docs/plans/i18n.md §6). The weekly
 job pulls CardScripts/BabelCDB, diffs against the previous baseline, and writes only the new/changed
 cards (and the prior, when it changed).
 
@@ -50,6 +52,8 @@ DEFAULT_OUT = ROOT / "data" / "cache" / "app" / "a5"
 FORMAT = "decklight.cardpack/2"
 DECKS_PRIOR = "decks/prior"  # mirror of decklight_cards::pack::DECKS_PRIOR
 DECKS_CATALOG = "catalog.shipped.json"  # mirror of decklight_cards::pack::DECKS_CATALOG
+LOCALES_DIR = "locale"  # pack member: locale/<tag>/texts.cdb (plan docs/plans/i18n.md §6)
+TAG_RE = re.compile(r"[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*")
 DATAS_COLS = ("id", "ot", "alias", "setcode", "type", "atk", "def", "level", "race", "attribute", "category")
 TEXTS_COLS = ("id", "name", "desc", *(f"str{i}" for i in range(1, 17)))
 
@@ -84,6 +88,32 @@ def prior_block(prior: Path) -> dict:
     for p in files:
         h.update(p.relative_to(prior).as_posix().encode("utf-8") + b"\0" + sha256(p).encode("ascii") + b"\n")
     return {"files": len(files), "content_sha256": h.hexdigest(), "catalog_sha256": sha256(catalog)}
+
+
+def locale_block(locale_dir: Path | None) -> dict:
+    """The manifest `locales` block: every `locale/<tag>/texts.cdb`, counted and hashed (plan §6).
+
+    `content_sha256` = SHA-256 over `tag\0sha256\n`, sorted by tag, so a reader can tell whether a pack's card text
+    differs from the one it has. The tables are ordinary pack files too (`files`), so the existing loader already
+    verifies them; the block is what a later Rust brief reads to mount them (`pack::Manifest`, pack.rs)."""
+    if locale_dir is None:
+        return {"count": 0, "content_sha256": hashlib.sha256(b"").hexdigest(), "files": []}
+    locale_dir = Path(locale_dir)
+    if not locale_dir.is_dir():
+        raise SystemExit(f"ALERT build_card_pack: --locale-dir {locale_dir} is not a directory")
+    tables = sorted(locale_dir.glob("*/texts.cdb"))
+    if not tables:
+        raise SystemExit(f"ALERT build_card_pack: {locale_dir} holds no <tag>/texts.cdb")
+    entries = []
+    h = hashlib.sha256()
+    for p in tables:
+        tag = p.parent.name
+        if not TAG_RE.fullmatch(tag):
+            raise SystemExit(f"ALERT build_card_pack: {p.parent} is not a BCP-47 tag directory")
+        digest = sha256(p)
+        h.update(tag.encode("utf-8") + b"\0" + digest.encode("ascii") + b"\n")
+        entries.append({"tag": tag, "path": f"{LOCALES_DIR}/{tag}/texts.cdb", "size": p.stat().st_size, "sha256": digest})
+    return {"count": len(entries), "content_sha256": h.hexdigest(), "files": entries}
 
 
 def cdbs_for(cdb_dir: Path, source_dir: Path | None) -> list[Path]:
@@ -125,13 +155,15 @@ def script_index(scripts_dir: Path, source_dir: Path | None) -> dict[str, Path]:
     return out
 
 
-def snapshot(cdbs: list[Path], scripts: dict[str, Path], strings: Path | None, prior: Path) -> dict:
+def snapshot(cdbs: list[Path], scripts: dict[str, Path], strings: Path | None, prior: Path,
+             locale_dir: Path | None = None) -> dict:
     rows = read_rows(cdbs)
     return {
         "cards": {str(c): row_hash((d, t)) for c, (d, t) in sorted(rows.items())},
         "scripts": {n: sha256(p) for n, p in sorted(scripts.items())},
         "strings": sha256(strings) if strings and strings.is_file() else None,
         "decks": prior_block(prior),
+        "locales": locale_block(locale_dir),
     }
 
 
@@ -219,6 +251,7 @@ def build_pack(
     no_emb: bool = False,
     strings: Path | None = None,
     prior_dir: Path | None = None,
+    locale_dir: Path | None = None,
     write_baseline: Path | None = None,
 ) -> dict:
     if prior_dir is None:
@@ -228,6 +261,8 @@ def build_pack(
         )
     prior_dir = Path(prior_dir)
     decks = prior_block(prior_dir)
+    locales = locale_block(locale_dir)
+    locale_dir = Path(locale_dir) if locale_dir is not None else None
     cdbs = cdbs_for(cdb_dir, source_dir)
     if not cdbs:
         raise SystemExit(f"ALERT build_card_pack: no cdb files under {source_dir or cdb_dir}")
@@ -247,11 +282,12 @@ def build_pack(
         baseline is not None and strings is not None and baseline.get("strings") != sha256(strings)
     )
     prior_changed = baseline is not None and baseline.get("decks") != decks
-    if not selected and not selected_scripts and not strings_changed and not prior_changed:
+    locales_changed = baseline is not None and baseline.get("locales") != locales
+    if not selected and not selected_scripts and not strings_changed and not prior_changed and not locales_changed:
         print("no new or changed cards or prior; nothing to pack", flush=True)
         if write_baseline is not None:
             write_baseline.parent.mkdir(parents=True, exist_ok=True)
-            write_baseline.write_text(json.dumps(snapshot(cdbs, scripts, strings, prior_dir), indent=1, sort_keys=True))
+            write_baseline.write_text(json.dumps(snapshot(cdbs, scripts, strings, prior_dir, locale_dir), indent=1, sort_keys=True))
         return {"format": FORMAT, "id": pack_id, "codes": [], "files": [], "empty": True}
 
     out_zip.parent.mkdir(parents=True, exist_ok=True)
@@ -271,6 +307,13 @@ def build_pack(
 
         # The prior travels with every /2 pack (a prior-only change is a pack): copied whole, hashes in the manifest.
         shutil.copytree(prior_dir, work / DECKS_PRIOR)
+
+        # The per-locale card-text tables (§6) travel with every pack, under `locale/<tag>/texts.cdb`; the `locales`
+        # block in the manifest names and hashes each (a later Rust brief mounts them; today's reader ignores it).
+        for entry in locales["files"]:
+            dst = work / entry["path"]
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(locale_dir / entry["tag"] / "texts.cdb", dst)
 
         if not no_emb and selected:
             from decklight.cards import embed as E
@@ -326,6 +369,7 @@ def build_pack(
             "strings": 1 if (work / "strings.conf").is_file() else 0,
             "embeddings": len(selected) if (work / "emb.npz").is_file() else 0,
             "lua_desc": n_lua,
+            "locales": locales["count"],
         }
         manifest = {
             "format": FORMAT,
@@ -345,6 +389,7 @@ def build_pack(
             "codes": selected,
             "files": files,
             "decks": decks,
+            "locales": locales,
         }
         (work / "manifest.json").write_text(json.dumps(manifest, indent=1, sort_keys=True))
         with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
@@ -354,7 +399,7 @@ def build_pack(
 
     if write_baseline is not None:
         write_baseline.parent.mkdir(parents=True, exist_ok=True)
-        write_baseline.write_text(json.dumps(snapshot(cdbs, scripts, strings, prior_dir), indent=1, sort_keys=True))
+        write_baseline.write_text(json.dumps(snapshot(cdbs, scripts, strings, prior_dir, locale_dir), indent=1, sort_keys=True))
     return manifest
 
 
@@ -453,6 +498,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--prior-dir", type=Path, required=True,
                     help="the opponent-deck prior directory the pack carries (decks/prior/; e.g. "
                          "data/cache/wsp_prior/public, or .../v1 on the BLOCK branch)")
+    ap.add_argument("--locale-dir", type=Path, default=None,
+                    help="per-locale card-text tables to pack (<dir>/<tag>/texts.cdb; e.g. data/cache/app/locale, "
+                         "built by scripts/app/build_card_text.py); listed in the manifest `locales` block")
     ap.add_argument("--fetch", action="store_true", help="git pull the card script and cdb checkouts first")
     ap.add_argument("--verify", action="store_true", help="load the pack in the Python engine and play random games")
     ap.add_argument("--verify-games", type=int, default=1)
@@ -484,6 +532,7 @@ def main(argv: list[str] | None = None) -> int:
         no_emb=a.no_emb,
         strings=a.strings,
         prior_dir=a.prior_dir,
+        locale_dir=a.locale_dir,
         write_baseline=a.write_baseline,
     )
     if a.verify and not manifest.get("empty"):

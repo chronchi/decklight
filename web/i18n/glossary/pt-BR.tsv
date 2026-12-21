@@ -1,0 +1,166 @@
+en	pt	kind	evidence	example	note
+Chain	Corrente	mechanic	49/62	1154611	s.f.; capitalised as the rules term; chain link = Elo de Corrente
+Chain link	Elo de Corrente	mechanic	4/8	9952083	s.m.; fixed phrase printed on a few cards; low evidence (4 supporting cards)
+Spell Speed	Velocidade de Magia	mechanic	0/0		low evidence - no card prints it; official pt rulebook: Velocidade de Magia
+Quick Effect	Efeito Rápido	mechanic	659/670	2511	s.m.; the printed marker is '(Efeito Rápido):'
+Ignition Effect	Efeito de Ignição	mechanic	0/0		low evidence - no card prints it; official pt rulebook: Efeito de Ignição
+Trigger Effect	Efeito de Gatilho	mechanic	0/0		low evidence - no card prints it; official pt rulebook: Efeito de Gatilho
+Continuous Effect	Efeito Contínuo	mechanic	0/0		low evidence - no card prints it; official pt rulebook: Efeito Contínuo
+Once per turn	uma vez por turno	mechanic	4198/4318	2511	lower case in text; 'você só pode usar ... uma vez por turno'
+Damage Step	Etapa de Dano	phase	641/991	2511	s.f.; 'durante a Etapa de Dano'
+Battle Step	Etapa de Batalha	phase	14/16	1992816	s.f.; low evidence (14 supporting cards)
+End Step	Etapa Final	phase	0/1		s.f.; no pt card prints the phrase; low evidence (0 supporting cards)
+Banish	banir	mechanic	1044/1857	35699	v.; participle 'banido', noun 'banimento'; 'banir' is the printed infinitive
+Send to the GY	enviar para o Cemitério	mechanic	10/471	21011044	v.; printed mostly as 'enviado para o Cemitério' (753 cards); low evidence (10 supporting cards)
+Destroy	destruir	mechanic	535/3833	122520	v.; printed mostly as 'destruído' (1595 cards) and 'destrua' (1239)
+Negate activation	negar a ativação	mechanic	41/278	1287123	v.; fixed phrase
+Negate effect	negar o efeito	mechanic	7/289	12817939	v.; the usual printed form is 'negar os efeitos' (11 cards); low evidence (7 supporting cards)
+Tribute	Tributo	mechanic	1120/1258	10000	s.m.; 'oferecer como Tributo' (923 cards)
+Normal Summon	Invocação-Normal	summon	874/1169	10000	s.f.; hyphenated; verb: Invocar por Invocação-Normal; 9 cards print 'Invocação Normal'
+Special Summon	Invocação-Especial	summon	4429/4953	2511	s.f.; hyphenated; verb: Invocar por Invocação-Especial; 20 cards print 'Invocação Especial'
+Set	Baixar	summon	209/801	102380	v.; state/participle 'Baixado' (408 cards); Summon kind
+Flip	Virar	summon	87/375	423585	v.; Flip Summon = Invocação-Virar
+Extra Deck	Deck Adicional	zone	821/870	39015	s.m.; 'Deck' stays English
+Materials	Matéria	mechanic	1014/1210	98905	s.f.; plural 'Matérias' for Xyz; Fusion Material = Matéria de Fusão
+Hand trap	Armadilha de Mão	mechanic	0/0		low evidence - player term, never printed; pt players also say 'hand trap'
+Field Spell	Magia de Campo	card_type	51/80	3875465	s.f.
+Quick-Play Spell	Magia Rápida	card_type	18/21	1948619	s.f.; low evidence (18 supporting cards)
+Counter Trap	Armadilha de Resposta	card_type	10/15	16261341	s.f.; low evidence (10 supporting cards)
+Direct attack	ataque direto	mechanic	83/178	402568	s.m.; 'atacar diretamente' for the verb
+Piercing damage	dano de batalha perfurante	mechanic	131/138	1546123	s.m.; EN 'piercing battle damage'; 'dano perfurante' on 1 card
+As a cost	como custo	mechanic	0/0		low evidence - 0 cards print the phrase ('custo' on 4); pt texts separate a cost with ';'
+Missing the timing	perder o timing	mechanic	0/0		low evidence - player term, not printed
+Target	alvo	mechanic	1173/3926	39015	s.m.; verb 'escolher como alvo' (536 cards print 'como alvo')
+Attack Position	Posição de Ataque	position	400/408	27551	s.f.
+Defense Position	Posição de Defesa	position	1072/1089	27551	s.f.
+Deck	Deck	zone	3446/3592	35699	s.m.; stays English in pt
+GY	Cemitério	zone	2817/2847	2511	s.m.; GY is printed as 'Cemitério' in pt
+hand	mão	zone	4375/4432	2511	s.f.; lower case in text
+Monster Zone	Zona de Monstros	zone	223/265	132308	s.f.
+Xyz Materials	Matéria Xyz	zone	52/96	4820694	s.f.; 'Matéria Xyz' (272 cards), also 'Matérias Xyz' in the plural
+Spell & Trap Zone	Zona de Magias & Armadilhas	zone	188/210	327051	s.f.; only the ampersand is printed ('e' on 0 cards)
+Battle Phase	Fase de Batalha	phase	419/557	220414	s.f.
+Draw Phase	Fase de Compra	phase	50/69	2295831	s.f.
+End Phase	Fase Final	phase	643/880	220414	s.f.
+Main Phase 1	Fase Principal 1	phase	47/58	1825445	s.f.; digit as printed
+Main Phase 2	Fase Principal 2	phase	11/12	1482001	s.f.; digit as printed; low evidence (11 supporting cards)
+Standby Phase	Fase de Apoio	phase	238/354	56889	s.f.
+Start Step	Etapa de Início	phase	0/0		s.f.; no pt card prints the phrase; low evidence (0 supporting cards)
+Damage Calculation	Cálculo de Dano	phase	291/305	122520	s.m.
+Side Deck	Side Deck	zone	0/0		low evidence - 0 cards print it; pt players keep the English name
+Main Deck	Deck Principal	zone	43/49	1149109	s.m.
+Field	campo	zone	3302/3546	27551	s.m.; lower case in text
+Face-down Defense Position	com a face para baixo em Posição de Defesa	position	164/225	359563	phrase as printed; 'Baixado' = face-down; 27 cards use the other order
+Face-up Attack Position	com a face para cima em Posição de Ataque	position	91/183	3648368	phrase as printed
+Face-up Defense Position	com a face para cima em Posição de Defesa	position	87/149	282886	phrase as printed
+Summon	invocar	summon	2479/6098	39015	v.; noun 'Invocação'
+Ritual Summon	Invocação-Ritual	summon	207/230	1174075	s.f.; hyphenated
+Fusion Summon	Invocação-Fusão	summon	325/341	458748	s.f.; hyphenated
+Synchro Summon	Invocação-Sincro	summon	235/254	286392	s.f.; hyphenated
+Xyz Summon	Invocação-Xyz	summon	209/229	197042	s.f.; hyphenated, Xyz with capital X
+Link Summon	Invocação-Link	summon	199/214	269510	s.f.; hyphenated
+Pendulum Summon	Invocação-Pêndulo	summon	53/95	1516510	s.f.; hyphenated
+Flip Summon	Invocação-Virar	summon	17/53	2694423	s.f.; hyphenated; low evidence (17 supporting cards)
+Tribute Summon	Invocação-Tributo	summon	189/223	2158562	s.f.; hyphenated
+Normal Monster	Monstro Normal	card_type	187/241	191749	s.m.; frame word
+Effect Monster	Monstro de Efeito	card_type	177/317	1157683	s.m.; frame word
+Ritual Monster	Monstro de Ritual	card_type	122/134	1174075	s.m.; frame word
+Fusion Monster	Monstro de Fusão	card_type	251/293	284224	s.m.; frame word; 1 card prints 'Monstro-Fusão'
+Synchro Monster	Monstro Sincro	card_type	200/266	39015	s.m.; frame word
+Xyz Monster	Monstro Xyz	card_type	304/366	98905	s.m.; frame word, capital Xyz; 5 cards print 'XYZ'
+Link Monster	Monstro Link	card_type	204/266	269510	s.m.; frame word
+Pendulum Monster	Monstro Pêndulo	card_type	110/174	811734	s.m.; frame word
+Tuner	Regulador	card_type	446/512	109401	s.m.; frame word under the Type line; 1 card prints 'Ajustador', 33 keep 'Tuner'
+Flip Monster	Monstro de Virar	card_type	7/18	24158464	s.m.; frame word 'Virar'; Flip effects are 'Efeitos de Virar'; low evidence (7 supporting cards)
+Toon	Toon	card_type	31/31	5832914	s.m.; stays English
+Spirit	Espírito	card_type	60/76	276357	s.m.; frame word
+Union	União	card_type	20/36	1561110	s.m.; Monstro de União
+Gemini	Gêmeos	card_type	19/28	16146511	s.m.; Monstro Gêmeos; low evidence (19 supporting cards)
+Token	Ficha	card_type	187/260	645087	s.f.; 'Ficha de Monstro' on the Token frame
+Normal Spell	Magia Normal	card_type	15/20	3410461	s.f.; frame word; low evidence (15 supporting cards)
+Continuous Spell	Magia Contínua	card_type	37/64	1669772	s.f.; frame word
+Equip Spell	Magia de Equipamento	card_type	76/87	1157683	s.f.; frame word
+Ritual Spell	Magia de Ritual	card_type	49/65	2287848	s.f.; frame word
+Normal Trap	Armadilha Normal	card_type	27/37	2511	s.f.; frame word
+Continuous Trap	Armadilha Contínua	card_type	16/20	1073952	s.f.; frame word; low evidence (16 supporting cards)
+DARK	TREVAS	attribute	342/376	109401	upper case; 'monstros de TREVAS'
+LIGHT	LUZ	attribute	261/294	44818	upper case; 'monstros de LUZ'
+EARTH	TERRA	attribute	172/186	1781310	upper case
+WATER	ÁGUA	attribute	228/250	218704	upper case, accented
+FIRE	FOGO	attribute	129/150	123709	upper case
+WIND	VENTO	attribute	152/165	410904	upper case
+DIVINE	DIVINO	attribute	3/3	269012	upper case; 3 cards print it; low evidence (3 supporting cards)
+Aqua	Aqua	monster_type	53/56	1154611	s.m.; Type name, capitalised
+Beast	Besta	monster_type	353/441	612115	s.m.; Type name, capitalised
+Beast-Warrior	Besta-Guerreira	monster_type	87/92	675319	s.m.; Type name, hyphenated and capitalised
+Cyberse	Ciberso	monster_type	142/142	209710	s.m.; Type name, capitalised
+Dinosaur	Dinossauro	monster_type	48/52	1784619	s.m.; Type name, capitalised
+Divine-Beast	Besta Divina	monster_type	6/6	5253985	s.m.; Type name, capitalised; low evidence (6 supporting cards)
+Dragon	Dragão	monster_type	701/734	44818	s.m.; Type name, capitalised
+Fairy	Fada	monster_type	126/142	1353770	s.f.; Type name, capitalised
+Fiend	Demônio	monster_type	154/168	1225009	s.m.; Type name, capitalised
+Fish	Peixe	monster_type	57/64	2843014	s.m.; Type name, capitalised
+Illusion	Ilusão	monster_type	7/9	5818798	s.f.; Type name, capitalised; low evidence (7 supporting cards)
+Insect	Inseto	monster_type	90/108	952523	s.m.; Type name, capitalised
+Machine	Máquina	monster_type	292/308	146746	s.f.; Type name, capitalised
+Plant	Planta	monster_type	149/158	132308	s.f.; Type name, capitalised
+Psychic	Psíquico	monster_type	46/64	1274455	s.m.; Type name, capitalised
+Pyro	Piro	monster_type	20/23	6602300	s.m.; Type name, capitalised
+Reptile	Réptil	monster_type	40/59	1487805	s.m.; Type name, capitalised
+Rock	Rocha	monster_type	72/98	744887	s.f.; Type name, capitalised
+Sea Serpent	Serpente Marinha	monster_type	32/35	706925	s.f.; Type name, capitalised
+Spellcaster	Mago	monster_type	159/179	50755	s.m.; Type name, capitalised
+Thunder	Trovão	monster_type	62/72	5206415	s.m.; Type name, capitalised
+Warrior	Guerreiro	monster_type	261/386	286392	s.m.; Type name, capitalised
+Winged Beast	Besta Alada	monster_type	103/105	900787	s.f.; Type name, capitalised
+Wyrm	Wyrm	monster_type	40/41	2411269	s.m.; Type name, stays 'Wyrm'
+Zombie	Zumbi	monster_type	137/142	32864	s.m.; Type name, capitalised
+Attack	Ataque	mechanic	1064/2205	27551	s.m.; verb 'atacar'
+Battle	batalha	mechanic	2354/2704	35699	s.f.; lower case in text
+Battle Damage	dano de batalha	mechanic	506/527	41546	s.m.
+Effect Damage	dano de efeito	mechanic	35/60	2220237	s.m.
+Discard	descartar	mechanic	467/730	2511	v.; 'descartar' / 'descartado'
+Draw	comprar	mechanic	177/764	291414	v.; imperative 'compre'
+Shuffle	embaralhar	mechanic	81/460	132308	v.; 'embaralhe' in the imperative
+Return	devolver	mechanic	102/656	122520	v.; 'devolver à mão'
+Reveal	revelar	mechanic	127/266	2106266	v.
+Add	adicionar	mechanic	692/1719	2511	v.; 'adicione' in the imperative
+Attach	associar	mechanic	27/184	3828844	v.; 'associar como matéria'
+Detach	desassociar	mechanic	438/480	359563	v.; 'desassociar matéria'
+Control	controlar	mechanic	1211/4658	2511	v.; 'que você controla'
+Activate	ativar	mechanic	1776/2690	2511	v.; 'ativar' / 'ative'
+Activation	ativação	mechanic	452/468	111280	s.f.
+Resolve	resolver	mechanic	334/385	197042	v.; 'resolver' / 'resolva'
+Effect	efeito	mechanic	4567/5647	2511	s.m.
+Monster Effect	efeito de monstro	mechanic	154/530	132308	s.m.
+Spell Effect	efeito de magia	mechanic	8/31	12503902	s.m.; low evidence (8 supporting cards)
+Trap Effect	efeito de armadilha	mechanic	3/68	19596712	s.m.; low evidence (3 supporting cards)
+Pendulum Effect	efeito de pêndulo	mechanic	1/289	53208660	s.m.; pt Pendulum texts are mostly untranslated; low evidence (1 supporting card)
+Counter	Marcador	mechanic	148/274	220414	s.m.; card counter; 'marcador' lower case in text
+Spell Counter	Marcador de Magia	mechanic	47/65	799183	s.m.
+ATK	ATK	mechanic	2495/2698	10000	upper case; stays ATK
+DEF	DEF	mechanic	947/997	10000	upper case; stays DEF
+Level	Nível	mechanic	2198/2335	41546	s.m.; capitalised as the stat
+Rank	Classe	mechanic	130/153	440556	s.f.; Xyz Rank
+Link Rating	Valor Link	mechanic	35/43	269510	s.m.
+Life Points	Pontos de Vida	mechanic	60/251	1281505	s.m. pl.; card text abbreviates it to PV
+Damage	dano	mechanic	1981/2083	2511	s.m.
+Send	enviar	mechanic	787/1460	146746	v.; participle 'enviado' (753 cards)
+Place	colocar	mechanic	116/539	220414	v.; 'coloque' in the imperative
+Remove	remover	mechanic	117/273	598988	v.; 'remover marcadores'
+Look	olhar	mechanic	20/105	4474060	v.; 'olhe' in the imperative
+Pay	pagar	mechanic	181/308	209710	v.; 'pague PV'
+Gain	ganhar	mechanic	36/1680	1527418	v.; 'ganha' in the third person
+Inflict	infligir	mechanic	29/871	6979239	v.; 'infligir dano'
+Change	mudar	mechanic	91/517	1948619	v.; 'mudar a posição'
+Once per Duel	uma vez por Duelo	mechanic	52/54	4820694	Duelo capitalised; 'uma vez por Duelo'
+Negate the Summon	negar a Invocação	mechanic	4/28	47027714	v.; 'negar a Invocação'; low evidence (4 supporting cards)
+Equip	equipar	mechanic	67/531	423705	v.; state 'equipado' (486 cards)
+Negate	negar	mechanic	107/1149	220414	v.; 'negar' / 'negue'
+Graveyard	Cemitério	zone	2216/2243	27551	s.m.; 4 cards print it unaccented ('Cemiterio')
+Extra Monster Zone	Zona de Monstros Adicional	zone	47/53	3567660	s.f.
+Main Monster Zone	Zona de Monstros Principal	zone	53/91	3567660	s.f.
+Field Zone	Zona do Campo	zone	65/78	1872843	s.f.
+Spell Card	Card de Magia	card_type	214/376	1498130	s.m.; 'Card' stays English; 1 card prints 'Cartão de Magia'
+Trap Card	Card de Armadilha	card_type	101/633	2511	s.m.; 'Card' stays English
+LP	PV	mechanic	371/442	197042	upper case; PV in card text

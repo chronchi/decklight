@@ -211,7 +211,9 @@ html.short #app { height: var(--app-h); }
   background: var(--sheet); border: 1px solid var(--line-2); color: var(--text);
   border-radius: 999px; padding: 6px 8px 6px 14px; font-size: 13px;
   max-width: calc(100vw - 24px); text-align: center; overflow-wrap: anywhere;
+  display: flex; align-items: center; justify-content: center; gap: 2px; width: max-content;
 }
+#banner[hidden] { display: none; }
 #banner .banner-x {
   min-width: 44px; min-height: 44px; margin: -6px -4px -6px 2px; padding: 0 10px; border-radius: 999px;
   color: var(--muted); font: inherit; background: transparent; border: 0;
@@ -219,7 +221,7 @@ html.short #app { height: var(--app-h); }
 #banner .banner-x:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 #banner #usehere {
   min-height: 44px; margin: -6px -8px -6px 6px; padding: 0 14px; border-radius: 999px; font: inherit;
-  color: var(--accent); background: transparent; border: 0;
+  color: var(--accent); background: transparent; border: 0; white-space: nowrap; flex: none;
 }
 #banner #usehere:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
@@ -309,7 +311,7 @@ html.short #app { height: var(--app-h); }
   font-size: 11px; color: var(--muted);
   font-variant-caps: all-small-caps; letter-spacing: 0.14em;
 }
-.slot.fieldz.empty::after { content: "Field"; }
+.slot.fieldz.empty::after { content: attr(data-tag); }
 .gycell { position: relative; width: var(--side-w); height: var(--side-h); justify-self: center; }
 .banpill {
   position: absolute; top: -21px; right: -8px; z-index: 6;
@@ -594,7 +596,7 @@ html.short #app { height: var(--app-h); }
 /* ---------- sheets ---------- */
 #sheet {
   position: absolute; bottom: 0; left: 0; right: 0; z-index: var(--z-decision);
-  max-height: var(--sheet-max, 60dvh);
+  max-height: min(var(--sheet-max, 60dvh), calc(100dvh - env(safe-area-inset-top) - 8px));
   display: flex; flex-direction: column;
   background: var(--sheet);
   border-radius: 16px 16px 0 0;
@@ -918,7 +920,7 @@ html.short #app { height: var(--app-h); }
 /* Subsection heading (one style app-wide): text colour, 15px/600, so it reads apart from the 12-13px muted notes. */
 .flabel { font-size: 15px; font-weight: 600; color: var(--text); letter-spacing: 0.01em; margin: 0 0 6px 2px; }
 .pickbtn {
-  width: 100%; min-height: 54px; padding: 0 14px; border-radius: 12px;
+  width: 100%; max-width: 100%; box-sizing: border-box; min-width: 0; min-height: 54px; padding: 0 14px; border-radius: 12px;
   display: flex; align-items: center; gap: 12px; text-align: left;
   border: 1px solid var(--line-2); font-size: 16px; font-weight: 400;
 }
@@ -1098,6 +1100,67 @@ details.ydk textarea {
 }
 #lobby .err .t { color: var(--danger); font-size: 15px; }
 #lobby .err p { margin: 0; font-size: 14px; line-height: 1.5; }
+/* the match (plan §7): the score line, the siding sheet, the final score */
+.matchline { display: flex; align-items: baseline; gap: 10px; margin: 0; font-size: 12.5px; color: var(--muted); }
+.matchline .mscore { color: var(--text); font-size: 15px; font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
+.matchline .mduel { margin-left: auto; }
+.siding { display: grid; gap: 10px; padding: 14px; border-radius: 12px; background: var(--sheet); border: 1px solid var(--line-2); }
+.siding h2 { margin: 0; font-size: 16px; font-weight: 400; letter-spacing: 0.04em; color: var(--text); }
+.siding .seg { margin: 0 -14px; padding: 0 14px; }
+.siding .seg button { min-height: 44px; font-size: 13px; }
+.siding .dkcard { min-height: 44px; font-size: 14px; text-align: left; background: transparent; }
+.siding .dkcard.on { color: var(--accent); background: var(--accent-tint); }
+.siding .dkcard:disabled { opacity: 0.6; cursor: default; }
+.siding .dkcard .dkcx { color: var(--accent); }
+.sidebar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0; font-size: 13px; line-height: 1.45; color: var(--text); }
+.sidebar .linkbtn { min-height: 44px; }
+/* The siding header, the swap summary, Undo / "As game N" / "As registered" and the "from side" tag (ux five E). */
+.siding .sdtop { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; font-size: 13px; color: var(--muted); }
+.siding .sdtop b { color: var(--text); font-weight: 500; }
+.siding .sdwho { color: var(--text); font-size: 14px; }
+.siding .sdsum {
+  display: grid; gap: 4px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line-2);
+  font-size: 13px; color: var(--text); overflow-wrap: anywhere;
+}
+.siding .sdsum .in::before { content: "+ "; color: var(--accent); }
+.siding .sdsum .outx::before { content: "− "; color: var(--muted); }
+.siding .sdsum .bal { color: var(--muted); }
+.siding .sdsum .bal::before { content: "✓ "; color: var(--accent); }
+.siding .sdtools { display: flex; gap: 6px; }
+.siding .sdtools .rbtn { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0 8px; font-size: 13px; white-space: nowrap; }
+#lobby .siding .sdtools .rbtn {
+  color: var(--text); background: transparent; border-color: var(--line-2); padding: 0 6px; font-size: 13px;
+}
+#lobby .siding .sdtools .rbtn:disabled { opacity: 0.55; }
+.siding .dkcard .tag { margin-left: auto; font-size: 12px; color: var(--accent); white-space: nowrap; }
+.siding .dkcard .dkcn { min-width: 0; overflow-wrap: anywhere; }
+/* The terminal disconnect sheet (ux five D): a bottom sheet over the last board. */
+.dsheet { position: fixed; inset: 0; z-index: var(--z-system); display: flex; align-items: flex-end; }
+.dsheet .dcscrim { position: absolute; inset: 0; background: rgba(var(--panel-rgb), 0.78); animation: fade 260ms var(--ease); }
+.dsheet .dcpanel {
+  position: relative; width: 100%; max-height: min(88dvh, calc(100dvh - env(safe-area-inset-top) - 8px)); overflow: hidden; box-sizing: border-box;
+  background: var(--sheet); border-top: 1px solid var(--line-2); border-radius: 18px 18px 0 0;
+  padding: 8px 18px calc(18px + env(safe-area-inset-bottom)); display: flex; flex-direction: column;
+  animation: up 240ms var(--ease);
+}
+.dsheet .dcpanel > .grab, .dsheet .dcpanel > h2 { flex: 0 0 auto; }
+.dsheet .dcpanel > .sh-body { flex: 1 1 auto; }
+.dsheet .grab { width: 36px; height: 4px; border-radius: 2px; background: var(--faint, var(--line-2)); margin: 2px auto 10px; flex: none; }
+.dsheet h2 { margin: 0 0 10px; font-size: 20px; font-weight: 400; letter-spacing: 0.02em; color: var(--text); }
+.dsheet #dc-clock { margin-top: 8px; }
+.dsheet details.tech { margin-top: 14px; }
+.dsheet .btnrow .rbtn { min-height: 44px; padding: 0 18px; border-radius: 22px; border: 1px solid var(--line-2);
+  background: transparent; color: var(--text); font: inherit; font-size: 15px; }
+.dsheet .btnrow .rbtn.primary { color: var(--accent); background: var(--accent-tint); border-color: rgba(var(--accent-rgb), 0.6); }
+.dsheet .btnrow { margin-top: 16px; }
+@media (prefers-reduced-motion: reduce) {
+  .dsheet .dcscrim, .dsheet .dcpanel { animation: none; }
+}
+.sdfoot { display: grid; grid-template-columns: 1fr auto; gap: 8px; position: sticky; bottom: 0; background: var(--sheet);
+  padding: 8px 0 2px; border-top: 1px solid var(--line); }
+.sdfoot .rbtn { min-height: 44px; }
+.sdfoot .rbtn.primary { color: var(--accent); background: var(--accent-tint); border-color: rgba(var(--accent-rgb), 0.6); }
+.mfinal { margin: 6px 0 0; font-size: 14px; color: var(--text); font-variant-numeric: tabular-nums; }
 #gameover .reason.small { font-size: 12px; margin: 14px 0 0; }
 @media (prefers-reduced-motion: reduce) {
   #lobby .ring { animation: none; opacity: 0.8; }
@@ -1275,7 +1338,7 @@ details.ydk textarea {
   font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   text-align: center;
 }
-#gamemenu, #primersheet {
+#gamemenu, #primersheet, #licencesheet {
   position: fixed; left: 50%; bottom: 0; transform: translateX(-50%); z-index: var(--z-lookup);
   width: min(100%, 420px);
   background: var(--sheet); border-radius: 16px 16px 0 0;
@@ -1283,13 +1346,14 @@ details.ydk textarea {
   animation: up 240ms var(--ease);
   display: flex; flex-direction: column; padding-bottom: calc(12px + env(safe-area-inset-bottom));
 }
-#gamemenu .mhead, #primersheet .mhead {
+#gamemenu .mhead, #primersheet .mhead, #licencesheet .mhead {
   display: flex; align-items: center; min-height: 52px; padding: 4px 6px 4px 18px;
   font-size: 14px; color: var(--muted); font-variant-caps: all-small-caps; letter-spacing: 0.14em;
   border-bottom: 1px solid var(--line);
 }
-#gamemenu .mhead button, #primersheet .mhead button { margin-left: auto; }
-#gamemenu .mbody, #primersheet .mbody { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; }
+#gamemenu .mhead button, #primersheet .mhead button, #licencesheet .mhead button { margin-left: auto; }
+#gamemenu .mbody, #primersheet .mbody, #licencesheet .mbody { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; }
+#licencesheet .mbody { gap: 8px; padding: 10px 16px 12px; }
 #gamemenu .mrow {
   display: flex; align-items: center; gap: 12px; width: 100%;
   min-height: 48px; padding: 0 12px; border-radius: 10px; text-align: left; font-size: 15px;
@@ -1307,10 +1371,10 @@ details.ydk textarea {
 #gamemenu .seg button.sel { color: var(--accent); border-color: rgba(var(--accent-rgb), 0.6); background: var(--accent-tint); }
 #gamemenu .mhint { font-size: 12px; color: var(--muted); padding: 0 24px 4px; }
 #gamemenu .msep { height: 1px; background: var(--line); margin: 6px 12px; }
-#gamemenu, #primersheet { max-height: 92dvh; }
-#gamemenu .mbody, #primersheet .mbody { overflow-y: auto; min-height: 0; }
+#gamemenu, #primersheet, #licencesheet { max-height: min(92dvh, calc(100dvh - env(safe-area-inset-top) - 8px)); }
+#gamemenu .mbody, #primersheet .mbody, #licencesheet .mbody { overflow-y: auto; min-height: 0; }
 /* The rows keep their height and the body scrolls: shrunk rows ran their text into the next (2026-11-16, a short Watch). */
-#gamemenu .mbody > *, #primersheet .mbody > * { flex-shrink: 0; }
+#gamemenu .mbody > *, #primersheet .mbody > *, #licencesheet .mbody > * { flex-shrink: 0; }
 #gamemenu .mrow.tog { justify-content: space-between; padding-top: 6px; padding-bottom: 6px; }
 #gamemenu .tog .tl { display: flex; flex-direction: column; gap: 2px; }
 #gamemenu .tog .th { font-size: 12px; color: var(--muted); }
@@ -1907,7 +1971,7 @@ details.ydk textarea {
 
 /* Swipe-down to close (app.js SWIPE_SHEETS): the header band takes the drag instead of the page's pan. */
 #sheet.pilesheet .grab, #sheet.pilesheet .stitle, #logdrawer .dhead, #decksheet .mhead, #primersheet .mhead,
-#gamemenu .mhead { touch-action: none; }
+#gamemenu .mhead, #licencesheet .mhead { touch-action: none; }
 #sheet.pilesheet .grab { position: relative; }
 #sheet.pilesheet .grab::after { content: ""; position: absolute; inset: -12px -40px; }   /* a 44 px-tall touch band */
 @media (prefers-reduced-motion: no-preference) {
@@ -1991,6 +2055,27 @@ details.ydk textarea {
 #settings .packpanel { margin-top: 20px; }
 #settings .packpanel .packid, #settings .packpanel .packnote { margin-left: 0; margin-right: 0; }
 #settings .modelsub { margin-left: 0; margin-right: 0; }
+/* About rows: links and the sheet row look like the other settings rows (48 px, text colour, no underline);
+   the external-link glyph sits at the right. */
+#settings a.mrow { color: var(--text); text-decoration: none; }
+#settings .extlink {
+  width: 18px; height: 18px; margin-left: auto; flex: 0 0 auto;
+  fill: none; stroke: var(--muted); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round;
+}
+/* Version details: the counts and rollback are secondary, so they stay collapsed until asked for. */
+#settings .setmore { margin-top: 4px; border-top: 1px solid var(--line); }
+#settings .setmore summary {
+  list-style: none; min-height: 48px; display: flex; align-items: center; gap: 8px;
+  font-size: 13px; color: var(--muted); cursor: pointer;
+}
+#settings .setmore summary::-webkit-details-marker { display: none; }
+#settings .setmore summary .chev { margin-left: auto; }
+#settings .setmore .setmorebody { padding-bottom: 4px; }
+/* The licences sheet (About) uses the game-menu sheet component; its scrim dims Settings behind it. */
+#settings .setscrim {
+  position: fixed; inset: 0; z-index: calc(var(--z-lookup) - 1);
+  background: rgba(var(--shade-rgb), calc(0.55 * var(--shade-k))); animation: fade var(--t) var(--ease);
+}
 #settings-title:focus { outline: none; }
 
 /* ---------- the stage (docs/design/ui-attention.md) ----------
@@ -2023,12 +2108,21 @@ details.ydk textarea {
 .exbtn:active { background: var(--accent-tint); border-color: rgba(var(--accent-rgb), 0.6); }
 
 /* The grab bar of every bottom sheet (user 2026-11-15: a sheet with a top bar closes on a swipe down, like the phone's
-   other apps); the swipe, Escape and back come from the sheet's data-close (app.js). */
-#gamemenu > .grab, #primersheet > .grab, .dbsheet > .grab { width: 36px; height: 4px; border-radius: 2px; background: var(--faint, var(--line-2)); margin: 8px auto 0; flex: none; touch-action: none; }
-#primersheet .mhead, .dbsheet .mhead { touch-action: none; }
-/* Every feature sheet that closes on a swipe (data-close: Ask's model sheet, Games' sheets, ...): the header band does
-   not scroll, so a touch drag there reaches the swipe handler instead of becoming a pan (pointercancel), and the 4 px
-   grab bar gets a 44 px-tall touch band (2026-11-15: the swipe did nothing on the phone's Ask model sheet). */
-[data-close] > .grab, [data-close] > h2 { touch-action: none; }
-[data-close] > .grab { position: relative; }
+   other apps); the swipe, Escape and back come from the shared gesture module (lib/sheetgesture.js, installed by
+   app.js). */
+#gamemenu > .grab, #primersheet > .grab, #licencesheet > .grab, .dbsheet > .grab { width: 36px; height: 4px; border-radius: 2px; background: var(--faint, var(--line-2)); margin: 8px auto 0; flex: none; touch-action: none; }
+/* Every feature sheet that closes on a swipe (data-close: Ask's model sheet, Games' sheets, ...): the 4 px grab bar
+   gets a 44 px-tall touch band. The body and the rest of the sheet are handled by the gesture module, not by
+   touch-action (the drag must still scroll on its way down). */
+[data-close] > .grab { position: relative; touch-action: none; }
 [data-close] > .grab::after { content: ""; position: absolute; inset: -14px -60px; }
+#primersheet .mhead, .dbsheet .mhead { touch-action: none; }
+
+/* One sheet shape everywhere: the head stays put, the body scrolls, the actions stay on screen (sticky) and a long
+   sheet never reaches past the visual viewport or under the status bar / gesture area. Each sheet class keeps its
+   own position (absolute/fixed) and look; these three only decide where the content scrolls. */
+.sh-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.sh-sticky { position: sticky; bottom: 0; z-index: 2; background: var(--sheet); }
+.sh-sticky::before { content: ""; position: absolute; left: 0; right: 0; top: -1px; height: 1px; background: var(--line); }
+/* A sheet's actions are 44 px targets (WCAG 2.2 target size): the shared .ak-btn is 40 px elsewhere on its tab. */
+.sh-sticky .ak-btn, .st-acts .ak-btn, .gx-foot .ak-btn, .dbfoot .ak-btn { min-height: 44px; }

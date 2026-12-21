@@ -1,7 +1,105 @@
 {
+  "4280258": {
+    "name": "Apollousa, Bow of the Goddess",
+    "text": "Apollousa, Bow of the Goddess (mock card text)."
+  },
+  "9674034": {
+    "name": "Snake-Eye Ash"
+  },
+  "10045474": {
+    "name": "Infinite Impermanence"
+  },
+  "13048472": {
+    "name": "Pre-Preparation of Rites"
+  },
+  "13332685": {
+    "name": "Ame no Habakiri no Mitsurugi"
+  },
   "14558128": {
     "name": "Ash Blossom & Joyous Spring",
     "type_str": "Tuner Effect Monster",
     "text": "When a card or effect is activated that includes any of these effects (Quick Effect): You can discard this card; negate that effect. ● Add a card(s) from the Deck to the hand. ● Special Summon a Monster Card(s) from the Deck. ● Send a card(s) from the Deck to the GY. You can only use this effect of \"Ash Blossom & Joyous Spring\" once per turn."
+  },
+  "18176525": {
+    "name": "Mitsurugi no Mikoto, Saji"
+  },
+  "19613556": {
+    "name": "Dark Ruler No More",
+    "text": "Dark Ruler No More (mock card text)."
+  },
+  "19899073": {
+    "name": "Ame no Murakumo no Mitsurugi"
+  },
+  "22842126": {
+    "name": "Evenly Matched",
+    "text": "Evenly Matched (mock card text)."
+  },
+  "24224830": {
+    "name": "Called by the Grave"
+  },
+  "40543231": {
+    "name": "Mitsurugi no Mikoto, Aramasa"
+  },
+  "44698398": {
+    "name": "Divine Golden Shadow Dragon Dragluxion"
+  },
+  "45171524": {
+    "name": "Mitsurugi Prayers"
+  },
+  "45663742": {
+    "name": "Snake-Eye Oak"
+  },
+  "48452496": {
+    "name": "Snake-Eyes Flamberge Dragon"
+  },
+  "48586458": {
+    "name": "Fire King High Avatar Kirin",
+    "text": "Fire King High Avatar Kirin (mock card text)."
+  },
+  "49721684": {
+    "name": "Mitsurugi Mirror"
+  },
+  "53639887": {
+    "name": "Divine Temple of the Snake-Eye"
+  },
+  "55397172": {
+    "name": "Mitsurugi Great Purification"
+  },
+  "59438930": {
+    "name": "Ghost Ogre & Snow Rabbit",
+    "text": "Ghost Ogre & Snow Rabbit (mock card text)."
+  },
+  "65681983": {
+    "name": "Crossout Designator",
+    "text": "Crossout Designator (mock card text)."
+  },
+  "65741786": {
+    "name": "I:P Masquerena"
+  },
+  "66011101": {
+    "name": "Number 60: Dugares the Timeless"
+  },
+  "72270339": {
+    "name": "Diabellstar the Black Witch"
+  },
+  "80845007": {
+    "name": "Bonfire",
+    "text": "Bonfire (mock card text)."
+  },
+  "82782870": {
+    "name": "Mitsurugi no Mikoto, Kusanagi"
+  },
+  "89023486": {
+    "name": "Original Sinful Spoils - Snake-Eye"
+  },
+  "89631139": {
+    "name": "Snake-Eye Birch"
+  },
+  "90590303": {
+    "name": "Number 41: Bagooska the Terribly Tired Tapir",
+    "text": "Number 41: Bagooska the Terribly Tired Tapir (mock card text)."
+  },
+  "94145021": {
+    "name": "Droll & Lock Bird"
   }
 }

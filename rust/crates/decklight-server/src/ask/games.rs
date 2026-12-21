@@ -11,6 +11,8 @@ use std::sync::{Mutex, OnceLock};
 use serde_json::{Value, json};
 
 use super::replay::{self, Game};
+use super::Fail;
+use crate::i18n;
 use crate::server::{App, mark_for_win_pts_lost, read_review_cache, review_cache_path, review_game, write_review_cache};
 
 /// Games per page of the list.
@@ -19,25 +21,28 @@ const PAGE: u64 = 30;
 const STATS_DAYS: i64 = 30;
 
 /// Life points by turn per game id: a list row needs a replay of the game, so each is computed once per run.
-fn lp_cache() -> &'static Mutex<HashMap<String, Vec<[i64; 2]>>> {
-    static C: OnceLock<Mutex<HashMap<String, Vec<[i64; 2]>>>> = OnceLock::new();
+fn lp_cache() -> &'static Mutex<HashMap<PathBuf, Vec<[i64; 2]>>> {
+    static C: OnceLock<Mutex<HashMap<PathBuf, Vec<[i64; 2]>>>> = OnceLock::new();
     C.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 /// "Check my decisions" results per game id (the review takes about a minute; reopening the game keeps it).
-fn check_cache() -> &'static Mutex<HashMap<String, Value>> {
-    static C: OnceLock<Mutex<HashMap<String, Value>>> = OnceLock::new();
+fn check_cache() -> &'static Mutex<HashMap<PathBuf, Value>> {
+    static C: OnceLock<Mutex<HashMap<PathBuf, Value>>> = OnceLock::new();
     C.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 fn lp_of(app: &App, id: &str, cancel: &AtomicBool) -> Value {
-    if let Some(v) = lp_cache().lock().unwrap().get(id) {
+    let key = app.records.root.join(id);
+    let generation = app.storage.lock().generation();
+    if let Some(v) = lp_cache().lock().unwrap().get(&key) {
         return json!(v);
     }
     match replay::open(app, id, cancel) {
         Ok(g) => {
             let v = g.lp_series();
-            lp_cache().lock().unwrap().insert(id.to_string(), v.clone());
+            let owner = app.storage.lock();
+            if owner.generation() == generation { lp_cache().lock().unwrap().insert(key, v.clone()); }
             json!(v)
         }
         // The row still lists the game; its page says why it does not replay.
@@ -53,14 +58,16 @@ fn filter_of(f: &str) -> Result<Filter, String> {
         "all" => Ok(("duel", &["duel", "practice"], None)),
         "bot" => Ok(("duel", &["duel", "practice"], Some("bot"))),
         "people" => Ok(("duel", &["duel"], Some("remote"))),
+        "hosted" => Ok(("duel", &["duel"], Some("hosted"))),
         "practice" => Ok(("practice", &["practice"], None)),
-        other => Err(format!("unknown filter {other:?}: all, bot, people or practice")),
+        other => Err(format!("unknown filter {other:?}: all, bot, people, hosted or practice")),
     }
 }
 
 /// The list's WHERE clause: kinds, opponent type and the search text (?1 ?4 kinds, ?2 opponent, ?5 a LIKE pattern
 /// over both deck names, or NULL; ?3 is the row limit where there is one).
-const WHERE: &str = "me >= 0 AND (kind = ?1 OR kind = ?4) AND (?2 IS NULL OR opp_type = ?2) \
+const WHERE: &str = "((?2 IS 'hosted' AND me = -1 AND mode = 'lan' AND opp_type = 'hosted') OR \
+    (?2 IS NOT 'hosted' AND me >= 0 AND (?2 IS NULL OR opp_type = ?2))) AND (kind = ?1 OR kind = ?4) \
     AND (?5 IS NULL OR my_deck LIKE ?5 ESCAPE '\\' OR opp_deck LIKE ?5 ESCAPE '\\')";
 
 /// The search box's text as a LIKE pattern (SQLite's LIKE ignores ASCII case), or None for an empty box.
@@ -97,7 +104,7 @@ fn rows(app: &App, kinds: &[&str], opp: Option<&str>, q: Option<&str>, limit: u6
             "your_deck": r.get::<_, String>(3)?,
             "opponent_deck": r.get::<_, String>(4)?,
             "opponent": r.get::<_, String>(5)?,
-            "you_went": if first < 0 { "unknown" } else if first == me { "first" } else { "second" },
+            "you_went": if me < 0 { "hosted" } else if first < 0 { "unknown" } else if first == me { "first" } else { "second" },
             "result": match won { 1 => "you won", 0 => "you lost", _ => "not decided" },
             "turns": r.get::<_, i64>(9)?,
             "kind": r.get::<_, Option<String>>(10)?,
@@ -107,43 +114,38 @@ fn rows(app: &App, kinds: &[&str], opp: Option<&str>, q: Option<&str>, limit: u6
     .map_err(|e| format!("cannot read the game history: {e}"))
 }
 
-/// Every id the list would show under these chips and search (Select > "Select all").
-fn all_ids(app: &App, kinds: &[&str], opp: Option<&str>, q: Option<&str>) -> Result<Vec<String>, String> {
-    let Some(con) = open_index(app)? else { return Ok(Vec::new()) };
-    let mut st = con
-        .prepare(&format!("SELECT id FROM matches WHERE {WHERE} ORDER BY created DESC, rowid DESC"))
+pub(crate) fn bounded_ids(app: &App, args: &Value, max: usize) -> Result<std::collections::BTreeSet<String>, String> {
+    let (_, kinds, opp) = filter_of(args["filter"].as_str().unwrap_or("all"))?;
+    let q = pattern(args["q"].as_str().unwrap_or(""));
+    let Some(con) = open_index(app)? else { return Ok(Default::default()); };
+    let mut st = con.prepare(&format!("SELECT id FROM matches WHERE {WHERE} ORDER BY created DESC, rowid DESC LIMIT ?3"))
         .map_err(|e| format!("cannot read the game history: {e}"))?;
     let k2 = kinds.get(1).unwrap_or(&kinds[0]);
-    st.query_map(rusqlite::params![kinds[0], opp, Option::<i64>::None, k2, q], |r| r.get(0))
-        .and_then(|rows| rows.collect::<Result<Vec<_>, _>>())
+    st.query_map(rusqlite::params![kinds[0], opp, max as i64, k2, q], |r| r.get(0))
+        .and_then(|rows| rows.collect::<Result<_, _>>())
         .map_err(|e| format!("cannot read the game history: {e}"))
 }
 
-/// The ids of every game under the list's chips and search, for "Select all".
-pub fn ids(app: &App, args: &Value) -> Result<Value, String> {
-    let (_, listed, opp) = filter_of(args["filter"].as_str().unwrap_or("all"))?;
-    let q = pattern(args["q"].as_str().unwrap_or(""));
-    Ok(json!({"ids": all_ids(app, listed, opp, q.as_deref())?}))
+fn count(app: &App, kinds: &[&str], opp: Option<&str>, q: Option<&str>) -> Result<u64, String> {
+    let Some(con) = open_index(app)? else { return Ok(0); };
+    let k2 = kinds.get(1).unwrap_or(&kinds[0]);
+    con.query_row(&format!("SELECT count(*) FROM matches WHERE {WHERE}"),
+        rusqlite::params![kinds[0], opp, Option::<i64>::None, k2, q], |r| r.get::<_, i64>(0))
+        .map(|count| count as u64)
+        .map_err(|e| format!("cannot count saved games: {e}"))
 }
 
-/// Delete saved games (Games > Select > Delete; mocks games-select, games-delete): the files go to the records'
-/// trash folder and leave the index, so the list, the stats and Ask stop seeing them. Samples are not records.
-pub fn delete(app: &App, args: &Value) -> Result<Value, String> {
-    let ids: Vec<String> = args["ids"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
-    if ids.is_empty() {
-        return Err("no games selected: tick the games to delete first".into());
-    }
-    let n = app.records.trash(&ids)?;
-    for id in &ids {
-        lp_cache().lock().unwrap().remove(id);
-        check_cache().lock().unwrap().remove(id);
-    }
-    Ok(json!({"deleted": n}))
+pub(crate) fn invalidate(app: &App, id: &str) {
+    let key = app.records.root.join(id);
+    lp_cache().lock().unwrap().remove(&key);
+    check_cache().lock().unwrap().remove(&key);
 }
 
 /// The Games list: the stat card (my_stats over the last 30 days, by turn order, deck and opponent deck), the
 /// user's games newest first with their life points by turn, and the sample games.
 pub fn list(app: &App, args: &Value, cancel: &AtomicBool) -> Result<Value, String> {
+    let mut owner = app.storage.lock();
+    owner.ready(app)?;
     let filter = args["filter"].as_str().unwrap_or("all");
     let (kind, listed, opp) = filter_of(filter)?;
     // "Show 30 more" raises the limit; no cap below the history's size (a cap left games past it unreachable).
@@ -152,7 +154,7 @@ pub fn list(app: &App, args: &Value, cancel: &AtomicBool) -> Result<Value, Strin
     let index = app.records.root.join("index.sqlite");
     let stat = |group: Option<&str>| -> Result<Value, String> {
         let mut a = json!({"kind": kind, "since": since});
-        if let Some(o) = opp {
+        if let Some(o) = opp.filter(|o| *o != "hosted") {
             a["opponent"] = json!(o);
         }
         if let Some(g) = group {
@@ -168,10 +170,15 @@ pub fn list(app: &App, args: &Value, cancel: &AtomicBool) -> Result<Value, Strin
         "opponent_deck": stat(Some("opponent_deck"))?["groups"],
     });
     let q = pattern(args["q"].as_str().unwrap_or(""));
-    let total = all_ids(app, listed, opp, q.as_deref())?.len();
+    let total = count(app, listed, opp, q.as_deref())?;
     let mut games = rows(app, listed, opp, q.as_deref(), limit + 1)?;
     let more = games.len() as u64 > limit;
     games.truncate(limit as usize);
+    for row in &mut games {
+        let id = row["id"].as_str().unwrap_or_default();
+        row["starred"] = json!(owner.starred(id));
+    }
+    drop(owner);
     for g in games.iter_mut() {
         if cancel.load(Ordering::Relaxed) {
             return Err("stopped".into());
@@ -209,20 +216,41 @@ fn decisions_json(g: &Game) -> Vec<Value> {
 /// and the "Check my decisions" marks when that already ran.
 pub fn page(app: &App, args: &Value, cancel: &AtomicBool) -> Result<Value, String> {
     let id = args["record"].as_str().ok_or("`record` is required: a game id from the list")?;
-    let g = replay::open(app, id, cancel)?;
-    lp_cache().lock().unwrap().insert(g.id.clone(), g.lp_series());
-    let mut out = g.summary();
-    out["decisions"] = json!(decisions_json(&g));
-    if let Some(c) = check_cache().lock().unwrap().get(&g.id) {
-        out["check"] = c.clone();
+    // One opener for both kinds (plan §8.2): an online room game's seat record gives the same header and turn log,
+    // so the page's Watch tile and Export work without the screen knowing which kind it opened.
+    let generation = app.storage.lock().generation();
+    match replay::open_any(app, id, cancel, false, false)? {
+        replay::Opened::Full(g) => {
+            let key = app.records.root.join(&g.id);
+            let owner = app.storage.lock();
+            if owner.generation() == generation { lp_cache().lock().unwrap().insert(key.clone(), g.lp_series()); }
+            let mut out = g.summary();
+            out["decisions"] = json!(decisions_json(&g));
+            if let Some(c) = check_cache().lock().unwrap().get(&key) {
+                out["check"] = c.clone();
+            }
+            Ok(out)
+        }
+        replay::Opened::Seat(s) => {
+            let owner = app.storage.lock();
+            if owner.generation() == generation { lp_cache().lock().unwrap().insert(app.records.root.join(&s.id), s.lp_series()); }
+            let mut out = s.summary();
+            // A seat record has no engine replay behind a decision, so "Check my decisions" cannot judge them; the
+            // page offers none (the tile is drawn only when there are decisions). The analysis page still reads
+            // every stored decision through the Ask tools.
+            out["decisions"] = json!([]);
+            out["seat"] = json!(true);
+            out["checkable"] = json!(false);
+            Ok(out)
+        }
     }
-    Ok(out)
 }
 
 /// "Check my decisions": the bot's view of each of the user's decisions, marked like the post-game review (the
 /// points of win chance the pick gave up against the best option looked at). `progress(done, total)` after each.
 pub fn check(app: &App, args: &Value, cancel: &AtomicBool, progress: &dyn Fn(usize, usize)) -> Result<Value, String> {
     let id = args["record"].as_str().ok_or("`record` is required: a game id from the list")?;
+    let generation = app.storage.lock().generation();
     let g = replay::open(app, id, cancel)?;
     let map = replay::calib(app)?;
     let mut nets = app.onnx_pool.take().map_err(|e| format!("Check my decisions needs the bot's model: {e}"))?;
@@ -240,11 +268,14 @@ pub fn check(app: &App, args: &Value, cancel: &AtomicBool, progress: &dyn Fn(usi
             Some(y) if best.is_finite() => ((y - best) * 10.0).round() / 10.0,
             _ => 0.0,
         };
-        marks.push(json!({"decision": k + 1, "win_pts_lost": win_pts_lost, "mark": mark_for_win_pts_lost(win_pts_lost), "view": v}));
+        // The Ask `review` tool is model-facing: it keeps the English word (derived from the enum, §12.8).
+        marks.push(json!({"decision": k + 1, "win_pts_lost": win_pts_lost,
+                          "mark": i18n::mark_word(mark_for_win_pts_lost(win_pts_lost)), "view": v}));
         progress(k + 1, n);
     }
     let out = json!({"decisions": marks});
-    check_cache().lock().unwrap().insert(g.id.clone(), out.clone());
+    let owner = app.storage.lock();
+    if owner.generation() == generation { check_cache().lock().unwrap().insert(app.records.root.join(&g.id), out.clone()); }
     Ok(out)
 }
 
@@ -262,14 +293,18 @@ fn saved_review_cache(app: &App, id: &str, record: &Path) -> PathBuf {
 /// record (`<id>.review.json`) as that object plus `format`/`model`/`auto_flags`. A record without auto-pass flags is
 /// reviewed with every decision counted and says `auto_flags: false`. `progress(done, total)` after each decision.
 /// `cached: true` returns the cache or `{cached: false}` without computing.
-pub fn review(app: &App, args: &Value, cancel: &AtomicBool, progress: &dyn Fn(usize, usize)) -> Result<Value, String> {
+pub fn review(app: &App, args: &Value, cancel: &AtomicBool, progress: &dyn Fn(usize, usize)) -> Result<Value, Fail> {
     let id = args["record"].as_str().ok_or("`record` is required: a game id from the list")?;
+    let generation = app.storage.lock().generation();
     let path = replay::record_path(app, id)?;
     let cache = saved_review_cache(app, id, &path);
     let model = app.review_model_key();
     // The cache check needs only the record's auto-pass flag, so a hit (and the Turns view's `cached: true` read)
     // never replays the duel.
     let rec = decklight_record::load_record(&path).map_err(|e| format!("cannot read the saved game: {e}"))?;
+    if crate::storage::hosted(&rec) {
+        return Err(crate::i18n::storage_text("server.storage.hosted_review").into());
+    }
     if let Some(v) = read_review_cache(&cache, &model, rec.get("auto_passed").is_some()) {
         return Ok(v);
     }
@@ -277,7 +312,12 @@ pub fn review(app: &App, args: &Value, cancel: &AtomicBool, progress: &dyn Fn(us
     if args["cached"].as_bool() == Some(true) {
         return Ok(json!({"cached": false}));
     }
-    let g = replay::open(app, id, cancel)?;
+    // A seat record (an online room duel) has no local bot game to judge its picks: Review needs a full record
+    // (plan §8.2/G7), and the screen shows this sentence with no retry.
+    if rec["kind"] == "seat" {
+        return Err(i18n::review_needs_bot().into());
+    }
+    let g = replay::open(app, id, cancel).map_err(Fail::from)?;
     let map = replay::calib(app)?;
     let mut nets =
         app.onnx_pool.take().map_err(|e| format!("Review needs the bot's model: {e}"))?;
@@ -296,17 +336,31 @@ pub fn review(app: &App, args: &Value, cancel: &AtomicBool, progress: &dyn Fn(us
     )?;
     match out {
         Some(v) => {
-            write_review_cache(&cache, &v)?;
+            publish_review(app, id, generation, &path, &cache, &v)?;
             Ok(v)
         }
         None => Err("stopped".into()),
     }
 }
 
+pub(crate) fn publish_review(app: &App, id: &str, generation: u64, path: &Path, cache: &Path, value: &Value) -> Result<(), Fail> {
+    let owner = app.storage.lock();
+    if !id.starts_with("sample-") && (owner.generation() != generation || !path.is_file()) {
+        return Err(crate::i18n::storage_text("server.storage.game_missing").into());
+    }
+    write_review_cache(cache, value)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
+    fn test_ids(app: &App, args: &Value) -> Result<Value, String> {
+        Ok(json!({"ids": bounded_ids(app, args, i64::MAX as usize)?}))
+    }
+
     use super::*;
     use crate::ask::replay::tests::{app, play_and_save, play_and_save_as};
+    use crate::storage::dispatch;
 
     #[test]
     fn list_counts_duels_lists_practice_apart_and_pages_a_game() {
@@ -373,19 +427,29 @@ mod tests {
         for q in ["no such deck", "%", "_"] {
             assert_eq!(list(&app, &json!({"q": q}), &no).unwrap()["total"], 0, "{q}");
         }
-        let every = ids(&app, &json!({"filter": "all", "q": part})).unwrap();
+        let every = test_ids(&app, &json!({"filter": "all", "q": part})).unwrap();
         assert_eq!(every["ids"].as_array().unwrap().len(), 2);
         // Delete one: it leaves the list, the stats and the replay; the other stays.
         lp_of(&app, &a, &no);
-        assert_eq!(delete(&app, &json!({"ids": [a]})).unwrap()["deleted"], 1);
+        let preview = |ids: Value| dispatch(&app, "storage_delete_preview", &json!({"kind": "games", "ids": ids}));
+        let confirm = |review: &Value| dispatch(&app, "storage_delete_confirm", review).unwrap();
+        let review = preview(json!([a])).unwrap();
+        assert_eq!(review["count"], 1);
+        let path = replay::record_path(&app, &a).unwrap();
+        assert_eq!(confirm(&review)["removed"], json!([a]));
+        assert!(!path.exists());
+        assert!(!app.records.root.join("trash").join(path.file_name().unwrap()).exists());
         let after = list(&app, &json!({}), &no).unwrap();
         assert_eq!(after["games"].as_array().unwrap().iter().map(|g| g["id"].as_str().unwrap()).collect::<Vec<_>>(), [b.as_str()]);
         assert_eq!(after["stats"]["total"]["games"], 1);
-        assert!(!lp_cache().lock().unwrap().contains_key(&a));
+        assert!(!lp_cache().lock().unwrap().contains_key(&app.records.root.join(&a)));
         assert!(page(&app, &json!({"record": a}), &no).unwrap_err().contains("no saved game"));
-        assert!(delete(&app, &json!({"ids": [a]})).unwrap_err().contains("out of date"));
-        assert!(delete(&app, &json!({"ids": []})).unwrap_err().contains("no games selected"));
-        assert!(delete(&app, &json!({"ids": ["sample-1"]})).is_err(), "samples are not records");
+        assert_eq!(confirm(&preview(json!([a])).unwrap())["removed"], json!([]));
+        assert!(preview(json!([])).unwrap_err().contains("Select at least one storage item"));
+        assert_eq!(confirm(&preview(json!(["sample-1"])).unwrap())["removed"], json!([]));
+        // An active indexed game whose file disappeared gets the missing-file message.
+        std::fs::remove_file(replay::record_path(&app, &b).unwrap()).unwrap();
+        assert_eq!(page(&app, &json!({"record": b}), &no).unwrap_err(), "Saved game file is missing");
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -497,7 +561,7 @@ mod tests {
         for m in marks {
             let d = m["win_pts_lost"].as_f64().unwrap();
             assert!((-100.0..=0.0).contains(&d), "{m}");
-            assert_eq!(m["mark"], mark_for_win_pts_lost(d));
+            assert_eq!(m["mark"], i18n::mark_word(mark_for_win_pts_lost(d)));
         }
         assert_eq!(page(&app, &json!({"record": id}), &no).unwrap()["check"], c);
         std::fs::remove_dir_all(&dir).ok();

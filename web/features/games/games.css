@@ -97,11 +97,19 @@
 .gm-lblrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 24px 0 6px; }
 .gm-lblrow .gm-lbl, .gm-lblrow .gm-note { margin: 0; }
 .gm-selb { min-height: 44px; flex: none; }
+.gm-star { align-items: center; justify-content: center; gap: 6px; }
+.gm-star .ak-ico { width: 16px; height: 16px; }
+.gm-keep { display: inline-flex; margin-left: 6px; color: var(--accent); vertical-align: -2px; }
+.gm-keep .ak-ico { width: 13px; height: 13px; fill: currentColor; stroke: none; }
 .gm-row { -webkit-touch-callout: none; user-select: none; }
 /* Export sheet (export.js; mocks export-*) */
-.gm-sheet { position: fixed; left: 0; right: 0; bottom: 0; max-height: 88%; overflow-y: auto; z-index: 41; background: var(--sheet); border-radius: 18px 18px 0 0;
+.gm-sheet { position: fixed; left: 0; right: 0; bottom: 0; max-height: min(88dvh, calc(100dvh - env(safe-area-inset-top) - 8px)); overflow: hidden; z-index: 41; background: var(--sheet); border-radius: 18px 18px 0 0;
   border-top: 1px solid var(--line-2); padding: 8px 18px calc(18px + env(safe-area-inset-bottom)); max-width: 560px; margin: 0 auto;
+  display: flex; flex-direction: column; box-sizing: border-box;
   animation: up 240ms var(--ease); }
+.gm-sheet > .grab { flex: 0 0 auto; }
+.gm-sheet > .sh-body { flex: 1 1 auto; }
+.gm-sheet .gx-foot { position: sticky; bottom: 0; background: var(--sheet); padding-bottom: 2px; }
 .gm-sheet .grab { width: 36px; height: 4px; border-radius: 2px; background: var(--faint); margin: 2px auto 10px; }
 .gm-sheet h2 { font-size: 16px; font-weight: 500; margin: 0 0 4px; color: var(--text); }
 .gx-sec { font-size: 12px; letter-spacing: .08em; color: var(--muted); margin: 14px 0 6px; text-transform: uppercase; }
@@ -232,12 +240,13 @@
 #watch .w-btn:disabled { color: var(--faint); }
 #watch .w-btn.w-play { border: 1px solid rgba(var(--accent-rgb), .6); background: var(--accent-tint); color: var(--accent); }
 #watch .w-x, #watch .w-xp { color: var(--muted); }
-/* Nine controls share the row: 44 px each where they fit, narrower (33 px at 320) where they do not. */
+/* Ten controls share the row: 44 px each where they fit, narrower (33 px at 320) where they do not. */
 #watch .w-row .w-btn { flex: 1 1 0; min-width: 0; max-width: 52px; }
 #watch .w-ico { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 #watch .w-ico.w-fill { fill: currentColor; stroke: none; }
 #watch .w-pos { flex: none; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 #watch .w-sp { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+#watch .w-keep.on { color: var(--accent); }
 #watch .w-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* Two panes (wide screens): the list beside the open game, each scrolling on its own. */

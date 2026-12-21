@@ -1,0 +1,625 @@
+{
+ "t": "lobby",
+ "decks": [
+  {
+   "id": "user:snake-eye",
+   "name": "My Snake-Eye",
+   "group": "saved",
+   "user": true,
+   "rev": 9,
+   "state": "ready",
+   "legal": false,
+   "problems": [
+    "6 over TCG 2026.10"
+   ],
+   "counts": {
+    "main": 40,
+    "extra": 15,
+    "side": 15
+   },
+   "meta": {
+    "arch": "Snake-Eye",
+    "origin": "Built in Decks",
+    "year": 0,
+    "mech": [
+     "Link"
+    ],
+    "counts": [
+     40,
+     15,
+     15
+    ],
+    "sig": [
+     89023486,
+     9674034,
+     72270339
+    ],
+    "main": [
+     [
+      89023486,
+      3
+     ]
+    ],
+    "extra": [],
+    "side": []
+   }
+  },
+  {
+   "id": "user:blue-eyes-a1e314",
+   "name": "Blue-Eyes",
+   "group": "saved",
+   "user": true,
+   "rev": 4,
+   "state": "ready",
+   "legal": true,
+   "problems": [],
+   "counts": {
+    "main": 40,
+    "extra": 15,
+    "side": 15
+   },
+   "meta": {
+    "arch": "",
+    "origin": "Built in Decks",
+    "year": 0,
+    "mech": [
+     "Synchro"
+    ],
+    "counts": [
+     40,
+     15,
+     15
+    ],
+    "sig": [
+     89631139
+    ],
+    "main": [
+     [
+      89631139,
+      3
+     ]
+    ],
+    "extra": [],
+    "side": []
+   }
+  },
+  {
+   "id": "user:branded-d666ba",
+   "name": "Branded",
+   "group": "saved",
+   "user": true,
+   "rev": 6,
+   "state": "ready",
+   "legal": true,
+   "problems": [],
+   "counts": {
+    "main": 40,
+    "extra": 15,
+    "side": 15
+   },
+   "meta": {
+    "arch": "",
+    "origin": "Built in Decks",
+    "year": 0,
+    "mech": [
+     "Fusion"
+    ],
+    "counts": [
+     40,
+     15,
+     15
+    ],
+    "sig": [
+     33760966
+    ],
+    "main": [
+     [
+      33760966,
+      3
+     ]
+    ],
+    "extra": [],
+    "side": []
+   }
+  },
+  {
+   "id": "pool-01",
+   "name": "Snake-Eye",
+   "group": "prebuilt"
+  }
+ ],
+ "packs": {
+  "state": "active",
+  "id": "cards-2026-11-02",
+  "cards": 12,
+  "scripts": 12,
+  "strings": 1,
+  "embeddings": 12,
+  "lua_desc": 31,
+  "alerts": [],
+  "restart_required": false
+ },
+ "pack_update_url": "https://example.invalid/decklight/cards.zip",
+ "online": {
+  "servers": [
+   {
+    "id": "eu",
+    "name": "EU Central · Casual",
+    "kind": "edopro",
+    "custom": false,
+    "address": "eu.example.org",
+    "duelport": 7911
+   },
+   {
+    "id": "us",
+    "name": "US West · Casual",
+    "kind": "edopro",
+    "custom": false,
+    "address": "us.example.org",
+    "duelport": 7911
+   }
+  ],
+  "server": "eu",
+  "deck": "user:snake-eye",
+  "sent_deck": "user:snake-eye",
+  "rooms": {
+   "fetched_at_ms": 1765568520000,
+   "total": 6,
+   "error": null,
+   "rooms": [
+    {
+     "id": 40,
+     "host": "Kaito",
+     "players": [
+      "Kaito"
+     ],
+     "notes": "",
+     "best_of": 3,
+     "master_rule": "mr5",
+     "seat": "open",
+     "size": {
+      "status": "ok",
+      "reason": null
+     },
+     "list": {
+      "status": "known",
+      "id": "tcg",
+      "name": "TCG 2026.10",
+      "hash": 287454020,
+      "whitelist": false
+     },
+     "fit": {
+      "status": "over",
+      "over": 6,
+      "absent": 0,
+      "forbidden": 5,
+      "problems": [
+       {
+        "code": 89023486,
+        "family": 89023486,
+        "copies": 3,
+        "limit": 0
+       },
+       {
+        "code": 80845007,
+        "family": 80845007,
+        "copies": 3,
+        "limit": 1
+       },
+       {
+        "code": 24224830,
+        "family": 24224830,
+        "copies": 1,
+        "limit": 0
+       },
+       {
+        "code": 65681983,
+        "family": 65681983,
+        "copies": 1,
+        "limit": 0
+       },
+       {
+        "code": 4280258,
+        "family": 4280258,
+        "copies": 1,
+        "limit": 0
+       },
+       {
+        "code": 90590303,
+        "family": 90590303,
+        "copies": 1,
+        "limit": 0
+       }
+      ],
+      "pending_server_checks": true
+     },
+     "needpass": false,
+     "state": "waiting",
+     "join": {
+      "kind": "refused",
+      "why": {
+       "msg": "online.why.banlist_illegal",
+       "args": {
+        "list": "TCG 2026.10",
+        "code": "89023486"
+       }
+      }
+     },
+     "rules": [
+      {
+       "text": "MR5"
+      }
+     ],
+     "banlist": {
+      "known": true,
+      "name": "TCG 2026.10"
+     }
+    },
+    {
+     "id": 41,
+     "host": "Mirei",
+     "players": [
+      "Mirei"
+     ],
+     "notes": "",
+     "best_of": 1,
+     "master_rule": "mr5",
+     "seat": "open",
+     "size": {
+      "status": "ok",
+      "reason": null
+     },
+     "list": {
+      "status": "none",
+      "id": "none",
+      "name": null,
+      "hash": 0,
+      "whitelist": false
+     },
+     "fit": {
+      "status": "ok",
+      "over": 0,
+      "absent": 0,
+      "forbidden": 0,
+      "problems": [],
+      "pending_server_checks": true
+     },
+     "needpass": false,
+     "state": "waiting",
+     "join": {
+      "kind": "joinable",
+      "why": null
+     },
+     "rules": [
+      {
+       "text": "MR5"
+      }
+     ],
+     "banlist": null
+    },
+    {
+     "id": 42,
+     "host": "Ren",
+     "players": [
+      "Ren"
+     ],
+     "notes": "",
+     "best_of": 3,
+     "master_rule": "mr5",
+     "seat": "open",
+     "size": {
+      "status": "ok",
+      "reason": null
+     },
+     "list": {
+      "status": "known",
+      "id": "ocg",
+      "name": "OCG 2026.10",
+      "hash": 573785173,
+      "whitelist": false
+     },
+     "fit": {
+      "status": "over",
+      "over": 7,
+      "absent": 0,
+      "forbidden": 6,
+      "problems": [
+       {
+        "code": 89023486,
+        "family": 89023486,
+        "copies": 3,
+        "limit": 0
+       },
+       {
+        "code": 80845007,
+        "family": 80845007,
+        "copies": 3,
+        "limit": 1
+       },
+       {
+        "code": 24224830,
+        "family": 24224830,
+        "copies": 1,
+        "limit": 0
+       },
+       {
+        "code": 65681983,
+        "family": 65681983,
+        "copies": 1,
+        "limit": 0
+       },
+       {
+        "code": 4280258,
+        "family": 4280258,
+        "copies": 1,
+        "limit": 0
+       },
+       {
+        "code": 90590303,
+        "family": 90590303,
+        "copies": 1,
+        "limit": 0
+       },
+       {
+        "code": 9674034,
+        "family": 9674034,
+        "copies": 1,
+        "limit": 0
+       }
+      ],
+      "pending_server_checks": true
+     },
+     "needpass": false,
+     "state": "waiting",
+     "join": {
+      "kind": "refused",
+      "why": {
+       "msg": "online.why.banlist_illegal",
+       "args": {
+        "list": "OCG 2026.10",
+        "code": "89023486"
+       }
+      }
+     },
+     "rules": [
+      {
+       "text": "MR5"
+      }
+     ],
+     "banlist": {
+      "known": true,
+      "name": "OCG 2026.10"
+     }
+    },
+    {
+     "id": 43,
+     "host": "Sora",
+     "players": [
+      "Sora"
+     ],
+     "notes": "",
+     "best_of": 1,
+     "master_rule": "mr5",
+     "seat": "open",
+     "size": {
+      "status": "ok",
+      "reason": null
+     },
+     "list": {
+      "status": "known",
+      "id": "traditional",
+      "name": "Traditional 2026.10",
+      "hash": 860116326,
+      "whitelist": false
+     },
+     "fit": {
+      "status": "over",
+      "over": 2,
+      "absent": 0,
+      "forbidden": 1,
+      "problems": [
+       {
+        "code": 80845007,
+        "family": 80845007,
+        "copies": 3,
+        "limit": 2
+       },
+       {
+        "code": 24224830,
+        "family": 24224830,
+        "copies": 1,
+        "limit": 0
+       }
+      ],
+      "pending_server_checks": true
+     },
+     "needpass": false,
+     "state": "waiting",
+     "join": {
+      "kind": "refused",
+      "why": {
+       "msg": "online.why.banlist_illegal",
+       "args": {
+        "list": "Traditional 2026.10",
+        "code": "80845007"
+       }
+      }
+     },
+     "rules": [
+      {
+       "text": "MR5"
+      }
+     ],
+     "banlist": {
+      "known": true,
+      "name": "Traditional 2026.10"
+     }
+    },
+    {
+     "id": 44,
+     "host": "Aoi",
+     "players": [
+      "Aoi"
+     ],
+     "notes": "",
+     "best_of": 3,
+     "master_rule": "mr5",
+     "seat": "open",
+     "size": {
+      "status": "ok",
+      "reason": null
+     },
+     "list": {
+      "status": "known",
+      "id": "world",
+      "name": "Worlds 2026.10",
+      "hash": 1146447479,
+      "whitelist": false
+     },
+     "fit": {
+      "status": "over",
+      "over": 9,
+      "absent": 0,
+      "forbidden": 7,
+      "problems": [
+       {
+        "code": 89023486,
+        "family": 89023486,
+        "copies": 3,
+        "limit": 0
+       },
+       {
+        "code": 80845007,
+        "family": 80845007,
+        "copies": 3,
+        "limit": 1
+       },
+       {
+        "code": 24224830,
+        "family": 24224830,
+        "copies": 1,
+        "limit": 0
+       },
+       {
+        "code": 65681983,
+        "family": 65681983,
+        "copies": 1,
+        "limit": 0
+       },
+       {
+        "code": 4280258,
+        "family": 4280258,
+        "copies": 1,
+        "limit": 0
+       },
+       {
+        "code": 90590303,
+        "family": 90590303,
+        "copies": 1,
+        "limit": 0
+       },
+       {
+        "code": 9674034,
+        "family": 9674034,
+        "copies": 3,
+        "limit": 1
+       },
+       {
+        "code": 72270339,
+        "family": 72270339,
+        "copies": 3,
+        "limit": 0
+       },
+       {
+        "code": 10045474,
+        "family": 10045474,
+        "copies": 1,
+        "limit": 0
+       }
+      ],
+      "pending_server_checks": true
+     },
+     "needpass": false,
+     "state": "waiting",
+     "join": {
+      "kind": "refused",
+      "why": {
+       "msg": "online.why.banlist_illegal",
+       "args": {
+        "list": "Worlds 2026.10",
+        "code": "89023486"
+       }
+      }
+     },
+     "rules": [
+      {
+       "text": "MR5"
+      }
+     ],
+     "banlist": {
+      "known": true,
+      "name": "Worlds 2026.10"
+     }
+    },
+    {
+     "id": 46,
+     "host": "Haru",
+     "players": [
+      "Haru"
+     ],
+     "notes": "",
+     "best_of": 3,
+     "master_rule": "mr5",
+     "seat": "open",
+     "size": {
+      "status": "ok",
+      "reason": null
+     },
+     "list": {
+      "status": "none",
+      "id": "none",
+      "name": null,
+      "hash": 0,
+      "whitelist": false
+     },
+     "fit": {
+      "status": "ok",
+      "over": 0,
+      "absent": 0,
+      "forbidden": 0,
+      "problems": [],
+      "pending_server_checks": true
+     },
+     "needpass": false,
+     "state": "waiting",
+     "join": {
+      "kind": "joinable",
+      "why": null
+     },
+     "rules": [
+      {
+       "text": "MR5"
+      }
+     ],
+     "banlist": null
+    }
+   ],
+   "deck": {
+    "id": "user:snake-eye",
+    "rev": 9
+   }
+  },
+  "attempt": {
+   "id": "40",
+   "password": ""
+  },
+  "outcome": {
+   "kind": "no_player_seat",
+   "origin": "protocol",
+   "phase": "join",
+   "type": null,
+   "subcode": null,
+   "terminal": true
+  }
+ }
+}

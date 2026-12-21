@@ -73,18 +73,20 @@
   "prompt": {
     "id": 27,
     "kind": "chain",
-    "text": "Chain Diabellstar the Black Witch's effect?",
+    "text": "Opponent: Activates Diabellstar the Black Witch. Chain?",
     "card": {"uid": "bm1", "code": 72270339, "name": "Diabellstar the Black Witch", "faceup": true, "pos": null, "atk": 2500, "def": 2000, "level": 7, "rank": 0, "link": 0, "counters": 0, "overlays": []},
     "options": [
-      {"index": 0, "verb": "yes", "label": "Chain Ash Blossom", "card": {"uid": "yh1", "code": 14558128, "name": "Ash Blossom & Joyous Spring", "faceup": true, "pos": null, "atk": 0, "def": 1800, "level": 3, "rank": 0, "link": 0, "counters": 0, "overlays": []}, "where": {"side": "you", "zone": "hand", "seq": 0}, "effect": "When a card or effect is activated that includes any of these effects: negate that effect."},
-      {"index": 1, "verb": "no", "label": "Don't chain", "card": null, "where": null, "effect": null}
+      {"index": 0, "verb": "yes", "label": "Yes — use Ash Blossom & Joyous Spring", "card": {"uid": "yh1", "code": 14558128, "name": "Ash Blossom & Joyous Spring", "faceup": true, "pos": null, "atk": 0, "def": 1800, "level": 3, "rank": 0, "link": 0, "counters": 0, "overlays": []}, "where": {"side": "you", "zone": "hand", "seq": 0}, "effect": "When a card or effect is activated that includes any of these effects: negate that effect.", "msg": "view.label.yes_card", "args": {"card": 14558128}},
+      {"index": 1, "verb": "no", "label": "Don't chain", "card": null, "where": null, "effect": null, "msg": "view.label.dont_chain", "args": {}}
     ],
     "min": 0,
-    "max": 0
+    "max": 0,
+    "msg": "view.prompt.chain",
+    "args": {"who": "opponent", "said": {"msg": "view.say.activate", "args": {"card": 72270339}}}
   },
   "log": [
-    {"n": 6, "actor": "bot", "text": "Activates Diabellstar the Black Witch (C1)", "card": {"uid": "bm1", "code": 72270339, "name": "Diabellstar the Black Witch", "faceup": true, "pos": null, "atk": 2500, "def": 2000, "level": 7, "rank": 0, "link": 0, "counters": 0, "overlays": []}, "kind": "activate"},
-    {"n": 7, "actor": "you", "text": "Chains Ash Blossom & Joyous Spring (C2)", "card": {"uid": "yh1", "code": 14558128, "name": "Ash Blossom & Joyous Spring", "faceup": true, "pos": null, "atk": 0, "def": 1800, "level": 3, "rank": 0, "link": 0, "counters": 0, "overlays": []}, "kind": "activate"}
+    {"n": 6, "actor": "bot", "text": "Activates Diabellstar the Black Witch", "card": {"uid": "bm1", "code": 72270339, "name": "Diabellstar the Black Witch", "faceup": true, "pos": null, "atk": 2500, "def": 2000, "level": 7, "rank": 0, "link": 0, "counters": 0, "overlays": []}, "kind": "activate", "msg": "view.say.activate", "args": {"card": 72270339}},
+    {"n": 7, "actor": "you", "text": "Activates Ash Blossom & Joyous Spring", "card": {"uid": "yh1", "code": 14558128, "name": "Ash Blossom & Joyous Spring", "faceup": true, "pos": null, "atk": 0, "def": 1800, "level": 3, "rank": 0, "link": 0, "counters": 0, "overlays": []}, "kind": "activate", "msg": "view.say.activate", "args": {"card": 14558128}}
   ],
   "thinking": null,
   "result": null

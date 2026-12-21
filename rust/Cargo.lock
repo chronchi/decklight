@@ -747,11 +747,20 @@ name = "decklight-record"
 version = "0.4.0"
 dependencies = [
  "chrono",
+ "decklight-storage",
  "flate2",
  "rusqlite",
  "serde_json",
  "sha2 0.10.9",
  "ygoenv-sys",
+]
+
+[[package]]
+name = "decklight-rooms"
+version = "0.4.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -787,7 +796,9 @@ dependencies = [
  "decklight-edopro",
  "decklight-onnx",
  "decklight-record",
+ "decklight-rooms",
  "decklight-search",
+ "decklight-storage",
  "decklight-view",
  "flate2",
  "futures-util",
@@ -802,12 +813,25 @@ dependencies = [
  "serde_json",
  "sha1",
  "sha2 0.10.9",
+ "tempfile",
  "tokenizers",
  "tokio",
+ "tokio-tungstenite",
  "ureq",
  "windows-native-keyring-store",
  "ygoenv-sys",
  "zbus-secret-service-keyring-store",
+]
+
+[[package]]
+name = "decklight-storage"
+version = "0.4.0"
+dependencies = [
+ "flate2",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tar",
 ]
 
 [[package]]
@@ -1012,6 +1036,16 @@ name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
+
+[[package]]
+name = "filetime"
+version = "0.2.30"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1255e7a9f1902190d4c10a75f2f7f495d3d3ce13e9ba26e6c48683a0f4dbed7"
+dependencies = [
+ "cfg-if",
+ "libc",
+]
 
 [[package]]
 name = "find-msvc-tools"
@@ -2629,6 +2663,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "tar"
+version = "0.4.46"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3f6221d9a6003c78398e3b239969f352578258df48c8eb051caadae0015bc840"
+dependencies = [
+ "filetime",
+ "libc",
+ "xattr",
+]
+
+[[package]]
 name = "tempfile"
 version = "3.27.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3333,6 +3378,16 @@ name = "writeable"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
+
+[[package]]
+name = "xattr"
+version = "1.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "963d6fab92d5504b971dc8bd90ca743c2575e590bc8071ea5bc571598667ae08"
+dependencies = [
+ "libc",
+ "rustix",
+]
 
 [[package]]
 name = "ygoenv-sys"

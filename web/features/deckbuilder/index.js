@@ -5,7 +5,9 @@ import {parseYdk, toYdk, toYdke} from "../../lib/ydk.js";
 import {FORMATS, validate, counts, isExtraDeckType} from "../../lib/deck.js";
 import {searchState, searchRequest} from "../cards/search.js";
 import {listHTML, editorHTML, sheetHTML} from "./view.js";
+import {keepPlan, listLabel} from "./banlist.js";
 import {deckState} from "../../render/decks.js";
+import {asText, t} from "../../lib/i18n.js";
 import {mockBackend} from "./mock.js";
 import {liveImport} from "./liveimport.js";
 
@@ -18,10 +20,14 @@ export function deckBuilder(ctx) {
   const send = ctx.mock ? mockBackend((m) => onMessage(m)) : ctx.send;
   const builtInLive = liveImport();
   const st = {
-    decks: null,          // [{id, name, state, rev, counts, legal, sections}] from deck_list, newest first
+    decks: null,          // [{id, name, state, rev, banlist_id, counts, legal, sections}] from deck_list, newest first
     names: {},            // code -> name from the deck_list frame: the library's card search, no per-card request
     decksErr: null,       // deck_list failed: shown in place of the list, with a reload action
     listReq: null,        // the deck_list request in flight (only its error is shown)
+    bl: new Map(),        // deck id -> the list summary the Decks list shows (cached by rev + banlist_id)
+    blReq: new Map(),     // deck_list summary request -> {id, rev}
+    blPending: new Set(), // deck ids whose summary is in flight (a list refresh does not ask twice)
+    blErr: new Map(),     // deck id -> why its summary could not be checked
     seg: "ready",         // Ready is the default on normal tab entry (never reset by enter(), review B m3)
     libq: "",             // the one in-memory library query; it survives switching segments
     edit: null,           // {id, name, main, extra, side, cover, rev, state, dirty, saving, …, conflict}
@@ -97,12 +103,13 @@ export function deckBuilder(ctx) {
   }
   function save() {
     const d = st.edit;
-    if (!d || !d.dirty || d.conflict || d.saving || d.statePending || d.deleting) return false;
+    if (!d || (!d.dirty && !d.banlistDirty) || d.conflict || d.saving || d.statePending || d.deleting) return false;
     clearTimeout(saveTimer);
     d.dirty = false;
+    d.banlistDirty = false;
     d.saving = true;
     const m = {t: "deck_save", name: d.name, main: d.main, extra: d.extra, side: d.side,
-      cover: d.cover || undefined, req: req("save")};
+      cover: d.cover || undefined, banlist_id: d.banlistId || "tcg", req: req("save")};
     if (d.id) { m.id = d.id; m.expect_rev = d.rev; }   // create has no id and no revision
     d.saveReq = m.req;
     send(m);
@@ -110,12 +117,13 @@ export function deckBuilder(ctx) {
   }
   // After a write, run what waited for it (a second edit, Mark Ready, delete) against the newest acknowledged rev.
   function afterWrite(d) {
-    if (d.dirty) { save(); return; }
+    if (d.dirty || d.banlistDirty) { save(); return; }
     if (d.pendingAction) { const a = d.pendingAction; d.pendingAction = null; runAction(a); }
   }
   function runAction(a) {
     if (!st.edit || !a) return false;
     if (a.kind === "ready") return sendState();
+    if (a.kind === "keep") return startKeep(a.code);
     if (a.kind === "delete") {
       const d = st.edit;
       if (!d.id || d.deleting) return false;
@@ -139,12 +147,12 @@ export function deckBuilder(ctx) {
   function markReady() {
     const d = st.edit;
     if (!d || !d.id || deckState(d) === "ready" || d.statePending || d.deleting) return false;
-    if (d.conflict) { ctx.say("This deck changed elsewhere. Reload it before marking it Ready."); return false; }
+    if (d.conflict) { ctx.say(t("decks.err.changed_ready")); return false; }
     st.sheet = null;
     if (d.dirty || d.saving) {
       d.pendingAction = {kind: "ready"};
       if (!d.saving) save();
-      ctx.say("Saving your changes first…");
+      ctx.say(t("decks.err.saving_first"));
       return true;
     }
     return sendState();
@@ -152,11 +160,11 @@ export function deckBuilder(ctx) {
   function deleteDeck() {
     const d = st.edit;
     if (!d || !d.id || d.deleting) return false;
-    if (d.conflict) { st.sheet = {kind: "delete", err: "This deck changed elsewhere. Reload it before deleting."}; return false; }
+    if (d.conflict) { st.sheet = {kind: "delete", err: t("decks.err.changed_delete")}; return false; }
     if (d.dirty || d.saving || d.statePending) {
       d.pendingAction = {kind: "delete"};
       if (!d.saving) save();
-      ctx.say("Saving your changes first…");
+      ctx.say(t("decks.err.saving_first"));
       return true;
     }
     return runAction({kind: "delete"});
@@ -173,8 +181,7 @@ export function deckBuilder(ctx) {
     if (!d.cover && to !== "side") d.cover = code;
     touch();
     const c = st.cards.get(code);
-    ctx.say("Added " + (c ? c.name : "card") + " to the " + (to === "main" ? "Main" : to === "extra" ? "Extra" : "Side") +
-      " Deck, " + copies(code) + " in the deck.");
+    ctx.say(t("decks.toast.added", {card: c ? c.name : t("decks.card.one"), section: t("render.deck.section_" + to), n: copies(code)}));
   }
   function removeOne(code, sec) {
     code = inDeckCode(code);
@@ -196,15 +203,162 @@ export function deckBuilder(ctx) {
   function openDeck(id, opts) {
     st.edit = {id, name: "", main: [], extra: [], side: [], cover: 0, rev: 0, state: (opts && opts.state) || "ready",
       dirty: false, saving: false, deleting: false, statePending: false, saveErr: null, stateErr: null, conflict: null,
+      banlistId: "tcg", viewList: "tcg", banlist: null, banlistReq: null, banlistErr: null, banlistDirty: false,
+      keepReq: null, keepQueue: null, keepCode: 0,
       loading: true, loadErr: null, retryLoad: false};
     st.view = "deck";
     st.sel = null;
     st.edit.getReq = req("get");
-    send({t: "deck_get", id, req: st.edit.getReq});
+    const m = {t: "deck_get", id, req: st.edit.getReq};
+    // W3 opens a deck from a room with that room's list as a preview: the reply checks the preview without writing.
+    const preview = opts && (opts.previewList || opts.preview_list);
+    if (preview) m.preview_list = preview;
+    send(m);
   }
   function requestList() {
     st.listReq = req("list");
     send({t: "deck_list", req: st.listReq});
+  }
+
+  // ---- banlist (plan A) ----
+  // The server's `banlist` object carries every offered list in `lists`; the selected one, plus its cards and
+  // problems. A summary for the Decks list is that same shape without cards.
+  const summaryFor = (b, id) => (b && b.id === id ? b : ((b && b.lists) || []).find((x) => x.id === id) || b);
+  function cacheSummary(deckId, rev, listId, banlist) {
+    if (!deckId || !banlist) return;
+    const s = summaryFor(banlist, listId || banlist.id);
+    if (!s || s.id !== (listId || banlist.id)) return;
+    st.bl.set(deckId, Object.assign({}, s, {rev, banlist_id: s.id}));
+    st.blErr.delete(deckId);
+  }
+  // A deck_saved reply carries the piles, revision and the stored list's result: apply all three (Keep relies on the
+  // piles; a preview list on screen is left alone).
+  function applySavedBanlist(m) {
+    const d = st.edit;
+    if (!d) return;
+    // A selection picked while a save was in flight is newer than that save's reply: keep it and let afterWrite send it.
+    if (m.banlist_id && !d.banlistDirty) d.banlistId = m.banlist_id;
+    if (m.banlist && (m.banlist.id === d.viewList || !d.banlist)) {
+      if ((!m.banlist.lists || !m.banlist.lists.length) && d.banlist && d.banlist.lists) {
+        m.banlist.lists = d.banlist.lists.map((x) => (x.id === m.banlist.id ? m.banlist : x));
+      }
+      d.banlist = m.banlist;
+      d.viewList = m.banlist.id;
+    }
+    if (!d.banlistDirty) cacheSummary(d.id, d.rev, m.banlist_id || d.banlistId, m.banlist);
+    // A room's list shown as a preview is not in the save reply: check it again against the piles just saved.
+    if (d.viewList !== d.banlistId) checkList(d.viewList);
+  }
+  const expand = (pairs) => (pairs || []).flatMap(([code, n]) => Array.from({length: n || 0}, () => code));
+  // The Decks list names the list each deck is checked against; the count comes from one deck_banlist per deck, cached
+  // by revision so a list refresh does not ask again. "none" never needs a request.
+  function requestSummaries(decks) {
+    for (const d of decks || []) {
+      if (!d || !d.id || !d.banlist_id) continue;
+      if (st.blPending.has(d.id)) continue;
+      const cached = st.bl.get(d.id);
+      if (cached && cached.rev === d.rev && cached.banlist_id === d.banlist_id) continue;
+      if (d.banlist_id === "none") {
+        st.bl.set(d.id, {id: "none", status: "none", name: null, hash: null, whitelist: false,
+          over: 0, absent: 0, forbidden: 0, rev: d.rev, banlist_id: "none"});
+        continue;
+      }
+      const sections = d.sections || {};
+      st.blPending.add(d.id);
+      const r = req("bl");
+      st.blReq.set(r, {id: d.id, rev: d.rev});
+      send({t: "deck_banlist", list: d.banlist_id, main: expand(sections.main), extra: expand(sections.extra),
+        side: expand(sections.side), req: r});
+    }
+  }
+  function checkList(id) {
+    const d = st.edit;
+    if (!d) return false;
+    d.banlistErr = null;
+    d.banlistReq = req("banlist");
+    send({t: "deck_banlist", list: id || d.banlistId || "tcg", main: d.main, extra: d.extra, side: d.side,
+      req: d.banlistReq});
+    return true;
+  }
+  // Picking a row saves the selection explicitly (normal deck_save with its revision) and checks the current piles so
+  // the sheet updates before the save acknowledgement. Tapping the row that is already shown is a no-op.
+  function chooseList(id) {
+    const d = st.edit;
+    if (!d || !id || id === d.viewList) return false;
+    d.viewList = id;
+    if (d.conflict) {
+      d.banlistErr = t("decks.err.changed_copy");
+      return checkList(id);
+    }
+    if (id !== d.banlistId) {
+      d.banlistId = id;
+      if (d.id) {
+        d.banlistDirty = true;
+        if (!d.saving) save();
+      } else touch();   // a new deck creates with the picked list
+    }
+    return checkList(id);
+  }
+  // Remove / Keep N: the contract's revision-checked deck_keep. Pending edits are flushed first; an alias family
+  // spread over printed arts becomes one deck_keep per code, each carrying the revision the previous one returned.
+  function sendKeepStep(step) {
+    const d = st.edit;
+    if (!d || !d.id || !step) return false;
+    d.keepReq = req("keep");
+    d.keepStep = step;
+    send({t: "deck_keep", id: d.id, expect_rev: d.rev, code: step.code, keep: step.keep, req: d.keepReq});
+    return true;
+  }
+  function startKeep(code) {
+    const d = st.edit;
+    if (!d || !d.id) return false;
+    const problem = ((d.banlist && d.banlist.problems) || []).find((p) => p.code === code);
+    if (!problem) return false;
+    const plan = keepPlan(d, problem, rootOf);
+    if (!plan.length) return false;
+    d.keepQueue = plan.slice(1);
+    d.keepCode = code;
+    return sendKeepStep(plan[0]);
+  }
+  function fixProblem(code) {
+    const d = st.edit;
+    if (!d || !d.id) return false;
+    if (d.conflict) {
+      d.banlistErr = t("decks.err.changed_copy");
+      return false;
+    }
+    if (d.saving || d.dirty || d.banlistDirty) {
+      d.pendingAction = {kind: "keep", code};
+      if (!d.saving) save();
+      return true;
+    }
+    return startKeep(code);
+  }
+  function keepAcked(m) {
+    const d = st.edit;
+    if (!d || m.req !== d.keepReq) return;
+    d.keepReq = null;
+    Object.assign(d, {
+      main: Array.isArray(m.main) ? m.main : d.main,
+      extra: Array.isArray(m.extra) ? m.extra : d.extra,
+      side: Array.isArray(m.side) ? m.side : d.side,
+      rev: Number.isInteger(m.rev) ? m.rev : d.rev,
+      state: m.state === "draft" || m.state === "ready" ? m.state : d.state,
+      dirty: false, saving: false,
+    });
+    applySavedBanlist(m);
+    // The acknowledgement carries the stored list's result; applySavedBanlist re-checks a preview on screen.
+    const preview = d.viewList !== d.banlistId;
+    if (d.keepQueue && d.keepQueue.length) {
+      const step = d.keepQueue.shift();
+      if (sendKeepStep(step)) return;
+    }
+    d.keepQueue = null;
+    const left = (d.banlist && d.banlist.problems) || [];
+    if (!preview && !left.length) {
+      st.sheet = null;
+      ctx.say(t("decks.banlist.fixed", {list: d.banlist ? listLabel(d.banlist.name, d.banlist.id) : t("decks.banlist.title")}));
+    }
   }
   // What the live-import handler may do: replace this feature's sheet with its own, or open a record it imported.
   // The built-in handler sends deck_import_live_search/show/import; a host may replace it, but the feature always
@@ -224,9 +378,11 @@ export function deckBuilder(ctx) {
     openDeck(id, {state: "draft"});
   }
   function newDeck(name, deck) {
-    st.edit = Object.assign({id: null, name: name || "New deck", main: [], extra: [], side: [], cover: 0,
+    st.edit = Object.assign({id: null, name: name || t("decks.name.new"), main: [], extra: [], side: [], cover: 0,
       rev: 0, state: "draft", dirty: false, saving: false, deleting: false, statePending: false,
-      saveErr: null, stateErr: null, conflict: null}, deck || {});
+      saveErr: null, stateErr: null, conflict: null, banlistId: "tcg", viewList: "tcg", banlist: null,
+      banlistReq: null, banlistErr: null, banlistDirty: false, keepReq: null, keepQueue: null, keepCode: 0}, deck || {});
+    if (!st.edit.banlistId) st.edit.banlistId = "tcg";
     st.view = deck ? "deck" : "add";
     st.seg = "drafts";
     st.sel = null;
@@ -269,11 +425,24 @@ export function deckBuilder(ctx) {
     else if (a === "seg") st.seg = el && el.dataset.seg === "drafts" ? "drafts" : "ready";
     else if (a === "reloadlist") { st.decksErr = null; st.decks = null; requestList(); }
     else if (a === "reload") { if (st.edit && st.edit.id) { const id = st.edit.id; openDeck(id); } }
+    else if (a === "banlist") {
+      if (!st.edit) { ctx.render(); return; }
+      st.sheet = {kind: "banlist"};
+      checkList(st.edit.viewList || st.edit.banlistId || "tcg");
+    }
+    else if (a === "problems") {
+      if (!st.edit) { ctx.render(); return; }
+      st.sheet = {kind: "problems"};
+      checkList(st.edit.viewList || st.edit.banlistId || "tcg");
+    }
+    else if (a === "listpick") chooseList(el && el.dataset ? el.dataset.list : "");
+    else if (a === "keep") { fixProblem(code); }
+    else if (a === "retrybanlist") { if (st.edit) { st.edit.banlistErr = null; checkList(st.edit.viewList || st.edit.banlistId || "tcg"); } }
     else if (a === "savecopy") {
       const d = st.edit;
       if (d) {
-        newDeck((d.name || "Deck") + " (copy)", {main: [...d.main], extra: [...d.extra], side: [...d.side], cover: d.cover});
-        ctx.say("Saved your version as a copy draft.");
+        newDeck(t("decks.copy_name", {name: d.name || t("decks.name.deck")}), {main: [...d.main], extra: [...d.extra], side: [...d.side], cover: d.cover});
+        ctx.say(t("decks.toast.saved_copy"));
       }
     } else if (a === "ready") markReady();
     else if (a === "open") {
@@ -281,13 +450,13 @@ export function deckBuilder(ctx) {
       openDeck(el.dataset.id, known ? {state: deckState(known)} : undefined);
     } else if (a === "close") {
       if (st.edit && st.edit.conflict) {
-        ctx.say("This deck changed elsewhere. Reload it, or save your version as a copy, before leaving.");
+        ctx.say(t("decks.err.changed_leave"));
         return;
       }
       if (st.edit && st.edit.dirty) {
         clearTimeout(saveTimer);
         if (!save() && !st.edit.saving) {
-          ctx.say("Not saved yet. Try again in a moment.");
+          ctx.say(t("decks.err.not_saved"));
           return;
         }
       }
@@ -318,16 +487,16 @@ export function deckBuilder(ctx) {
       if (st.edit && !st.edit.id) {       // an unsaved new deck is discarded, not sent to the server
         st.edit = null; st.sheet = null; st.sel = null;
         requestList();
-        ctx.say("Discarded the unsaved deck.");
+        ctx.say(t("decks.toast.discarded"));
       } else if (deleteDeck()) st.sheet = null;
     } else if (a === "duplicate") {
       const d = st.edit;
       st.sheet = null;
-      newDeck(d.name + " (copy)", {main: [...d.main], extra: [...d.extra], side: [...d.side], cover: d.cover});
-      ctx.say("Duplicated. You are now editing the copy.");
+      newDeck(t("decks.copy_name", {name: d.name}), {main: [...d.main], extra: [...d.extra], side: [...d.side], cover: d.cover});
+      ctx.say(t("decks.toast.duplicated"));
     } else if (a === "closesheet") {
       if (st.liveImport && st.liveImport.busy && st.liveImport.busy()) {
-        ctx.say("The import is still running.");
+        ctx.say(t("decks.err.import_running"));
         return;
       }
       st.sheet = null;
@@ -335,8 +504,8 @@ export function deckBuilder(ctx) {
     } else if (a === "copy" || a === "copyydke") {
       const text = a === "copy" ? st.sheet.ydk : toYdke(st.edit);
       copyText(text).then((ok) => {
-        if (st.sheet && st.sheet.kind === "export") st.sheet.note = ok ? (a === "copy" ? "Copied the deck list." : "Copied the ydke:// link.")
-          : "Could not copy. Select the text and copy it by hand.";
+        if (st.sheet && st.sheet.kind === "export") st.sheet.note = ok ? t(a === "copy" ? "decks.export.copied" : "decks.export.copied_ydke")
+          : t("decks.export.copy_failed");
         ctx.say(st.sheet ? st.sheet.note : "");
         ctx.render();
       });
@@ -349,15 +518,15 @@ export function deckBuilder(ctx) {
         const link = Object.assign(document.createElement("a"), {href: url, download: fileName()});
         document.body.appendChild(link); link.click(); link.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
-        st.sheet.note = "Saved " + fileName() + " to your downloads.";
+        st.sheet.note = t("decks.export.saved_file", {file: fileName()});
       }
     } else if (a === "pickfile") { const f = document.getElementById("dbfile"); if (f) f.click(); return; }
     else if (a === "doimport") {
       const s = st.sheet;
       const p = parseYdk(s.text || "");
-      if (!p.main.length && !p.extra.length && !p.side.length) { s.note = "No card codes found in that text."; ctx.render(); return; }
+      if (!p.main.length && !p.extra.length && !p.side.length) { s.note = t("decks.import.no_codes"); ctx.render(); return; }
       send({t: "deck_import", ydk: s.text, name: (s.name || "").trim() || undefined, req: req("import")});
-      s.note = "Importing…";
+      s.note = t("decks.import.importing");
     } else if (a === "cplus") { if (copies(code) < 3) add(code, el.dataset.sec); }
     else if (a === "cminus") removeOne(code, el.dataset.sec);
     // search component (prefix db:s-)
@@ -391,35 +560,35 @@ export function deckBuilder(ctx) {
 
   // Inputs: deck name, search text, import fields and the file picker.
   function onInput(ev) {
-    const t = ev.target;
-    const k = t && t.dataset && t.dataset.dbinput;
+    const target = ev.target;
+    const k = target && target.dataset && target.dataset.dbinput;
     if (!k) return;
     if (k.startsWith("live") && st.liveImport && st.liveImport.input) {
       if (st.liveImport.input(ev)) ctx.render();
       return;
     }
     if (k === "name" && st.edit) {
-      if (ev.type === "change") { st.edit.name = t.value.trim() || "Untitled deck"; touch(); ctx.render(); }
+      if (ev.type === "change") { st.edit.name = target.value.trim() || t("decks.name.untitled"); touch(); ctx.render(); }
     } else if (k === "libq") {
-      st.libq = t.value;      // in memory only: one query, no request; it survives switching segments
+      st.libq = target.value;      // in memory only: one query, no request; it survives switching segments
       ctx.render();
     } else if (k === "q") {
-      st.search.q = t.value;
+      st.search.q = target.value;
       if (st.view === "deck") { st.sel = null; ctx.render(); }
       else if (st.search.mode === "names_text") { clearTimeout(searchTimer); searchTimer = setTimeout(() => { runSearch(); ctx.render(); }, SEARCH_MS); }
     } else if (k.startsWith("f:")) {
       const [, rk, ix] = k.split(":");
       const r = (st.search.f[rk] || [null, null]).slice();
-      r[Number(ix)] = t.value === "" ? null : Math.max(0, Number(t.value));
+      r[Number(ix)] = target.value === "" ? null : Math.max(0, Number(target.value));
       st.search.f[rk] = r;
       if (ev.type === "change") ctx.render();
-    } else if (k === "impname" && st.sheet) st.sheet.name = t.value;
+    } else if (k === "impname" && st.sheet) st.sheet.name = target.value;
     else if (k === "imptext" && st.sheet) {
       const had = !!(st.sheet.text || "").trim();
-      st.sheet.text = t.value;
-      if (had !== !!t.value.trim()) ctx.render();
-    } else if (k === "file" && t.files && t.files[0] && ev.type === "change") {
-      const f = t.files[0];
+      st.sheet.text = target.value;
+      if (had !== !!target.value.trim()) ctx.render();
+    } else if (k === "file" && target.files && target.files[0] && ev.type === "change") {
+      const f = target.files[0];
       f.text().then((text) => {
         if (!st.sheet || st.sheet.kind !== "import") return;
         st.sheet.text = text;
@@ -433,12 +602,12 @@ export function deckBuilder(ctx) {
   document.addEventListener("input", onInput);
   document.addEventListener("change", onInput);
   document.addEventListener("keydown", (ev) => {
-    const t = ev.target;
-    if (ev.key === "Enter" && t && t.dataset && t.dataset.dbinput === "liveq" && st.liveImport && st.liveImport.enter) {
+    const target = ev.target;
+    if (ev.key === "Enter" && target && target.dataset && target.dataset.dbinput === "liveq" && st.liveImport && st.liveImport.enter) {
       if (st.liveImport.enter()) ctx.render();
       return;
     }
-    if (ev.key === "Enter" && t && t.dataset && t.dataset.dbinput === "q" && st.search.mode === "describe") {
+    if (ev.key === "Enter" && target && target.dataset && target.dataset.dbinput === "q" && st.search.mode === "describe") {
       runSearch(); ctx.render();
     }
   });
@@ -449,7 +618,7 @@ export function deckBuilder(ctx) {
     clearTimeout(saveTimer);
     d.dirty = true;
     d.pendingAction = null;
-    d.conflict = {error: m.error || "This deck changed elsewhere. Reload to see the latest.",
+    d.conflict = {error: asText(m.error) || t("decks.err.changed_reload"),
       id: m.id || d.id, rev: Number.isInteger(m.rev) ? m.rev : null, state: m.state || null};
   }
   function saveAcked(m) {
@@ -462,6 +631,7 @@ export function deckBuilder(ctx) {
     d.saving = false;
     d.saveReq = null;
     d.saveErr = null;
+    applySavedBanlist(m);
     if (created) st.seg = "drafts";
     afterWrite(d);
   }
@@ -473,7 +643,8 @@ export function deckBuilder(ctx) {
     d.rev = Number.isInteger(m.rev) ? m.rev : d.rev;
     d.state = m.state === "draft" || m.state === "ready" ? m.state : d.state;
     d.stateErr = null;
-    ctx.say((d.name || "Deck") + (deckState(d) === "ready" ? " is Ready." : " is a Draft."));
+    applySavedBanlist(m);
+    ctx.say(t(deckState(d) === "ready" ? "decks.toast.is_ready" : "decks.toast.is_draft", {name: d.name || t("decks.name.deck")}));
     afterWrite(d);
   }
   function onMessage(m) {
@@ -489,7 +660,7 @@ export function deckBuilder(ctx) {
         d.saving = false;
         d.saveReq = null;
         if (m.code === "stale_deck") stale(m, d);
-        else { d.saveErr = m.error; d.dirty = true; d.pendingAction = null; }
+        else { d.saveErr = asText(m.error); d.dirty = true; d.pendingAction = null; }
       } else if (m.req.startsWith("db:state") && st.edit) {
         const d = st.edit;
         d.statePending = false;
@@ -500,8 +671,8 @@ export function deckBuilder(ctx) {
           // deck_not_ready: the server's structural check refused Mark Ready; the state is unchanged.
           const p = (Array.isArray(m.problems) ? m.problems : []).map((x) => (typeof x === "string" ? x : (x && x.text) || ""))
             .filter(Boolean);
-          d.stateErr = p.length ? "Mark Ready refused: " + p[0] + (p.length > 1 ? " · " + (p.length - 1) + " more" : "")
-            : m.error || "Mark Ready was refused.";
+          d.stateErr = p.length ? t(p.length > 1 ? "decks.err.refused_more" : "decks.err.refused", {problem: p[0], n: p.length - 1})
+            : asText(m.error) || t("decks.err.ready_refused");
         }
       } else if (m.req.startsWith("db:delete") && st.edit) {
         const d = st.edit;
@@ -509,10 +680,10 @@ export function deckBuilder(ctx) {
         d.deleteReq = null;
         d.pendingAction = null;
         if (m.code === "stale_deck") { stale(m, d); st.sheet = null; }
-        else st.sheet = {kind: "delete", err: m.error};
+        else st.sheet = {kind: "delete", err: asText(m.error)};
       } else if (m.req.startsWith("db:search")) {
         st.search.loading = false;
-        st.search.err = m.error;
+        st.search.err = asText(m.error);
         // The Cards stage: keep the server's loading text and ask again once when /__ready.cards turns true.
         st.search.retry = m.code === "loading";
       } else if (m.req.startsWith("db:card")) {
@@ -524,27 +695,50 @@ export function deckBuilder(ctx) {
           pending.delete(code);
           if (m.code === "loading") st.cardRetry.add(code);
         }
-        if (m.code !== "loading") ctx.say(m.error);
+        if (m.code !== "loading") ctx.say(asText(m.error));
       }
-      else if (m.req.startsWith("db:import") && st.sheet) st.sheet.note = m.error;
+      else if (m.req.startsWith("db:import") && st.sheet) st.sheet.note = asText(m.error);
       else if (m.req.startsWith("db:get") && st.edit && m.req === st.edit.getReq) {
         if (m.code === "loading") {
           // Staged start, Cards not ready yet: the editor stays open with a small inline note; the record is asked
           // for again once when /__ready.cards turns true (never through the "record is gone" path below).
           st.edit.getReq = null;
-          st.edit.loadErr = m.error || "The card library is still preparing…";
+          st.edit.loadErr = asText(m.error) || t("decks.err.library_preparing");
           st.edit.retryLoad = true;
         } else {
           // The record does not exist (deleted elsewhere) or cannot be read: leave the editor, tell the user.
           st.edit = null; st.sheet = null; st.sel = null;
           st.decksErr = null;
           requestList();
-          ctx.say(m.error);
+          ctx.say(asText(m.error));
         }
       } else if (m.req.startsWith("db:list") && m.req === st.listReq) {
         st.decks = [];
-        st.decksErr = m.error;
-      } else ctx.say(m.error);
+        st.decksErr = asText(m.error);
+      } else if (m.req.startsWith("db:bl")) {
+        const c = st.blReq.get(m.req);
+        st.blReq.delete(m.req);
+        if (c) { st.blPending.delete(c.id); st.blErr.set(c.id, asText(m.error) || t("decks.banlist.check_failed_generic")); }
+      } else if (m.req.startsWith("db:banlist") && st.edit) {
+        const d = st.edit;
+        d.banlistReq = null;
+        d.banlistErr = asText(m.error) || t("decks.banlist.check_failed_generic");
+        st.sheet = st.sheet && st.sheet.kind === "banlist" ? Object.assign({}, st.sheet, {err: d.banlistErr}) : st.sheet;
+      } else if (m.req.startsWith("db:keep") && st.edit) {
+        const d = st.edit;
+        const was = (d.banlist && d.banlist.problems) || [];
+        const card = was.find((p) => p.code === d.keepStep?.code);
+        d.keepReq = null;
+        d.keepQueue = null;
+        d.pendingAction = null;
+        if (m.code === "stale_deck") { stale(m, d); st.sheet = null; }
+        else {
+          const text = asText(m.error) || t("decks.banlist.check_failed_generic");
+          d.banlistErr = text;
+          if (st.sheet) st.sheet = Object.assign({}, st.sheet, {err: text});
+          if (card) ctx.say(t("decks.banlist.keep_failed", {detail: text}));
+        }
+      } else ctx.say(asText(m.error));
       ctx.render();
       return true;
     }
@@ -553,7 +747,7 @@ export function deckBuilder(ctx) {
       const unknown = m.unknown || [];
       st.sheet = null;
       openImportedRecord(m.id);
-      ctx.say("Imported as a draft." + (unknown.length ? " " + unknown.length + " unknown card codes were kept: " + unknown.join(", ") + "." : ""));
+      ctx.say(t(unknown.length ? "decks.toast.imported_unknown" : "decks.toast.imported", {n: unknown.length, codes: unknown.join(", ")}));
       ctx.render();
       return true;
     }
@@ -562,6 +756,7 @@ export function deckBuilder(ctx) {
       st.decksErr = null;
       st.names = Object.assign({}, st.names, m.names || {});   // frame names: the library's card search
       for (const d of st.decks) if (d.cover) card(d.cover);
+      requestSummaries(st.decks);
     } else if (m.t === "user_deck") {
       if (!st.edit || st.edit.id !== m.deck.id) return true;
       const fallback = st.edit.state;   // an import opens a Draft even from a server without states yet
@@ -571,28 +766,55 @@ export function deckBuilder(ctx) {
         rev: Number.isInteger(m.deck.rev) ? m.deck.rev : 0,
         state: deckState(m.deck, fallback),
         sources: Array.isArray(m.deck.sources) ? m.deck.sources : [],
+        banlistId: m.deck.banlist_id || "tcg",
+        viewList: (m.banlist && m.banlist.id) || m.deck.banlist_id || "tcg",
+        banlist: m.banlist || null,
+        banlistReq: null, banlistErr: null, banlistDirty: false, keepReq: null, keepQueue: null, keepCode: 0,
         loading: false, dirty: false, saving: false, deleting: false, statePending: false, getReq: null,
         loadErr: null, retryLoad: false,
         saveErr: null, stateErr: null, conflict: null,
       });
+      cacheSummary(m.deck.id, st.edit.rev, st.edit.banlistId, m.banlist);
       for (const c of new Set([...m.deck.main, ...m.deck.extra, ...m.deck.side])) card(c);
       if (afterLoad) { const f = afterLoad; afterLoad = null; f(); }
     } else if (m.t === "deck_saved") {
       if (!st.edit) { st.decks = null; requestList(); return true; }   // saved elsewhere: refresh the list
       const d = st.edit;
-      if (m.req === d.stateReq) stateAcked(m);
+      if (m.req === d.keepReq) keepAcked(m);
+      else if (m.req === d.stateReq) stateAcked(m);
       else if (m.req === d.saveReq) saveAcked(m);
       else if (d.id && m.id === d.id) {
         // Another writer saved this deck (Ask, the CLI, a second tab): keep our text and say so.
-        stale({error: "This deck changed elsewhere. Reload to see the latest, or save your version as a copy.",
+        cacheSummary(m.id, m.rev, m.banlist_id || d.banlistId, m.banlist);
+        stale({error: t("decks.err.changed_copy"),
           id: m.id, state: m.state, rev: m.rev}, d);
+      }
+    } else if (m.t === "deck_banlist") {
+      const d = st.edit;
+      if (d && m.req === d.banlistReq) {
+        d.banlistReq = null;
+        d.banlistErr = null;
+        // A preview list on screen is not overwritten by a check of another list.
+        if (m.banlist && m.banlist.id === d.viewList) {
+          // The sheet needs every offered row: a reply that omitted `lists` keeps the previous ones.
+          if ((!m.banlist.lists || !m.banlist.lists.length) && d.banlist && d.banlist.lists) {
+            m.banlist.lists = d.banlist.lists.map((x) => (x.id === m.banlist.id ? m.banlist : x));
+          }
+          d.banlist = m.banlist;
+        } else if (!d.banlist) d.banlist = m.banlist;
+      }
+      const c = st.blReq.get(m.req);
+      if (c) {
+        st.blReq.delete(m.req);
+        st.blPending.delete(c.id);
+        cacheSummary(c.id, c.rev, m.banlist && m.banlist.id, m.banlist);
       }
     } else if (m.t === "deck_deleted") {
       if (!st.edit || m.req !== st.edit.deleteReq) { st.decks = null; requestList(); return true; }
       const name = st.edit.name;
       st.edit = null; st.sheet = null; st.sel = null;
       requestList();
-      ctx.say("Deleted " + name + ".");
+      ctx.say(t("decks.toast.deleted", {name}));
     } else if (m.t === "card") {
       pending.delete(m.code);
       st.cards.set(m.code, m);
@@ -613,7 +835,7 @@ export function deckBuilder(ctx) {
 
   return {
     id: "db",
-    tab: {key: "decks", label: "Decks"},
+    tab: {key: "decks", label: t("decks.tab")},
     // Lobby hooks
     enter() { if (st.decks === null) requestList(); },
     // One-shot prefetch on the first lobby of a connection: only when no list is held (never replaces a list the
@@ -656,7 +878,7 @@ export function deckBuilder(ctx) {
     // Android back: the sheet first, then the editor.
     back(name) {
       if (name === "dbsheet") {
-        if (st.liveImport && st.liveImport.busy && st.liveImport.busy()) { ctx.say("The import is still running."); return; }
+        if (st.liveImport && st.liveImport.busy && st.liveImport.busy()) { ctx.say(t("decks.err.import_running")); return; }
         st.sheet = null;
         if (st.liveImport && st.liveImport.dismiss) st.liveImport.dismiss();
       } else if (name === "dbedit") act("db:close", null);
@@ -688,6 +910,8 @@ export function deckBuilder(ctx) {
         else if (sheet === "menu") st.sheet = {kind: "menu"};
         else if (sheet === "delete") st.sheet = {kind: "delete"};
         else if (sheet === "filters") st.sheet = {kind: "filters"};
+        else if (sheet === "banlist") st.sheet = {kind: "banlist"};
+        else if (sheet === "problems") st.sheet = {kind: "problems"};
         else if (sheet === "card") { const c = Number(q.get("dbcard")); st.sheet = {kind: "card", code: c}; card(c); }
         ctx.render();
       };

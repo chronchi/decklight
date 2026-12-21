@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use ygoenv_sys::Engine;
 
 use crate::record::{FORMAT, Record};
-use crate::table::{Ctx, table_from_full};
+use crate::table::{Ctx, table_from_full, table_from_seat};
 use crate::validate::validate;
 
 /// Add the stored decision table to a v2 `full` record and run the §5 gate. Every problem names its field and
@@ -30,7 +30,14 @@ pub fn complete_v2(rec: &mut Value, ctx: &Ctx) -> Result<(), String> {
         return Err("truth: corpus-only, never written into an app game record".to_string());
     }
     let typed = Record::from_value(rec.clone()).map_err(|e| format!("record: {e}"))?;
-    let rows = table_from_full(&typed, ctx).map_err(|e| format!("table: {e}"))?;
+    // One completion path for both v2 kinds: a `kind:"seat"` record (a captured client stream, the journal's
+    // derivation) rebuilds its table from `messages`/`responses` (`table_from_seat`); a full record from the
+    // replay inputs. Plan §8.2 / B2-10.
+    let rows = match typed.kind.as_str() {
+        "seat" => table_from_seat(&typed, ctx),
+        _ => table_from_full(&typed, ctx),
+    }
+    .map_err(|e| format!("table: {e}"))?;
     rec["table"] = serde_json::to_value(&rows).map_err(|e| format!("table: {e}"))?;
     // Alt-art and unknown option codes stay raw and listed, never a crash (§1 `codes`). With a card store
     // (the server's, the repo's) the list is exact; a context without cards leaves what the writer wrote.

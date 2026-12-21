@@ -10,33 +10,44 @@ import {esc} from "../../render/card.js";
 import {Player} from "../../lib/player.js";
 import {muxMp4} from "../../lib/mp4.js";
 import {GifWriter} from "../../lib/gif.js";
+import {asText, t} from "../../lib/i18n.js";
 
 const KEY = "games:export:";
-// [key, label, pause on each play (ms), cue animation length (x the duel's)]
-const SPEEDS = [["slow", "Slow", 1800, 1.5], ["normal", "Normal", 1100, 1], ["fast", "Fast", 500, 0.6]];
-const TICK_MS = 100;            // the video's frame interval (10 fps): a held board repeats, an animation samples
-const CUE_SAMPLES = 4;         // pictures per cue scene at most (each snapshot costs ~0.1 s on the laptop, more on a phone)
+// [key, label key, pause on each play (ms), cue animation length (x the duel's)]
+const SPEEDS = [["slow", "games.export.speed_slow", 1800, 1.5], ["normal", "games.export.speed_normal", 1100, 1],
+  ["fast", "games.export.speed_fast", 500, 0.6]];
+// An animation gets one picture per frame: MP4 at 60 fps (30 where the encoder cannot do 60, CODECS), GIF at 10.
+const GIF_FPS = 10;
+const MP4_BITRATE = 1200000;   // 2026-12-14: 2.5 Mbit/s 9.8 MB, 1.2 5.5 MB (text and art as sharp), 0.8 blotches the zone lines
+const KEY_EVERY_S = 10;         // a key frame at least this often (seeking)
 const END_HOLD_MS = 2000;       // the last play stays on screen a little longer
 const GIF_MAX_PLAYS = 80;       // past this a GIF is tens of MB: pick fewer turns
 const W = 360, H = 640;         // the player's size in CSS pixels (9:16); video 2x, image 3x, GIF 1x
-const CODECS = ["avc1.42001f", "avc1.4d001f", "avc1.640028"];
+// High first (smaller files), then Main, then Constrained Baseline; level 4.0 (720 × 1280 at 60 fps needs 3.2 or more),
+// then 30 fps at level 3.1.
+const CODECS = [["avc1.640028", 60], ["avc1.4d0028", 60], ["avc1.420028", 60], ["avc1.64001f", 30], ["avc1.42001f", 30]];
 const ICO = (d) => '<svg class="ak-ico" viewBox="0 0 24 24" aria-hidden="true">' + d + "</svg>";
 export const SHARE = ICO('<path d="M12 4v11M8 8l4-4 4 4"/><path d="M6 12v6.5A1.5 1.5 0 0 0 7.5 20h9a1.5 1.5 0 0 0 1.5-1.5V12"/>');
 
+// "Making the video/GIF/image/file" per format.
+const MAKING_KEYS = {mp4: "games.export.making_video", gif: "games.export.making_gif",
+  png: "games.export.making_image", yrp: "games.export.making_file", txt: "games.export.making_file"};
+
+// `tag` is the format's own short name (data, never translated); the rest are catalog keys.
 const FORMATS = {
-  mp4: {tag: "MP4", name: "Video", verb: "Make video", ready: "Video ready"},
-  gif: {tag: "GIF", name: "Animated GIF", verb: "Make GIF", ready: "GIF ready"},
-  png: {tag: "PNG", name: "Image", verb: "Make image", ready: "Image ready"},
-  yrp: {tag: "YRP", name: "EDOPro replay (.yrpX)", verb: "Make replay", ready: "Replay ready"},
-  txt: {tag: "TXT", name: "Text", verb: "Make text", ready: "Text ready"},
+  mp4: {tag: "MP4", name: "games.export.fmt_mp4", verb: "games.export.verb_mp4", ready: "games.export.ready_mp4"},
+  gif: {tag: "GIF", name: "games.export.fmt_gif", verb: "games.export.verb_gif", ready: "games.export.ready_gif"},
+  png: {tag: "PNG", name: "games.export.fmt_png", verb: "games.export.verb_png", ready: "games.export.ready_png"},
+  yrp: {tag: "YRP", name: "games.export.fmt_yrp", verb: "games.export.verb_yrp", ready: "games.export.ready_yrp"},
+  txt: {tag: "TXT", name: "games.export.fmt_txt", verb: "games.export.verb_txt", ready: "games.export.ready_txt"},
 };
 
 function secs(ms) {
   const s = Math.round(ms / 1000);
-  return s < 60 ? s + " s" : Math.floor(s / 60) + " min " + (s % 60 ? (s % 60) + " s" : "");
+  return s < 60 ? t("games.export.secs", {s}) : (s % 60 ? t("games.export.secs_min", {m: Math.floor(s / 60), s: s % 60}) : t("games.export.min", {m: Math.floor(s / 60)}));
 }
 function sizeWord(n) {
-  return n < 1024 ? n + " B" : n < 1048576 ? Math.round(n / 1024) + " KB" : (n / 1048576).toFixed(1) + " MB";
+  return n < 1024 ? t("games.export.size_b", {n}) : n < 1048576 ? t("games.export.size_kb", {kb: Math.round(n / 1024)}) : t("games.export.size_mb", {mb: (n / 1048576).toFixed(1)});
 }
 
 const visible = () => (typeof document === "undefined" || !document.hidden ? Promise.resolve()
@@ -44,8 +55,8 @@ const visible = () => (typeof document === "undefined" || !document.hidden ? Pro
 
 async function pickCodec() {
   if (typeof VideoEncoder === "undefined") return null;
-  for (const codec of CODECS) {
-    const cfg = {codec, width: W * 2, height: H * 2, bitrate: 2500000, framerate: 1000 / TICK_MS, avc: {format: "avc"}};
+  for (const [codec, framerate] of CODECS) {
+    const cfg = {codec, width: W * 2, height: H * 2, bitrate: MP4_BITRATE, framerate, avc: {format: "avc"}};
     try { if ((await VideoEncoder.isConfigSupported(cfg)).supported) return cfg; } catch (e) { /* next */ }
   }
   return null;
@@ -70,6 +81,8 @@ export function exportSheet(ctx) {
     const one = opts.ids.length === 1 && !!(opts.game || opts.info || opts.analysis);
     x = {
       ids: opts.ids, game: one ? opts.game || null : null, info: one ? opts.info || null : null, turn: opts.turn || null, play: opts.play || null,
+      // An online room duel (a seat record) has no full record behind it, so no EDOPro replay file (plan §8.2/G7).
+      seat: one && !!((opts.game && opts.game.seat) || (opts.info && opts.info.seat)),
       analysis: !!opts.analysis, text: opts.text != null ? opts.text : null, read: null, readError: null,
       what: one ? opts.what || "game" : "games", as: one ? (opts.analysis ? "txt" : opts.what === "moment" ? "png" : "mp4") : "yrp",
       from: opts.turn || 1, to: opts.turn || 1, reveal: true, speed: "normal", job: null,
@@ -104,104 +117,122 @@ export function exportSheet(ctx) {
   const stepMs = () => speed()[2];
   function formatOk(f) {
     if (x.what === "analysis") return f === "txt";
+    if (x.seat && f === "yrp") return false;
     if (x.what === "games") return f === "yrp" || f === "txt";
     if (x.what === "moment") return f !== "mp4" && f !== "gif";
     if (f === "gif") return playsIn() <= GIF_MAX_PLAYS;
     return true;
   }
   function formatDesc(f) {
-    if (x.what === "analysis") return "The analysis page's sections as plain text, to paste anywhere";
+    if (x.what === "analysis") return t("games.export.desc_analysis");
     const [a, b] = range();
     const plays = playsIn();
-    if (f === "mp4") return "The play screen with its animations · at least " + secs(plays * stepMs() + END_HOLD_MS) + " · up to " + plays + " plays";
-    if (f === "gif") return formatOk("gif") ? "Loops in any chat, no sound · at least " + secs(plays * stepMs()) : "Too long for a GIF (" + plays + " plays): pick a turn or a few turns";
-    if (f === "png") return x.what === "moment" ? "The board at this play, with its caption" : b > a ? "One image a turn: the board after its last play" : "The board after the turn's last play";
-    if (f === "yrp") {
-      if (x.what === "games") return "One file per game, sent together";
-      if (x.what === "moment") return "EDOPro replays always start at turn 1: this one plays up to this play and stops";
-      return b >= lastTurn() ? "Open it in EDOPro: Replay, pick the file, Start" : "EDOPro replays always start at turn 1: this one plays turns 1–" + b + " and stops";
+    if (f === "mp4") return t("games.export.desc_mp4", {least: secs(plays * stepMs() + END_HOLD_MS), plays});
+    if (f === "gif") {
+      return formatOk("gif") ? t("games.export.desc_gif", {least: secs(plays * stepMs())}) : t("games.export.desc_gif_long", {plays});
     }
-    return x.what === "games" ? "All " + x.ids.length + " games’ plays in one text" : "The plays as text, to paste anywhere";
+    if (f === "png") {
+      return x.what === "moment" ? t("games.export.desc_png_moment")
+        : b > a ? t("games.export.desc_png_turns") : t("games.export.desc_png_turn");
+    }
+    if (f === "yrp") {
+      if (x.what === "games") return t("games.export.desc_yrp_games");
+      if (x.what === "moment") return t("games.export.desc_yrp_moment");
+      return b >= lastTurn() ? t("games.export.desc_yrp_all") : t("games.export.desc_yrp_range", {b});
+    }
+    return x.what === "games" ? t("games.export.desc_txt_games", {n: x.ids.length}) : t("games.export.desc_txt");
   }
 
   // ---- render ----
   const row = (f) => {
     const on = x.as === f, ok = formatOk(f), F = FORMATS[f];
     return '<button class="gx-row' + (on ? " sel" : "") + '" role="radio" aria-checked="' + on + '" data-act="games:xpas" data-f="' + f + '"' + (ok ? "" : ' aria-disabled="true" disabled') + ">" +
-      '<span class="gx-ai" aria-hidden="true">' + F.tag + '</span><span class="gx-tx"><span class="gx-an">' + F.name + '</span><span class="gx-ad">' + esc(formatDesc(f)) + "</span></span>" +
+      '<span class="gx-ai" aria-hidden="true">' + F.tag + '</span><span class="gx-tx"><span class="gx-an">' + esc(t(F.name)) + '</span><span class="gx-ad">' + esc(formatDesc(f)) + "</span></span>" +
       '<span class="gx-radio' + (on ? " on" : "") + '" aria-hidden="true"></span></button>';
   };
-  const seg = (label, act, cur, opts) => '<div class="gx-seg" role="radiogroup" aria-label="' + label + '">' + opts.map(([k, l]) =>
+  const seg = (label, act, cur, opts) => '<div class="gx-seg" role="radiogroup" aria-label="' + esc(label) + '">' + opts.map(([k, l]) =>
     '<button role="radio" aria-checked="' + (cur === k) + '"' + (cur === k ? ' class="sel"' : "") + ' data-act="games:' + act + '" data-v="' + k + '">' + l + "</button>").join("") + "</div>";
-  const step = (which, v) => '<span class="gx-step"><button data-act="games:xpstep" data-w="' + which + '" data-d="-1" aria-label="' + which + " turn earlier" + '"' + (v <= 1 ? " disabled" : "") + ">‹</button><b>" + v +
-    '</b><button data-act="games:xpstep" data-w="' + which + '" data-d="1" aria-label="' + which + " turn later" + '"' + (v >= lastTurn() ? " disabled" : "") + ">›</button></span>";
+  const step = (which, v) => '<span class="gx-step"><button data-act="games:xpstep" data-w="' + which + '" data-d="-1" aria-label="' +
+    esc(t(which === "from" ? "games.export.step_from_earlier" : "games.export.step_to_earlier")) + '"' + (v <= 1 ? " disabled" : "") + ">‹</button><b>" + v +
+    '</b><button data-act="games:xpstep" data-w="' + which + '" data-d="1" aria-label="' +
+    esc(t(which === "from" ? "games.export.step_from_later" : "games.export.step_to_later")) + '"' + (v >= lastTurn() ? " disabled" : "") + ">›</button></span>";
 
   function sheet(inner, label) {
-    return '<div class="gm-scrim" data-act="games:xpclose"></div><div class="gm-sheet gx" role="dialog" aria-modal="true" aria-label="' + label + '" data-close="games:xpclose"><div class="grab"></div>' + inner + "</div>";
+    return '<div class="gm-scrim" data-act="games:xpclose"></div><div class="gm-sheet gx" role="dialog" aria-modal="true" aria-label="' + esc(label) + '" data-close="games:xpclose"><div class="grab"></div><div class="sh-body">' + inner + "</div></div>";
   }
 
   function jobHTML() {
     const j = x.job, F = FORMATS[x.as];
     if (j.error) {
-      const alt = x.as === "mp4" ? '<button class="ak-btn" data-act="games:xpas" data-f="gif">Make a GIF</button><button class="ak-btn" data-act="games:xpas" data-f="yrp">EDOPro replay</button>' : "";
-      return sheet('<h2>Export</h2><div class="ab-fail" role="alert"><b>' + esc(j.error.title) + "</b><br>" + esc(j.error.text) + "</div>" +
-        '<div class="gm-acts">' + alt + '<button class="ak-btn" data-act="games:xpback">Back</button></div>', "Export");
+      const alt = x.as === "mp4"
+        ? '<button class="ak-btn" data-act="games:xpas" data-f="gif">' + esc(t("games.export.alt_gif")) + '</button><button class="ak-btn" data-act="games:xpas" data-f="yrp">' + esc(t("games.export.alt_replay")) + "</button>"
+        : "";
+      return sheet("<h2>" + esc(t("games.export.title")) + '</h2><div class="ab-fail" role="alert"><b>' + esc(j.error.title) + "</b><br>" + esc(j.error.text) + "</div>" +
+        '<div class="gm-acts">' + alt + '<button class="ak-btn" data-act="games:xpback">' + esc(t("games.export.back")) + "</button></div>", t("games.export.title"));
     }
     if (j.files) {
       const total = j.files.reduce((s, f) => s + f.size, 0);
-      const names = j.files.length === 1 ? esc(j.files[0].name) : j.files.length + " files";
-      const copy = j.text != null ? '<button class="ak-btn" data-act="games:xpcopy">' + (j.copied ? "Copied" : "Copy text") + "</button>" : "";
-      return sheet("<h2>" + F.ready + '</h2><div class="gx-ready"><div class="gx-rn">' + names + '</div><div class="gm-note">' + esc([j.detail, sizeWord(total)].filter(Boolean).join(" · ")) + "</div></div>" +
+      const names = j.files.length === 1 ? esc(j.files[0].name) : esc(t("games.export.file_count", {n: j.files.length}));
+      const copy = j.text != null ? '<button class="ak-btn" data-act="games:xpcopy">' + esc(t(j.copied ? "games.export.copied" : "games.export.copy_text")) + "</button>" : "";
+      return sheet("<h2>" + esc(t(F.ready)) + '</h2><div class="gx-ready"><div class="gx-rn">' + names + '</div><div class="gm-note">' + esc([j.detail, sizeWord(total)].filter(Boolean).join(" · ")) + "</div></div>" +
         (j.shareError ? '<div class="ab-fail" role="alert">' + esc(j.shareError) + "</div>" : "") +
-        '<div class="gx-foot"><span class="gm-note">' + (typeof window !== "undefined" && window.DecklightShare ? "Opens Android’s share sheet: send it in a chat, or save it to Files or Drive." : "Saves to your downloads.") + "</span>" + copy +
-        '<button class="ak-btn pri" data-act="games:xpshare">' + (j.files.length > 1 ? "Share or save files" : "Share or save file") + "</button></div>" +
-        '<button class="ak-link gx-again" data-act="games:xpback">Export something else</button>', F.ready);
+        '<div class="gx-foot"><span class="gm-note">' + esc(t(typeof window !== "undefined" && window.DecklightShare ? "games.export.share_android" : "games.export.share_downloads")) + "</span>" + copy +
+        '<button class="ak-btn pri" data-act="games:xpshare">' + esc(t(j.files.length > 1 ? "games.export.share_files" : "games.export.share_file")) + "</button></div>" +
+        '<button class="ak-link gx-again" data-act="games:xpback">' + esc(t("games.export.again")) + "</button>", t(F.ready));
     }
     const p = j.total ? Math.round((100 * j.done) / j.total) : 0;
-    return sheet("<h2>Making the " + (x.as === "mp4" ? "video" : x.as === "gif" ? "GIF" : x.as === "png" ? "image" : "file") + "</h2>" +
-      '<div class="gx-prog" role="progressbar" aria-valuenow="' + (j.done || 0) + '" aria-valuemin="0" aria-valuemax="' + (j.total || 0) + '" aria-label="Plays drawn"><i style="width:' + p + '%"></i></div>' +
+    return sheet("<h2>" + esc(t(MAKING_KEYS[x.as] || "games.export.making_file")) + "</h2>" +
+      '<div class="gx-prog" role="progressbar" aria-valuenow="' + (j.done || 0) + '" aria-valuemin="0" aria-valuemax="' + (j.total || 0) + '" aria-label="' + esc(t("games.export.plays_drawn")) + '"><i style="width:' + p + '%"></i></div>' +
       '<p class="gm-note" role="status">' + esc(j.step || "") + "</p>" +
-      (x.as === "mp4" || x.as === "gif" || x.as === "png" ? '<p class="gm-note">The app plays the game in the play screen and records it. If you leave the app it pauses here and carries on when you come back.</p>' : "") +
-      '<div class="gx-foot"><span></span><button class="ak-btn" data-act="games:xpcancel">Cancel</button></div>', "Making the export");
+      (x.as === "mp4" || x.as === "gif" || x.as === "png" ? '<p class="gm-note">' + esc(t("games.export.recording_note")) + "</p>" : "") +
+      '<div class="gx-foot"><span></span><button class="ak-btn" data-act="games:xpcancel">' + esc(t("games.export.cancel")) + "</button></div>", t("games.export.making"));
   }
 
   function html() {
     if (!x) return "";
     if (x.job) return jobHTML();
     const one = x.what !== "games";
-    let h = "<h2>" + (one ? "Export" : "Export " + x.ids.length + " games") + "</h2>";
+    let h = "<h2>" + esc(one ? t("games.export.title") : t("games.export.title_n", {n: x.ids.length})) + "</h2>";
     if (one) {
-      const chips = x.what === "analysis" ? [["analysis", "Analysis"]]
-        : [["game", "Whole game · " + lastTurn() + " turns"]];
-      if (x.what !== "analysis" && x.turn) chips.push(["turn", "Turn " + x.turn]);
-      if (x.what !== "analysis") chips.push(["range", "Turns…"]);
-      if (x.what !== "analysis" && x.play) chips.push(["moment", "One play"]);
-      h += '<div class="gx-sec">What</div><div class="gx-chips" role="radiogroup" aria-label="What to export">' + chips.map(([k, l]) =>
+      const chips = x.what === "analysis" ? [["analysis", t("games.export.what_analysis")]]
+        : [["game", t("games.export.what_game", {n: lastTurn()})]];
+      if (x.what !== "analysis" && x.turn) chips.push(["turn", t("games.export.what_turn", {n: x.turn})]);
+      if (x.what !== "analysis") chips.push(["range", t("games.export.what_range")]);
+      if (x.what !== "analysis" && x.play) chips.push(["moment", t("games.export.what_moment")]);
+      h += '<div class="gx-sec">' + esc(t("games.export.what")) + '</div><div class="gx-chips" role="radiogroup" aria-label="' + esc(t("games.export.what_aria")) + '">' + chips.map(([k, l]) =>
         '<button role="radio" aria-checked="' + (x.what === k) + '"' + (x.what === k ? ' class="sel"' : "") + ' data-act="games:xpwhat" data-v="' + k + '">' + l + "</button>").join("") + "</div>";
-      if (x.what === "range") h += '<div class="gx-rng">From turn ' + step("from", x.from) + " to turn " + step("to", x.to) + "</div>";
-      if (x.what === "moment") h += '<p class="gm-note">Turn ' + esc(x.turn) + " · play " + (x.play.k + 1) + " of " + x.play.n + ": “" + esc(x.play.text) + "”. Move the replay to pick another play.</p>";
+      if (x.what === "range") h += '<div class="gx-rng">' + esc(t("games.export.range", {from: step("from", x.from), to: step("to", x.to)})) + "</div>";
+      if (x.what === "moment") h += '<p class="gm-note">' +
+        esc(t("games.export.moment_note", {turn: x.turn, k: x.play.k + 1, n: x.play.n, text: x.play.text})) + "</p>";
     }
-    h += '<div class="gx-sec">As</div><div role="radiogroup" aria-label="Format">' + Object.keys(FORMATS).filter((f) => one || formatOk(f)).map(row).join("") + "</div>";
+    // A seat record has no full record behind it, so the .yrpX option is left out (with a note) rather than shown off.
+    h += '<div class="gx-sec">' + esc(t("games.export.as")) + '</div><div role="radiogroup" aria-label="' + esc(t("games.export.format_aria")) + '">' +
+      Object.keys(FORMATS).filter((f) => !(x.seat && f === "yrp") && (one || formatOk(f))).map(row).join("") + "</div>";
+    if (x.seat) h += '<p class="gm-note">' + esc(t("games.export.seat_replay")) + "</p>";
     if (one && x.as !== "yrp" && x.as !== "txt") {
-      h += '<div class="gx-opt"><span>Opponent’s hand<span class="gx-ad">' + (x.reveal ? "Shown face up, as in the replay" : "As you saw it in the duel: face down until played") + "</span></span>" +
-        seg("Opponent hand", "xpreveal", x.reveal ? "1" : "0", [["0", "Hidden"], ["1", "Shown"]]) + "</div>";
+      h += '<div class="gx-opt"><span>' + esc(t("games.export.opp_hand")) + '<span class="gx-ad">' +
+        esc(t(x.reveal ? "games.export.opp_hand_shown" : "games.export.opp_hand_hidden")) + "</span></span>" +
+        seg(t("games.export.opp_hand_aria"), "xpreveal", x.reveal ? "1" : "0",
+          [["0", t("games.export.hidden")], ["1", t("games.export.shown")]]) + "</div>";
     }
-    if (one && (x.as === "mp4" || x.as === "gif")) h += '<div class="gx-opt"><span>Speed</span>' + seg("Speed", "xpspeed", x.speed, SPEEDS.map(([k, l]) => [k, l])) + "</div>";
-    if (x.as === "yrp") h += '<p class="gm-note">EDOPro replays hold both decks and every card drawn, like any EDOPro replay.</p>';
+    if (one && (x.as === "mp4" || x.as === "gif")) h += '<div class="gx-opt"><span>' + esc(t("games.export.speed")) + "</span>" +
+      seg(t("games.export.speed"), "xpspeed", x.speed, SPEEDS.map(([k, l]) => [k, t(l)])) + "</div>";
+    if (x.as === "yrp") h += '<p class="gm-note">' + esc(t("games.export.yrp_note")) + "</p>";
     if (x.read) {
       const total = Math.max(1, x.read.total || 0);
       const p = x.read.total ? Math.round((100 * x.read.done) / x.read.total) : 0;
-      h += '<div class="gx-prog" role="progressbar" aria-valuenow="' + (x.read.done || 0) + '" aria-valuemin="0" aria-valuemax="' + total + '" aria-label="Turns read"><i style="width:' + p + '%"></i></div>' +
+      h += '<div class="gx-prog" role="progressbar" aria-valuenow="' + (x.read.done || 0) + '" aria-valuemin="0" aria-valuemax="' + total + '" aria-label="' + esc(t("games.export.turns_read")) + '"><i style="width:' + p + '%"></i></div>' +
         '<p class="gm-note" role="status" aria-live="polite">' + esc(x.read.step || "") + "</p>";
     }
     if (x.readError) {
-      h += '<div class="ab-fail" role="alert">Could not read the analysis: ' + esc(x.readError) +
-        ' <button class="ak-btn" data-act="games:xpanalysis">Try again</button></div>';
+      h += '<div class="ab-fail" role="alert">' + esc(t("games.export.read_failed", {detail: x.readError})) +
+        ' <button class="ak-btn" data-act="games:xpanalysis">' + esc(t("games.export.try_again")) + "</button></div>";
     }
-    const note = x.as === "mp4" ? "Made on this phone. Keep the app open while it draws (it pauses if you leave)." : x.as === "gif" ? "Made on this phone." : "";
+    const note = x.as === "mp4" ? t("games.export.note_mp4") : x.as === "gif" ? t("games.export.note_gif") : "";
     const canMake = formatOk(x.as) && !x.read && !x.readError;
-    h += '<div class="gx-foot"><span class="gm-note">' + note + '</span><button class="ak-btn pri" data-act="games:xpmake"' + (canMake ? "" : " disabled") + ">" + FORMATS[x.as].verb + "</button></div>";
-    return sheet(h, "Export");
+    h += '<div class="gx-foot"><span class="gm-note">' + esc(note) + '</span><button class="ak-btn pri" data-act="games:xpmake"' + (canMake ? "" : " disabled") + ">" +
+      esc(t(FORMATS[x.as].verb)) + "</button></div>";
+    return sheet(h, t("games.export.title"));
   }
 
   // ---- making ----
@@ -210,7 +241,7 @@ export function exportSheet(ctx) {
   }
   function make() {
     const [a, b] = range();
-    const job = {done: 0, total: 0, step: "Replaying the game…"};
+    const job = {done: 0, total: 0, step: t("games.export.step_replaying")};
     x.job = job;
     if (x.what === "analysis") {
       // The page's words, not a second reading: the screen and the file carry the same strings. The text exists only
@@ -218,7 +249,7 @@ export function exportSheet(ctx) {
       if (x.read || x.readError || x.text == null) { x.job = null; return; }
       const bytes = new TextEncoder().encode(x.text);
       const clean = ("analysis " + x.ids[0]).replace(/[^\p{L}\p{N} .,_()-]/gu, "").replace(/\s+/g, " ").trim() || "analysis";
-      x.job = {files: [{name: clean + ".txt", mime: "text/plain", bytes, size: bytes.length}], detail: "plain text"};
+      x.job = {files: [{name: clean + ".txt", mime: "text/plain", bytes, size: bytes.length}], detail: t("games.export.detail_plain")};
       ctx.render();
       return;
     }
@@ -260,7 +291,7 @@ export function exportSheet(ctx) {
 
   function onReply(mkey, m) {
     if (!x || !x.job || +mkey !== x.req) return;
-    if (m.error) { fail("The export stopped", m.error + "."); return; }
+    if (m.error) { fail(t("games.export.stopped"), asText(m.error) + "."); return; }
     const r = m.result;
     if (r.files) {
       const files = r.files.map((f) => {
@@ -269,25 +300,26 @@ export function exportSheet(ctx) {
         for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
         return {name: f.name, mime: f.mime, bytes, size: bytes.length};
       });
-      x.job = {files, text: r.text != null ? r.text : null, detail: x.as === "yrp" ? (files.length > 1 ? files.length + " replays" : "EDOPro replay") : ""};
+      x.job = {files, text: r.text != null ? r.text : null,
+        detail: x.as === "yrp" ? (files.length > 1 ? t("games.export.detail_replays", {n: files.length}) : t("games.export.detail_replay")) : ""};
       ctx.render();
       return;
     }
-    draw(r).catch((e) => fail("The export stopped", String(e && e.message || e) + ". Try again; if it keeps failing, export the EDOPro replay or the text instead."));
+    draw(r).catch((e) => fail(t("games.export.stopped"), t("games.export.stopped_retry", {detail: String(e && e.message || e)})));
   }
 
   async function draw(r) {
     const job = x.job;
     const fs = r.frames || [];
-    if (!fs.length) throw new Error("no plays to draw in these turns");
+    if (!fs.length) throw new Error(t("games.export.err_no_plays"));
     const stops = fs.filter((f) => f.stop).length;
-    if (x.as === "gif" && stops > GIF_MAX_PLAYS) throw new Error(stops + " plays is too long for a GIF: pick a turn or a few turns");
+    if (x.as === "gif" && stops > GIF_MAX_PLAYS) throw new Error(t("games.export.err_gif_long", {n: stops}));
     const [a, b] = range();
-    const base = r.title + " " + r.day + (x.what === "game" ? "" : x.what === "moment" ? " - turn " + x.turn + " play " + (x.play.k + 1) : a === b ? " - turn " + a : " - turns " + a + "-" + b);
+    const base = asText(r.title) + " " + r.day + (x.what === "game" ? "" : x.what === "moment" ? " - turn " + x.turn + " play " + (x.play.k + 1) : a === b ? " - turn " + a : " - turns " + a + "-" + b);
     const clean = base.replace(/[^\p{L}\p{N} .,_()-]/gu, "").replace(/\s+/g, " ").trim() || "game";
     const [, , hold, slow] = speed();
-    const tick = (k, total) => { job.done = k; job.total = total; job.step = "Recording play " + k + " of " + total; ctx.render(); };
-    const player = new Player(document.body, {width: W, height: H, hidden: true, title: "Export"});
+    const tick = (k, total) => { job.done = k; job.total = total; job.step = t("games.export.step_recording", {k, total}); ctx.render(); };
+    const player = new Player(document.body, {width: W, height: H, hidden: true, title: t("games.export.title")});
     const live = () => x && x.job === job;
     try {
       await player.load(fs, {speed: "1"});
@@ -313,17 +345,18 @@ export function exportSheet(ctx) {
           files.push({name: clean + (pick.length > 1 ? " - turn " + fs[pick[k]].turn : "") + ".png", mime: "image/png", bytes, size: bytes.length});
           tick(k + 1, pick.length);
         }
-        x.job = {files, detail: files.length > 1 ? files.length + " images · 1080 × 1920" : "1080 × 1920"};
+        x.job = {files, detail: files.length > 1 ? t("games.export.detail_images", {n: files.length}) : "1080 × 1920"};
         ctx.render();
         return;
       }
-      // Video and GIF: the board at the start, then each frame's cue scenes sampled every TICK_MS and the board after
+      // Video and GIF: the board at the start, then each frame's cue scenes sampled once per frame and the board after
       // each play held for the speed's pause (the zone and target picks inside a play are not held).
       const scale = x.as === "mp4" ? 2 : 1;
       const out = x.as === "mp4" ? await videoOut(clean) : gifOut(clean);
       if (!out) return;
+      const frameMs = 1000 / out.fps;
       let ms = 0;
-      const emit = async (dur) => { const c = await player.snap(scale); await out.add(c, dur); ms += dur; };
+      const emit = async (dur) => { const c = await player.shot(scale); await out.add(c, dur); ms += dur; };
       tick(0, stops);
       let done = 0;
       await player.show(0, {cues: false});
@@ -333,11 +366,11 @@ export function exportSheet(ctx) {
         if (!live()) { out.cancel(); return; }
         const plan = await player.plan(i);
         for (let k = 0; k < plan.length; k++) {
-          const ticks = Math.max(1, Math.round((plan[k] * slow) / TICK_MS));
-          const steps = Math.min(ticks, CUE_SAMPLES);
-          for (let t = 0; t < steps; t++) {
-            await player.show(i, {cue: k, t: t / steps});
-            await emit(TICK_MS * (Math.floor((ticks * (t + 1)) / steps) - Math.floor((ticks * t) / steps)));
+          // One picture per video frame: a picture held for several frames inside a moving scene reads as stutter.
+          const ticks = Math.max(1, Math.round((plan[k] * slow) / frameMs));
+          for (let t = 0; t < ticks; t++) {
+            await player.show(i, {cue: k, t: t / ticks});
+            await emit(frameMs);
           }
         }
         if (fs[i].stop || i === fs.length - 1) {
@@ -361,6 +394,7 @@ export function exportSheet(ctx) {
     let last = null, lastMs = 0;
     const flush = () => { if (last) gif.add(last, lastMs); last = null; lastMs = 0; };
     return {
+      fps: GIF_FPS,
       async add(c, dur) {
         const px = c.getContext("2d").getImageData(0, 0, W, H).data;
         if (last && last.length === px.length && same(last, px)) { lastMs += dur; return; }
@@ -380,15 +414,17 @@ export function exportSheet(ctx) {
     return true;
   }
 
-  // MP4: a steady TICK_MS frame rate (players and chat apps expect one); a held board repeats (a few bytes a frame).
+  // MP4: frames on a grid of the encoder's frame rate; a held board is one frame that lasts as long as the hold (encoding the same picture
+  // again only cost time).
   async function videoOut(clean) {
     const cfg = await pickCodec();
     if (!cfg) {
-      fail("This phone cannot make MP4 video", "Its video encoder refused H.264 at " + W * 2 + " × " + H * 2 + " (WebCodecs). Make a GIF of a few turns instead, or export the EDOPro replay and record it there.");
+      fail(t("games.export.mp4_title"), t("games.export.mp4_text", {w: W * 2, h: H * 2}));
       return null;
     }
+    const fps = cfg.framerate;
     const samples = [];
-    let avcC = null, encErr = null, t = 0, frame = 0;
+    let avcC = null, encErr = null, frame = 0, nextKey = 0;
     const enc = new VideoEncoder({
       output: (chunk, md) => {
         if (md && md.decoderConfig && md.decoderConfig.description && !avcC) avcC = new Uint8Array(md.decoderConfig.description.slice ? md.decoderConfig.description.slice(0) : md.decoderConfig.description);
@@ -400,25 +436,29 @@ export function exportSheet(ctx) {
     });
     enc.configure(cfg);
     return {
+      fps,
       async add(c, dur) {
         if (encErr) throw encErr;
-        for (let k = 0, reps = Math.max(1, Math.round(dur / TICK_MS)); k < reps; k++) {
-          const vf = new VideoFrame(c, {timestamp: t * 1000, duration: TICK_MS * 1000});
-          enc.encode(vf, {keyFrame: frame % 50 === 0});
-          vf.close();
-          t += TICK_MS;
-          frame++;
-          while (enc.encodeQueueSize > 4) await new Promise((res) => setTimeout(res, 10));
-        }
+        const n = Math.max(1, Math.round((dur * fps) / 1000));
+        const vf = new VideoFrame(c, {timestamp: Math.round((frame * 1e6) / fps), duration: Math.round((n * 1e6) / fps)});
+        const key = frame >= nextKey;
+        if (key) nextKey = frame + KEY_EVERY_S * fps;
+        enc.encode(vf, {keyFrame: key});
+        vf.close();
+        frame += n;
+        while (enc.encodeQueueSize > 4) await new Promise((res) => setTimeout(res, 5));
       },
       cancel() { try { enc.close(); } catch (e) { /* closed */ } },
       async done() {
         await enc.flush();
         enc.close();
         if (encErr) throw encErr;
-        if (!avcC) throw new Error("the video encoder gave no H.264 configuration");
+        if (!avcC) throw new Error(t("games.export.err_no_avcc"));
         samples.sort((p, q) => p.ts - q.ts);
-        const bytes = muxMp4({width: W * 2, height: H * 2, avcC, samples: samples.map((s) => ({data: s.data, key: s.key, dur: TICK_MS}))});
+        // Each frame lasts until the next one starts (in grid frames, 1000 timescale units each).
+        const at = samples.map((s) => Math.round((s.ts * fps) / 1e6));
+        const bytes = muxMp4({width: W * 2, height: H * 2, avcC, timescale: 1000 * fps,
+          samples: samples.map((s, i) => ({data: s.data, key: s.key, dur: 1000 * ((i + 1 < at.length ? at[i + 1] : frame) - at[i])}))});
         return {file: {name: clean + ".mp4", mime: "video/mp4", bytes, size: bytes.length}, size: W * 2 + " × " + H * 2};
       },
     };
@@ -445,12 +485,12 @@ export function exportSheet(ctx) {
         const mimes = [...new Set(j.files.map((f) => f.mime))];
         err(B.send(JSON.stringify(j.files.map((f) => f.name)), mimes.length === 1 ? mimes[0] : "*/*"));
       } catch (e) {
-        j.shareError = "Could not open the share sheet: " + (e.message || e) + ". Try again; if it keeps failing, restart the app.";
+        j.shareError = t("games.export.err_share", {detail: e.message || e});
       }
       return;
     }
     if (B && typeof B.shareYdk === "function") {
-      j.shareError = "This version of the app can only share decks: update the app to share exports.";
+      j.shareError = t("games.export.err_old_app");
       return;
     }
     // A browser: one download per file, spaced out (Chrome drops a burst of downloads from one click).
@@ -484,8 +524,8 @@ export function exportSheet(ctx) {
     else if (a === "xpcancel" || a === "xpback") x.job = null;
     else if (a === "xpshare") share();
     else if (a === "xpcopy") {
-      const t = x.job && x.job.text;
-      if (t != null && navigator.clipboard) navigator.clipboard.writeText(t).then(() => { if (x && x.job) { x.job.copied = true; ctx.render(); } }, () => { x.job.shareError = "Could not copy: share the file instead."; ctx.render(); });
+      const text = x.job && x.job.text;
+      if (text != null && navigator.clipboard) navigator.clipboard.writeText(text).then(() => { if (x && x.job) { x.job.copied = true; ctx.render(); } }, () => { x.job.shareError = t("games.export.err_copy"); ctx.render(); });
     }
   }
 
@@ -494,6 +534,6 @@ export function exportSheet(ctx) {
     get isOpen() { return !!x; },
     close() { if (!x) return false; act("xpclose"); return true; },
     // The socket came back: a reply asked on the old one is lost.
-    enter() { if (x && x.job && !x.job.files && !x.job.error && !x.job.total) fail("The export stopped", "the connection to the app's server dropped. Make it again."); },
+    enter() { if (x && x.job && !x.job.files && !x.job.error && !x.job.total) fail(t("games.export.stopped"), t("games.export.err_connection")); },
   };
 }

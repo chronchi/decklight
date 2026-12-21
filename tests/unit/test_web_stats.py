@@ -101,8 +101,10 @@ def test_web_stats_fixture(engine):
     for e in msg["opp_seen"]:
         assert e["code"] in public, f"opp_seen {e} was never public"
 
-    # chart + ledger shape
-    assert msg["chart_labels"][0] == "T1" and msg["chart_labels"][-1] == "now"
+    # chart + ledger shape (labels are messages: text + msg/args, schema §5.1)
+    assert msg["chart_labels"][0]["text"] == "T1" and msg["chart_labels"][-1]["text"] == "now"
+    assert msg["chart_labels"][0]["msg"] == "view.stats.chart_turn"
+    assert msg["chart_labels"][-1]["msg"] == "view.stats.chart_now"
     assert len(msg["moments"]) <= 5
     assert msg["ledger"]["you"]["hand"] == len(view["you"]["hand"])
 

@@ -298,6 +298,8 @@ pub struct DeckSource {
 /// entries load, and unknown future fields can be added the same way.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct EntryMeta {
+    #[serde(default = "default_banlist_id")]
+    pub banlist_id: String,
     pub name: String,
     #[serde(default)]
     pub updated: String,
@@ -320,6 +322,10 @@ pub struct EntryMeta {
     pub sources: Vec<DeckSource>,
 }
 
+fn default_banlist_id() -> String {
+    "tcg".into()
+}
+
 impl Default for EntryMeta {
     fn default() -> Self {
         EntryMeta {
@@ -328,6 +334,7 @@ impl Default for EntryMeta {
             cover: None,
             rev: 0,
             state: State::Ready,
+            banlist_id: default_banlist_id(),
             op: None,
             ops: Vec::new(),
             sources: Vec::new(),
@@ -633,6 +640,7 @@ impl DeckStore {
             cover: None,
             rev: 0,
             state: State::Ready,
+            banlist_id: default_banlist_id(),
             op: None,
             ops: Vec::new(),
             sources: Vec::new(),
@@ -841,6 +849,30 @@ impl DeckStore {
         sources: &[DeckSource],
         op: Option<&str>,
     ) -> Result<Record, StoreError> {
+        self.create_record(name, deck, cover, state, sources, op, None)
+    }
+
+    pub fn create_with_banlist(
+        &self,
+        name: &str,
+        deck: &Deck,
+        cover: Option<u32>,
+        banlist_id: &str,
+    ) -> Result<Record, StoreError> {
+        self.create_record(name, deck, cover, State::Draft, &[], None, Some(banlist_id))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn create_record(
+        &self,
+        name: &str,
+        deck: &Deck,
+        cover: Option<u32>,
+        state: State,
+        sources: &[DeckSource],
+        op: Option<&str>,
+        banlist_id: Option<&str>,
+    ) -> Result<Record, StoreError> {
         let _held = self.acquire()?;
         let mut index = self.recovered_index()?;
         Self::check_size(deck)?;
@@ -871,6 +903,7 @@ impl DeckStore {
             op: None,
             ops: Vec::new(),
             sources: sources.to_vec(),
+            banlist_id: banlist_id.map(str::to_string).unwrap_or_else(default_banlist_id),
         };
         if let Some(op) = op {
             remember(&mut meta, OpRecord { id: op.to_string(), fingerprint, rev: 1 });
@@ -899,13 +932,28 @@ impl DeckStore {
         op: Option<&str>,
         check: &dyn Fn(&Deck) -> Result<(), Vec<String>>,
     ) -> Result<Record, StoreError> {
+        self.update_with_banlist(id, base_rev, name, deck, cover, op, check, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_with_banlist(
+        &self,
+        id: &str,
+        base_rev: u64,
+        name: Option<&str>,
+        deck: &Deck,
+        cover: Cover,
+        op: Option<&str>,
+        check: &dyn Fn(&Deck) -> Result<(), Vec<String>>,
+        banlist_id: Option<&str>,
+    ) -> Result<Record, StoreError> {
         let _held = self.acquire()?;
         let mut index = self.recovered_index()?;
         Self::check_size(deck)?;
         let current = self
             .lookup_id(&index, id)?
             .ok_or_else(|| StoreError::NotFound { key: id.to_string() })?;
-        let fingerprint = digest(&json!({
+        let mut change = json!({
             "kind": "update",
             "id": id,
             "name": name,
@@ -913,7 +961,11 @@ impl DeckStore {
             "extra": &deck.extra,
             "side": &deck.side,
             "cover": match cover { Cover::Keep => json!("keep"), Cover::Clear => json!("clear"), Cover::Set(c) => json!(c) },
-        }));
+        });
+        if let Some(banlist_id) = banlist_id {
+            change["banlist_id"] = json!(banlist_id);
+        }
+        let fingerprint = digest(&change);
         if let Some(op) = op
             && let Some(prev) = remembered(&current.meta, op)
         {
@@ -947,6 +999,7 @@ impl DeckStore {
             op: current.meta.op.clone(),
             ops: current.meta.ops.clone(),
             sources: current.meta.sources.clone(),
+            banlist_id: banlist_id.map(str::to_string).unwrap_or_else(|| current.meta.banlist_id.clone()),
         };
         if let Some(op) = op {
             remember(&mut meta, OpRecord { id: op.to_string(), fingerprint, rev });
@@ -1007,6 +1060,7 @@ impl DeckStore {
             op: current.meta.op.clone(),
             ops: current.meta.ops.clone(),
             sources: current.meta.sources.clone(),
+            banlist_id: current.meta.banlist_id.clone(),
         };
         if let Some(op) = op {
             remember(&mut meta, OpRecord { id: op.to_string(), fingerprint, rev });
@@ -1112,6 +1166,32 @@ mod tests {
         let before = std::fs::read(store.index_path()).unwrap();
         let _ = store.list().unwrap();
         assert_eq!(std::fs::read(store.index_path()).unwrap(), before);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn banlist_selection_is_revisioned_and_survives_other_edits() {
+        let (root, store) = store("banlist-selection");
+        let cards = deck(vec![7], vec![], vec![]);
+        let created = store.create("Deck", &cards, None, None).unwrap();
+        assert_eq!(created.meta.banlist_id, "tcg");
+        let id = &created.id;
+        let picked = store.update_with_banlist(
+            id, created.meta.rev, None, &cards, Cover::Keep, Some("pick-goat"), &valid, Some("goat"),
+        ).unwrap();
+        assert_eq!(picked.meta.rev, created.meta.rev + 1);
+        assert_eq!(picked.meta.banlist_id, "goat");
+        assert!(matches!(
+            store.update_with_banlist(id, created.meta.rev, None, &cards, Cover::Keep, None, &valid, Some("ocg")),
+            Err(StoreError::Stale { .. })
+        ));
+        assert!(matches!(
+            store.update_with_banlist(id, created.meta.rev, None, &cards, Cover::Keep, Some("pick-goat"), &valid, Some("ocg")),
+            Err(StoreError::OpConflict { .. })
+        ));
+        let edited = store.update(id, picked.meta.rev, Some("Renamed"), &cards, Cover::Keep, None, &valid).unwrap();
+        store.set_state(id, edited.meta.rev, State::Ready, None, &valid).unwrap();
+        assert_eq!(DeckStore::at(store.dir()).get(id).unwrap().meta.banlist_id, "goat");
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1244,6 +1324,7 @@ mod tests {
         let created = store.create("Deck", &deck(vec![1], vec![], vec![]), None, None).unwrap();
         let next = EntryMeta {
             name: "Recovered".to_string(),
+            banlist_id: default_banlist_id(),
             updated: "2030-01-01T00:00:00".to_string(),
             cover: None,
             rev: 2,

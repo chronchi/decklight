@@ -4,48 +4,55 @@
 // comes from the server's ask_data (rust/crates/decklight-server/src/ask/games.rs: the same reads as the replay, bot_view and
 // my_stats tools) and ask_frames (the boards); the blocks are the chat's (../ask/blocks.js) under `games:` actions.
 import {esc} from "../../render/card.js";
-import {reviewPanelHTML, MARK_META} from "../../render/stats.js";
+import {reviewPanelHTML, MARK_META, MARK_ORDER, markInfo, markKey, markWord, markCount} from "../../render/stats.js";
 import {gameHTML, seqHTML, stepSeqs, seqAct, botHTML, grade, miniCard, phaseName, keyTurnsHTML, terminationText, playNumbers, cardRowHTML, stillHTML, decisionOptionName, KEY_WORDS} from "../ask/blocks.js";
 import {logHTML} from "../../render/log.js";
 import {retryStill} from "../../lib/stills.js";
 import {exportSheet, SHARE} from "./export.js";
 import {watchView} from "./watch.js";
 import {morph} from "../../render/morph.js";
+import {asText, fieldText, fmtDate, fmtNum, t} from "../../lib/i18n.js";
+import {createFlow} from "../storage/flow.js";
+import {reportCardHTML} from "../storage/sheet.js";
 
-const FILTERS = [["all", "All"], ["bot", "Bot"], ["people", "People"], ["practice", "Practice"]];
+const FILTERS = [["all", "games.filter_all"], ["hosted", "games.filter_hosted"], ["bot", "games.filter_bot"], ["people", "games.filter_people"], ["practice", "games.filter_practice"]];
 const PAGE = 30;
 // The most rows the analysis tools return for one list (analysis.rs MAX_ROWS): the page asks for a turn's own
 // count so a long turn is shown whole, never above this.
 const MAX_ROWS = 2000;
 const ANALYSIS_PAGE = 12;
-const ANALYSIS_SECTIONS = [["overview", "Overview"], ["turns", "Turns"], ["stats", "Stats"], ["review", "Review"]];
+const ANALYSIS_SECTIONS = [["overview", "games.sec_overview"], ["turns", "games.sec_turns"], ["stats", "games.sec_stats"], ["review", "games.sec_review"]];
 // Zone and position choices: listed under a turn only on request (or when the check marked them).
 const MINOR = new Set(["place", "position"]);
 const STEP_MS = 1600;
 const SAMPLES_KEY = "ygo-games-samples";
 const KEY = "games:";      // ask_data keys
 const FKEY = "games|";     // ask_frames keys (the Ask tab keeps its own)
+// C21/C22: error frames carry a Text object; an old string is the Phase 0 fallback.
+const noTurnError = (e) => (typeof e === "string" ? e.includes("no decisions") : !!e && e.msg === "ask.analysis.err.no_turn");
+const stoppedError = (e) => (typeof e === "string" ? e === "stopped" : !!e && e.msg === "server.export.err.stopped");
 const ICO = (d) => '<svg class="ak-ico" viewBox="0 0 24 24" aria-hidden="true">' + d + "</svg>";
 const TRASH = ICO('<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/>'), TICK = ICO('<path d="m6 12.5 4 4 8-9"/>');
 const SEARCH_MS = 250;
 const PLAYI = ICO('<path d="M8 5.5v13l10-6.5z"/>'), CHECKI = ICO('<circle cx="11" cy="11" r="6"/><path d="m15.5 15.5 4 4M8.5 11l2 2 3.5-4"/>');
 const ASKI = ICO('<path d="M5 6h14v9H10l-4 3.5V15H5z"/>');
 const ANALYSI = ICO('<path d="M4 19V5M4 19h16M8 16v-5M12 16V8M16 16v-3"/>');const BACK = ICO('<path d="m14.5 6-6 6 6 6"/>'), CH = ICO('<path d="m9.5 6 6 6-6 6"/>'), CD = ICO('<path d="m6 9.5 6 6 6-6"/>');
+const STAR = ICO('<path d="M12 3.6l2.5 5.1 5.6.8-4 3.9.9 5.6-5-2.6-5 2.6.9-5.6-4-3.9 5.6-.8z"/>');
 
 function ago(when) {
-  const t = Date.parse(when);
-  if (!isFinite(t)) return "";
-  const s = (Date.now() - t) / 1000;
-  if (s < 90) return "just now";
-  if (s < 3600) return Math.round(s / 60) + " min ago";
-  if (s < 86400) return Math.round(s / 3600) + " h ago";
-  if (s < 172800) return "yesterday";
-  return new Date(t).toLocaleDateString(undefined, {month: "short", day: "numeric"});
+  const ms = Date.parse(when);
+  if (!isFinite(ms)) return "";
+  const s = (Date.now() - ms) / 1000;
+  if (s < 90) return t("games.ago_now");
+  if (s < 3600) return t("games.ago_min", {n: Math.round(s / 60)});
+  if (s < 86400) return t("games.ago_hours", {n: Math.round(s / 3600)});
+  if (s < 172800) return t("games.ago_yesterday");
+  return fmtDate(ms, {month: "short", day: "numeric"});
 }
-const went = (w) => (w === "first" ? "went 1st" : w === "second" ? "went 2nd" : "");
-const vs = (g) => (g.your_deck || "Your deck") + " vs " + (g.opponent_deck || "opponent");
-const kindWord = (g) => (g.kind === "practice" ? "Practice" : g.kind === "puzzle" ? "Puzzle" : "Duel");
-const oppWord = (g) => (g.opponent === "remote" ? "Multiplayer" : "Bot");
+const went = (w) => (w === "first" ? t("games.went_first") : w === "second" ? t("games.went_second") : "");
+const vs = (g) => t("games.vs", {you: g.your_deck || t("games.your_deck"), them: g.opponent_deck || t("games.opponent")});
+const kindWord = (g) => t(g.kind === "practice" ? "games.kind_practice" : g.kind === "puzzle" ? "games.kind_puzzle" : "games.kind_duel");
+const oppWord = (g) => t(g.opponent === "remote" ? "games.kind_multiplayer" : "games.kind_bot");
 const lostPp = (d) => "−" + Math.abs(Math.round(d));
 
 // The review's model key is a 64-character sha256 (rust/crates/decklight-server/src/server.rs review_model_key). A
@@ -93,10 +100,22 @@ export function gamesFeature(ctx) {
     qInput: "",          // the search box as typed (applied after a pause)
     selecting: false,    // Select mode: rows tick instead of opening
     sel: new Set(),      // ticked game ids
-    confirm: false,      // the "Delete N games?" dialog is open
-    del: null,           // {pending} | {error} | {deleted} for the last delete; {pending} | {error} for Select all
-    all: null,
+    selAll: false,       // the whole current filter is selected (the preview expands it server-side)
+    flowReport: null,    // {report, kind} from the shared preview/confirm flow
+    keepError: null,     // a refused star/unstar ({msg} or a string)
   };
+  // The shared delete flow (docs/plans/2026-12-11-storage.md §4): preview -> reviewed confirm -> report.
+  const flow = createFlow({
+    send: (m) => { if (!ctx.mock) ctx.send(m); },
+    onDone(report, kind) {
+      st.flowReport = {report, kind};
+      st.sel.clear();
+      st.selAll = false;
+      st.selecting = false;
+      st.list.clear();
+      focusSoon(".gm-done");
+    },
+  });
   let qTimer = 0, seq = 0;
   const xp = exportSheet({send: (m) => ctx.send(m), render: () => ctx.render(), mock: ctx.mock});
   // Watch (watch.js) sits over every tab; its Export opens the sheet inside Watch's own layer.
@@ -117,6 +136,25 @@ export function gamesFeature(ctx) {
   }
   const listNow = () => data(st.list, st.filter + ":" + st.limit + ":" + st.q, "list", {filter: st.filter, limit: st.limit, q: st.q});
   const pageOf = (id) => data(st.pages, id, "game", {record: id});
+  // A game row the open screen already holds (the list carries `starred`; a page does not).
+  function gameById(id) {
+    for (const L of st.list.values()) {
+      const g = L && L.games && L.games.find((x) => String(x.id) === String(id));
+      if (g) return g;
+    }
+    return null;
+  }
+  // The star shown in Games and Watch (game_keep). Games Select offers the batch form; a single id is the same call.
+  function keep(ids, starred) {
+    if (!ids || !ids.length) return;
+    st.keepError = null;
+    send({t: "game_keep", args: {ids, keep: !!starred}, req: "games:keep:" + (++seq)});
+  }
+  // Watch shows the same star as its row (the list row carries `starred`).
+  function watchOptions(id) {
+    const g = gameById(id);
+    return {starred: !!(g && g.starred), onKeep: (next) => keep([id], next)};
+  }
   function frames(key, req) {
     if (!st.frames.has(key)) {
       st.frames.set(key, {pending: true});
@@ -127,7 +165,7 @@ export function gamesFeature(ctx) {
   // One read of the analysis page: ask_data `what: "analysis"` runs the Ask tool named `tool` on this game (the page
   // and the model read one JSON). Replies land in st.am under `sub`.
   function anReq(sub, tool, extra) {
-    if (!st.analysis) return {error: "the analysis page is closed"};
+    if (!st.analysis) return {error: t("games.err_analysis_closed")};
     if (st.am.has(sub)) return st.am.get(sub);
     st.am.set(sub, {pending: true});
     send({t: "ask_data", key: KEY + "analysis:" + sub, what: "analysis",
@@ -155,7 +193,7 @@ export function gamesFeature(ctx) {
   // A saved game's review is its own ask (`what: "review"`), not an Analysis tool: it runs the same estimator as the
   // live review and reports progress/cancel. Asked once per game; a retry deletes the entry first.
   function reviewReq(id) {
-    if (!st.analysis) return {error: "the analysis page is closed"};
+    if (!st.analysis) return {error: t("games.err_analysis_closed")};
     const cur = st.reviews.get(id);
     if (!cur || cur.cached === false || cur.cachedRead) {
       st.reviews.set(id, {pending: true});
@@ -166,7 +204,7 @@ export function gamesFeature(ctx) {
   // The Turns timeline reads a cached review only (`cached: true`): opening Turns never starts the estimator. A
   // `{cached: false}` entry is the gate; reviewReq (Review button or the Review section) replaces it with the real ask.
   function reviewCachedReq(id) {
-    if (!st.analysis) return {error: "the analysis page is closed"};
+    if (!st.analysis) return {error: t("games.err_analysis_closed")};
     if (!st.reviews.has(id)) {
       st.reviews.set(id, {pending: true, cachedRead: true});
       send({t: "ask_data", key: KEY + "reviewcached:" + id, what: "review", args: {record: id, cached: true}});
@@ -182,7 +220,7 @@ export function gamesFeature(ctx) {
   const decisionsReq = (id, turn, count) => anReq("d:" + id + ":" + turn, "decisions", {turn, limit: capRows(count), options_limit: MAX_ROWS});
   // The turns after the first 20, in the ranges "Show N more turns" reads (also the page's own list).
   function turnsRangeReq(id, from, limit) {
-    if (!st.analysis) return {error: "the analysis page is closed"};
+    if (!st.analysis) return {error: t("games.err_analysis_closed")};
     st.analysis.ranges = st.analysis.ranges || [];
     if (!st.analysis.ranges.includes(from)) st.analysis.ranges.push(from);
     return anReq("r:" + id + ":" + from, "timeline", {from_turn: from, to_turn: limit, limit: MAX_ROWS});
@@ -214,6 +252,20 @@ export function gamesFeature(ctx) {
 
   // ---- server messages ------------------------------------------------------------------------------------------
   function onMessage(m) {
+    if (m && m.t === "game_keep") {
+      if (m.error) st.keepError = m.error;
+      else if (m.result) {
+        const ids = new Set(m.result.ids || []);
+        const starred = !!m.result.starred;
+        for (const L of st.list.values()) {
+          if (!L || !L.games) continue;
+          for (const g of L.games) if (ids.has(g.id)) g.starred = starred;
+        }
+      }
+      ctx.render();
+      return true;
+    }
+    if (flow.onMessage(m)) { ctx.render(); return true; }
     if (!m || typeof m.key !== "string") return false;
     if ((m.t === "ask_frames" || m.t === "ask_frames_pending") && m.key.startsWith(FKEY)) {
       if (m.t === "ask_frames") st.frames.set(m.key, m.error ? {error: m.error} : m);
@@ -225,7 +277,6 @@ export function gamesFeature(ctx) {
     const rest = m.key.slice(KEY.length);
     const what = rest.slice(0, rest.indexOf(":"));
     const mkey = rest.slice(what.length + 1);
-    if (what === "ids" || what === "delete") { onSelectReply(what, mkey, m); ctx.render(); return true; }
     if (what === "export") { xp.onReply(mkey, m); ctx.render(); return true; }
     if (what === "watch") { wv.onReply(mkey, m); ctx.render(); return true; }
     // A cached read has its own key: its reply fills the entry only while nothing else (a real Review) replaced it.
@@ -245,7 +296,7 @@ export function gamesFeature(ctx) {
         const cur = st.reviews.get(mkey);
         st.reviews.set(mkey, Object.assign(cur && cur.canceling ? {canceling: true} : {}, {progress: m.progress}));
       }
-      else if (m.error === "stopped") st.reviews.set(mkey, {stopped: true});
+      else if (stoppedError(m.error)) st.reviews.set(mkey, {stopped: true});
       else st.reviews.set(mkey, m.error ? {error: m.error} : (m.data !== undefined ? m.data : m.result));
       ctx.render();
       return true;
@@ -274,155 +325,132 @@ export function gamesFeature(ctx) {
     return true;
   }
 
-  // Replies to Select all (ids) and Delete; only the latest request of each counts.
-  function onSelectReply(what, mkey, m) {
-    if (mkey !== String(seq)) return;
-    if (what === "ids") {
-      if (m.error) st.all = {error: m.error};
-      else { st.all = null; st.sel = new Set(m.result.ids); }
-      return;
-    }
-    // A delete that stopped midway may have deleted some: the list is asked again and the ticks cleared.
-    if (m.error) { st.del = {error: m.error}; st.confirm = false; st.sel.clear(); st.list.clear(); return; }
-    for (const id of st.sel) { st.pages.delete(id); st.checks.delete(id); }
-    st.del = {deleted: m.result.deleted};
-    st.sel.clear();
-    st.selecting = false;
-    st.confirm = false;
-    st.list.clear();
-    focusSoon(".gm-done");
-  }
-  function ask(what, args) {
-    seq += 1;
-    ctx.send({t: "ask_data", key: KEY + what + ":" + seq, what, args});
-  }
-
   // ---- the list -------------------------------------------------------------------------------------------------
-  const errHTML = (e, act, what) => '<div class="ab-fail" role="alert">Could not load ' + what + ": " + esc(e) +
-    ' <button class="ak-btn" data-act="games:' + act + '">Try again</button></div>';
+  const errHTML = (e, act, what) => '<div class="ab-fail" role="alert">' + esc(t("games.load_failed", {what})) + ": " + esc(asText(e)) +
+    ' <button class="ak-btn" data-act="games:' + act + '">' + esc(t("games.try_again")) + "</button></div>";
   const waitHTML = (t) => '<div class="ab-wait" role="status">' + t + "</div>";
 
   function row(g, sample) {
-    const res = sample ? ["SAMPLE", "s"] : g.result === "you won" ? ["WON", "w"] : g.result === "you lost" ? ["LOST", "l"] : ["—", "u"];
-    const meta = sample ? ["Bot vs bot", g.turns + " turns", went(g.you_went)]
-      : [oppWord(g), kindWord(g), g.turns + " turns", went(g.you_went), ago(g.when)];
-    const tag = !sample && g.kind === "practice" && st.filter !== "practice" ? '<span class="gm-tag">PRACTICE</span>' : "";
-    const label = esc((sample ? "Sample game: " : res[0] + ": ") + vs(g) + ", " + meta.filter(Boolean).join(", "));
+    const res = sample ? [t("games.res_sample"), "s"] : g.result === "you won" ? [t("games.res_won"), "w"]
+      : g.result === "you lost" ? [t("games.res_lost"), "l"] : ["—", "u"];
+    const meta = sample ? [t("games.bot_vs_bot"), t("games.turns", {n: g.turns}), went(g.you_went)]
+      : [g.you_went === "hosted" ? t("games.filter_hosted") : oppWord(g), kindWord(g), t("games.turns", {n: g.turns}), went(g.you_went), ago(g.when)].filter(Boolean);
+    const tag = !sample && g.kind === "practice" && st.filter !== "practice"
+      ? '<span class="gm-tag">' + esc(t("games.practice_tag")) + "</span>" : "";
+    const keep = !sample && g.starred ? '<span class="gm-keep" title="' + esc(t("storage.kept")) + '">' + STAR + "</span>" : "";
+    const summary = vs(g) + ", " + meta.filter(Boolean).join(", ");
+    const label = esc(sample ? t("games.row_sample_aria", {summary}) : t("games.row_aria", {result: res[0], summary}));
     // Select mode: the row ticks (a toggle button) instead of opening the game.
-    const on = st.selecting && st.sel.has(g.id);
+    const on = st.selecting && (st.selAll || st.sel.has(g.id));
     const head = st.selecting && !sample
       ? '<button class="gm-row gm-pick' + (on ? " sel" : "") + '" data-act="games:tick" data-id="' + esc(g.id) + '" aria-pressed="' + on + '" aria-label="' + label + '">' +
         '<span class="gm-cb" aria-hidden="true">' + (on ? TICK : "") + "</span>"
       : '<button class="gm-row' + (String(g.id) === String(st.game) ? " cur" : "") + '" data-act="games:open"' + (sample ? "" : ' data-hold="games:hold"') +
         ' data-id="' + esc(g.id) + '" aria-label="' + label + '"' + (String(g.id) === String(st.game) ? ' aria-current="true"' : "") + ">";
-    return head + '<span class="gm-res gm-' + res[1] + '" aria-hidden="true">' + res[0] + '</span><span class="gm-tx"><span class="gm-ti">' + esc(vs(g)) + tag +
+    return head + '<span class="gm-res gm-' + res[1] + '" aria-hidden="true">' + res[0] + '</span><span class="gm-tx"><span class="gm-ti">' + esc(vs(g)) + tag + keep +
       '</span><span class="gm-mi">' + esc(meta.filter(Boolean).join(" · ")) + "</span></span>" + lpMini(g.lp) + "</button>";
   }
-  function statRow(label, t, odds) {
-    const pct = t.win_rate == null ? 0 : t.win_rate;
-    return '<div class="gm-sr"><span>' + esc(label) + '</span><span class="gm-n">' + t.wins + "–" + t.losses + '</span><span class="gm-bar" role="img" aria-label="' +
-      (t.win_rate == null ? "no decided games" : pct + "% won") + '"><i style="width:' + pct + '%"></i></span></div>';
+  function statRow(label, row) {
+    const pct = row.win_rate == null ? 0 : row.win_rate;
+    return '<div class="gm-sr"><span>' + esc(label) + '</span><span class="gm-n">' + row.wins + "–" + row.losses + '</span><span class="gm-bar" role="img" aria-label="' +
+      esc(row.win_rate == null ? t("games.no_decided") : t("games.pct_won", {pct})) + '"><i style="width:' + pct + '%"></i></span></div>';
   }
   function statsHTML(s) {
-    const t = s.total || {};
-    const kind = st.filter === "practice" ? "practice games" : "practice and samples not counted";
-    let h = '<div class="gm-stat"><div class="gm-big"><b>' + (t.wins || 0) + "–" + (t.losses || 0) + "</b><span>" +
-      esc([t.win_rate != null ? t.win_rate + "% won" : "", "last " + s.days + " days", kind].filter(Boolean).join(" · ")) + "</span></div>";
+    const total = s.total || {};
+    const kind = t(st.filter === "practice" ? "games.kind_practice_games" : "games.not_counted");
+    let h = '<div class="gm-stat"><div class="gm-big"><b>' + (total.wins || 0) + "–" + (total.losses || 0) + "</b><span>" +
+      esc([total.win_rate != null ? t("games.pct_won", {pct: total.win_rate}) : "", t("games.last_days", {n: s.days}), kind].filter(Boolean).join(" · ")) + "</span></div>";
     const group = (title, rows, name) => {
       const r = (rows || []).filter((x) => x.games > 0).sort((a, b) => b.games - a.games).slice(0, 5);
       if (!r.length) return "";
       return '<div class="gm-sub">' + title + "</div>" + r.map((x) => statRow(name(x.key), x)).join("");
     };
-    h += group("Turn order", s.first, (k) => (k === "first" ? "Going first" : k === "second" ? "Going second" : "Not known"));
-    h += group("Your decks", s.deck, (k) => k);
-    h += group("Opponents", s.opponent_deck, (k) => k);
+    h += group(t("games.group_turn_order"), s.first, (k) => t(k === "first" ? "games.going_first" : k === "second" ? "games.going_second" : "games.not_known"));
+    h += group(t("games.group_your_decks"), s.deck, (k) => k);
+    h += group(t("games.group_opponents"), s.opponent_deck, (k) => k);
     return h + "</div>";
   }
   function samplesHTML(samples) {
     if (!samples || !samples.length) return "";
-    if (st.hideSamples) return '<button class="ak-link gm-show" data-act="games:samples">Show the sample games</button>';
-    return '<h3 class="gm-lbl">Sample games</h3><p class="gm-note">Example games that come with the app, so you can try the replay and the bot\'s view. They never count in your stats.</p>' +
-      samples.map((g) => row(g, true)).join("") + '<button class="ak-btn gm-hide" data-act="games:samples">Hide sample games</button>';
+    if (st.hideSamples) return '<button class="ak-link gm-show" data-act="games:samples">' + esc(t("games.show_samples")) + "</button>";
+    return '<h3 class="gm-lbl">' + esc(t("games.sample_games")) + '</h3><p class="gm-note">' + esc(t("games.samples_note")) + "</p>" +
+      samples.map((g) => row(g, true)).join("") + '<button class="ak-btn gm-hide" data-act="games:samples">' + esc(t("games.hide_samples")) + "</button>";
   }
   // The search box and Select (mock games-search), or the selection bar in Select mode (mock games-select).
   function toolsHTML(L) {
     if (st.selecting) {
-      const n = st.sel.size, total = L && L.total || 0;
-      const allBtn = st.all && st.all.pending ? '<button class="ak-btn" disabled>Selecting…</button>'
-        : n < total ? '<button class="ak-btn" data-act="games:selall">Select all ' + total + "</button>"
-        : '<button class="ak-btn" data-act="games:selnone">Clear</button>';
-      return '<div class="gm-selbar"><button class="ak-ibtn" data-act="games:selcancel" aria-label="Stop selecting">' + ICO('<path d="M7 7l10 10M17 7 7 17"/>') +
-        '</button><span class="gm-selt" role="status">' + n + " selected</span>" + allBtn + "</div>" +
-        (st.all && st.all.error ? '<div class="ab-fail" role="alert">Could not select all: ' + esc(st.all.error) + "</div>" : "");
+      const n = st.selAll ? (L && L.total || 0) : st.sel.size, total = L && L.total || 0;
+      const allBtn = n >= total ? '<button class="ak-btn" data-act="games:selnone">' + esc(t("games.clear")) + "</button>"
+        : '<button class="ak-btn" data-act="games:selall">' + esc(t("games.select_all", {n: fmtNum(total)})) + "</button>";
+      return '<div class="gm-selbar"><button class="ak-ibtn" data-act="games:selcancel" aria-label="' + esc(t("games.stop_selecting")) + '">' + ICO('<path d="M7 7l10 10M17 7 7 17"/>') +
+        '</button><span class="gm-selt" role="status">' + esc(t("games.selected", {n})) + "</span>" + allBtn + "</div>";
     }
     return '<div class="gm-tools"><label class="gm-search"><span class="gm-sico" aria-hidden="true">' + ICO('<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>') +
-      '</span><input id="gsearch" type="search" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="Search by deck or opponent" aria-label="Search your games by deck or opponent" value="' +
+      '</span><input id="gsearch" type="search" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="' + esc(t("games.search_placeholder")) +
+      '" aria-label="' + esc(t("games.search_aria")) + '" value="' +
       esc(st.qInput) + '"></label></div>';
   }
   // Select sits on the "Your games" row, next to what it acts on (user 2026-11-15); a long press on a row also starts it.
-  const selectBtn = (L) => (!st.selecting && L.games.length ? '<button class="ak-btn gm-selb" data-act="games:select">Select</button>' : "");
-  function deleteHTML() {
+  const selectBtn = (L) => (!st.selecting && L.games.length ? '<button class="ak-btn gm-selb" data-act="games:select">' + esc(t("games.select")) + "</button>" : "");
+  function deleteHTML(L) {
     if (!st.selecting) return "";
-    const n = st.sel.size;
-    const word = n === 1 ? "1 game" : n + " games";
-    let h = '<div class="gm-delbar"><button class="ak-btn" data-act="games:xpsel" aria-label="Export ' + word + '"' + (n ? "" : " disabled") + ">" + SHARE + " Export " + n + "</button>" +
-      '<button class="ak-btn gm-dz" data-act="games:delask" aria-label="Delete ' + word + '"' + (n ? "" : " disabled") + ">" + TRASH + " Delete " + n + "</button></div>";
-    if (st.confirm && n) {
-      const busy = st.del && st.del.pending;
-      h += '<div class="gm-scrim" data-act="games:delno"></div><div class="gm-dlg" role="alertdialog" aria-modal="true" aria-labelledby="gmdlgt" aria-describedby="gmdlgd" data-close="games:delno">' +
-        '<h2 id="gmdlgt">Delete ' + word + "?</h2>" +
-        '<p id="gmdlgd" class="gm-note">' + (n === 1 ? "It leaves" : "They leave") + " the list and stop counting in your stats, and Ask can no longer open " + (n === 1 ? "it" : "them") +
-        ". The files move to a trash folder in the app's data on this device; they are not sent anywhere.</p>" +
-        '<div class="gm-acts"><button class="ak-btn gm-dz" data-act="games:delyes"' + (busy ? " disabled" : "") + ">" + (busy ? "Deleting…" : "Delete") +
-        '</button><button class="ak-btn" data-act="games:delno">Cancel</button></div></div>';
-    }
-    return h;
+    const n = st.selAll ? (L && L.total || 0) : st.sel.size;
+    const word = t(n === 1 ? "games.game_one" : "games.game_n", {n});
+    // A batch star covers an explicit selection: Select all is expanded server-side for deletion only.
+    const chosen = st.selAll ? [] : [...st.sel].map((id) => gameById(id)).filter(Boolean);
+    const allStarred = chosen.length > 0 && chosen.every((g) => g.starred);
+    const star = '<button class="ak-btn gm-star" data-act="games:star" aria-pressed="' + allStarred + '"' +
+      (chosen.length ? "" : " disabled") + ">" + STAR + " " + esc(t(allStarred ? "games.unstar" : "games.star")) + "</button>";
+    return '<div class="gm-delbar">' + star +
+      '<button class="ak-btn" data-act="games:xpsel" aria-label="' + esc(t("games.export_aria", {games: word})) + '"' + (n ? "" : " disabled") + ">" + SHARE +
+      " " + esc(t("games.export_n", {n})) + "</button>" +
+      '<button class="ak-btn gm-dz" data-act="games:delask" aria-label="' + esc(t("games.delete_aria", {games: word})) + '"' + (n ? "" : " disabled") + ">" + TRASH +
+      " " + esc(t("games.delete_n", {n})) + "</button></div>";
   }
   function listHTML() {
     const L = listNow();
     const ready = !L.pending && !L.error;
     let h = toolsHTML(ready ? L : null);
     if (!st.selecting) {
-      h += '<div class="gm-chips" role="group" aria-label="Which games">' + FILTERS.map(([k, l]) =>
-        '<button data-act="games:filter" data-f="' + k + '" aria-pressed="' + (st.filter === k) + '"' + (st.filter === k ? ' class="sel"' : "") + ">" + l + "</button>").join("") + "</div>";
+      h += '<div class="gm-chips" role="group" aria-label="' + esc(t("games.which_games")) + '">' + FILTERS.map(([k, l]) =>
+        '<button data-act="games:filter" data-f="' + k + '" aria-pressed="' + (st.filter === k) + '"' + (st.filter === k ? ' class="sel"' : "") + ">" + esc(t(l)) + "</button>").join("") + "</div>";
     }
-    if (st.del && st.del.deleted != null && !st.selecting) {
-      h += '<p class="gm-note gm-done" role="status" tabindex="-1">Deleted ' + (st.del.deleted === 1 ? "1 game" : st.del.deleted + " games") + ".</p>";
+    if (st.flowReport) {
+      h += '<div class="gm-done" role="status" tabindex="-1">' + reportCardHTML(st.flowReport.report, st.flowReport.kind) + "</div>";
     }
-    if (st.del && st.del.error) {
-      h += '<div class="ab-fail" role="alert">The delete stopped: ' + esc(st.del.error) + ". The list below is up to date: tick what is left and try again.</div>";
-    }
-    if (L.pending) return h + waitHTML("Loading your games…");
-    if (L.error) return h + errHTML(L.error, "reload", "your games");
+    if (st.keepError) h += '<div class="ab-fail" role="alert">' + esc(t("games.keep_failed", {detail: asText(st.keepError)})) + "</div>";
+    if (L.pending) return h + waitHTML(t("games.loading"));
+    if (L.error) return h + errHTML(L.error, "reload", t("games.what_your_games"));
     // A search lists the matches only: no stat card, no samples.
     if (st.q) {
-      h += '<div class="gm-lblrow"><p class="gm-note" role="status">' + (L.total ? (L.total === 1 ? "1 of your games matches" : L.total + " of your games match") : "None of your games match") +
-        " “" + esc(st.q) + "” (your deck or the opponent's)." + "</p>" + selectBtn(L) + "</div>";
+      h += '<div class="gm-lblrow"><p class="gm-note" role="status">' +
+        esc(t(L.total ? (L.total === 1 ? "games.match_one" : "games.match_n") : "games.match_none", {n: L.total, q: st.q})) + "</p>" + selectBtn(L) + "</div>";
       h += L.games.map((g) => row(g, false)).join("");
-      if (L.more) h += '<button class="ak-btn gm-more" data-act="games:more">Show ' + PAGE + " more</button>";
-      return h + deleteHTML();
+      if (L.more) h += '<button class="ak-btn gm-more" data-act="games:more">' + esc(t("games.show_more", {n: PAGE})) + "</button>";
+      return h + deleteHTML(L);
     }
     const none = !L.games.length && !(L.stats.total || {}).games;
     if (none && st.filter === "all") {
-      h += '<div class="gm-stat"><div class="gm-big"><b>0–0</b><span>no games yet</span></div><p class="gm-note">Play the bot or a friend: every game is saved here with its replay, and your win rate by deck, turn order and opponent fills in.</p>' +
-        '<div class="gm-acts"><button class="ak-btn pri" data-act="games:play">Play the bot</button></div></div>';
+      h += '<div class="gm-stat"><div class="gm-big"><b>0–0</b><span>' + esc(t("games.no_games_yet")) + '</span></div><p class="gm-note">' +
+        esc(t("games.empty_note")) + '</p><div class="gm-acts"><button class="ak-btn pri" data-act="games:play">' + esc(t("games.play_bot")) + "</button></div></div>";
       return h + samplesHTML(L.samples);
     }
     h += statsHTML(L.stats);
-    if ((L.stats.total || {}).games) h += '<div class="gm-acts"><button class="ak-btn" data-act="games:askstats">Ask about my stats</button></div>';
-    h += '<div class="gm-lblrow"><h3 class="gm-lbl">Your games</h3>' + selectBtn(L) + "</div>";
-    h += L.games.length ? L.games.map((g) => row(g, false)).join("") : '<p class="gm-note">No games here yet.</p>';
-    if (L.more) h += '<button class="ak-btn gm-more" data-act="games:more">Show ' + PAGE + " more</button>";
+    if ((L.stats.total || {}).games) h += '<div class="gm-acts"><button class="ak-btn" data-act="games:askstats">' + esc(t("games.ask_stats")) + "</button></div>";
+    h += '<div class="gm-lblrow"><h3 class="gm-lbl">' + esc(t("games.your_games")) + "</h3>" + selectBtn(L) + "</div>";
+    h += L.games.length ? L.games.map((g) => row(g, false)).join("") : '<p class="gm-note">' + esc(t("games.none_here")) + "</p>";
+    if (L.more) h += '<button class="ak-btn gm-more" data-act="games:more">' + esc(t("games.show_more", {n: PAGE})) + "</button>";
     // Samples come with the app: they can be hidden, not deleted, so Select mode leaves them out.
-    return h + (st.selecting ? "" : samplesHTML(L.samples)) + deleteHTML();
+    return h + (st.selecting ? "" : samplesHTML(L.samples)) + deleteHTML(L);
   }
 
   // ---- a game ---------------------------------------------------------------------------------------------------
   function headHTML(title, sub, act, extra) {
-    return '<div class="gm-head"><button class="ak-ibtn" data-act="games:' + act + '" aria-label="Back">' + BACK + '</button><div class="gm-ht"><h2>' + esc(title) +
+    return '<div class="gm-head"><button class="ak-ibtn" data-act="games:' + act + '" aria-label="' + esc(t("games.back")) + '">' + BACK + '</button><div class="gm-ht"><h2>' + esc(title) +
       '</h2><div class="gm-hs">' + esc(sub) + "</div></div>" + (extra || "") + "</div>";
   }
-  const subOf = (p) => (p.sample ? "Sample game · bot vs bot" : [p.opponent === "remote" ? "Multiplayer" : "Bot", ago(p.when)].filter(Boolean).join(" · "));
+  const subOf = (p) => (p.sample ? t("games.sample_vs")
+    : [t(p.opponent === "remote" ? "games.kind_multiplayer" : "games.kind_bot"), ago(p.when)].filter(Boolean).join(" · "));
   function plays(t) {
     const ev = t.events || [];
     const last = ev[ev.length - 1];
@@ -435,12 +463,13 @@ export function gamesFeature(ctx) {
     return out;
   }
   function decRow(d, mk) {
-    const bad = mk && grade(mk.win_pts_lost);
-    const tag = bad ? '<span class="gm-mk bad">' + lostPp(mk.win_pts_lost) + " · " + bad + "</span>" : mk ? '<span class="gm-mk">OK</span>' : CH;
+    const bad = mk && grade(mk.win_pts_lost, mk.mark);
+    const tag = bad ? '<span class="gm-mk bad">' + lostPp(mk.win_pts_lost) + " · " + bad + "</span>" : mk ? '<span class="gm-mk">' + esc(t("games.ok")) + "</span>" : CH;
     return '<button class="gm-dec" data-act="games:decision" data-n="' + d.decision + '" aria-label="' +
-      esc("Decision " + d.decision + ": " + (d.text || d.prompt) + ". You: " + d.you_picked + (bad ? ". " + bad + ", " + lostPp(mk.win_pts_lost) + " pp win chance lost" : "")) + '">' +
+      esc(bad ? t("games.decision_aria_bad", {n: d.decision, what: d.text || d.prompt, you: d.you_picked, mark: bad, lost: lostPp(mk.win_pts_lost)})
+        : t("games.decision_aria", {n: d.decision, what: d.text || d.prompt, you: d.you_picked})) + '">' +
       '<span class="gm-dn" aria-hidden="true">D' + d.decision + '</span><span class="gm-tx"><span>' + esc(d.text || phaseName(d.phase)) +
-      '</span><span class="gm-pk">You: ' + esc(d.you_picked) + "</span></span>" + tag + "</button>";
+      '</span><span class="gm-pk">' + esc(t("games.you_pick", {pick: d.you_picked})) + "</span></span>" + tag + "</button>";
   }
   // The game's actions as equal tiles under the game card (user 2026-11-16 picked mock D, docs/ui/mocks/watch-button: "you
   // can go from the game to the ask tab at the same time, that's very powerful"): Watch (the accent), Check my decisions
@@ -451,51 +480,58 @@ export function gamesFeature(ctx) {
     // aria: a longer name that starts with the visible label (WCAG 2.5.3, label in name).
     const tile = (attrs, ico, label, aria, cls) => '<button class="gm-tile' + (cls ? " " + cls : "") + '" ' + attrs +
       (aria ? ' aria-label="' + esc(aria) + '"' : "") + ">" + ico + "<span>" + label + "</span></button>";
-    let h = '<div class="gm-tiles">' + tile('data-act="games:watch" data-id="' + esc(p.id) + '" data-turn="1"', PLAYI, "Watch", "Watch the replay", "pri");
-    if (n && p.check) h += tile("disabled", TICK, "Checked", "");
-    else if (n && c && c.progress) h += tile("disabled", CHECKI, "Checking… <small>" + c.progress.done + " / " + c.progress.total + "</small>", "");
-    else if (n) h += tile('data-act="games:check"', CHECKI, "Check decisions", "");
-    h += tile('data-act="games:analysis" data-id="' + esc(p.id) + '"', ANALYSI, "Analysis", "Analysis: key turns, how the game ended and your play");
-    h += tile('data-act="games:askgame"', ASKI, "Ask", "Ask about this game") + "</div>";
-    if (c && c.error) h += '<div class="ab-fail" role="alert">The check stopped: ' + esc(c.error) + "</div>";
+    let h = '<div class="gm-tiles">' + tile('data-act="games:watch" data-id="' + esc(p.id) + '" data-turn="1"', PLAYI,
+      esc(t("games.tile_watch")), esc(t("games.tile_watch_aria")), "pri");
+    if (n && p.check) h += tile("disabled", TICK, esc(t("games.tile_checked")), "");
+    else if (n && c && c.progress) {
+      h += tile("disabled", CHECKI, esc(t("games.tile_checking")) + " <small>" +
+        esc(t("games.tile_progress", {done: c.progress.done, total: c.progress.total})) + "</small>", "");
+    } else if (n) h += tile('data-act="games:check"', CHECKI, esc(t("games.tile_check")), "");
+    h += tile('data-act="games:analysis" data-id="' + esc(p.id) + '"', ANALYSI, esc(t("games.tile_analysis")), esc(t("games.tile_analysis_aria")));
+    h += tile('data-act="games:askgame"', ASKI, esc(t("games.tile_ask")), esc(t("games.tile_ask_aria"))) + "</div>";
+    if (c && c.error) h += '<div class="ab-fail" role="alert">' + esc(t("games.check_stopped", {detail: asText(c.error)})) + "</div>";
     if (p.check) {
-      const bad = p.check.decisions.filter((m) => grade(m.win_pts_lost)).length;
-      h += '<p class="gm-note" role="status">Checked: ' + (bad ? bad + " of your " + n + " decisions lost win chance (marked below)." : "none of your " + n + " decisions lost much win chance.") + "</p>";
+      const bad = p.check.decisions.filter((m) => grade(m.win_pts_lost, m.mark)).length;
+      h += '<p class="gm-note" role="status">' + esc(t(bad ? "games.checked_bad" : "games.checked_good", {bad, n})) + "</p>";
     } else if (n && !(c && c.progress)) {
-      h += '<p class="gm-note">Check decisions runs the bot\'s view on each of your ' + n + " decisions and marks the ones that lost the most win chance.</p>";
+      h += '<p class="gm-note">' + esc(t("games.check_note", {n})) + "</p>";
     }
     return h;
   }
   function gameHTMLPage() {
     const p = pageOf(st.game);
-    if (p.pending) return headHTML("Game", "", "back") + waitHTML("Replaying the game…");
-    if (p.error) return headHTML("Game", "", "back") + errHTML(p.error, "reloadgame", "this game");
-    let h = headHTML(vs(p), subOf(p), "back", '<button class="ak-ibtn gm-xp" data-act="games:xpgame" aria-label="Export this game">' + SHARE + "</button>");
+    if (p.pending) return headHTML(t("games.game_title"), "", "back") + waitHTML(t("games.replaying"));
+    if (p.error) return headHTML(t("games.game_title"), "", "back") + errHTML(p.error, "reloadgame", t("games.what_this_game"));
+    let h = headHTML(vs(p), subOf(p), "back", '<button class="ak-ibtn gm-xp" data-act="games:xpgame" aria-label="' +
+      esc(t("games.export_game_aria")) + '">' + SHARE + "</button>");
     const open = st.turn;
     h += gameHTML({r: p, hot: new Set(open != null ? [open] : [])}, "the open turn");
     // Watch opens the game in the play screen from turn 1 (a turn's still opens it at that play).
     h += actsHTML(p);
     const mk = marks(p);
-    h += '<h3 class="gm-lbl">Turns</h3>';
-    for (const t of p.log || []) {
-      const ds = (p.decisions || []).filter((d) => d.turn === t.turn);
-      const isOpen = open === t.turn;
-      const worst = ds.map((d) => mk.get(d.decision)).filter((m) => m && grade(m.win_pts_lost)).length;
-      const lp = t.lp_at_start || [];
-      h += '<button class="gm-turn' + (isOpen ? " open" : "") + '" data-act="games:turn" data-turn="' + t.turn + '" aria-expanded="' + isOpen + '">' +
-        '<span class="gm-tn">T' + t.turn + "</span><span>" + (t.player === "you" ? "You" : "Opponent") + ' <span class="gm-who">· ' + plays(t) + " plays" +
-        (ds.length ? " · decision" + (ds.length > 1 ? "s " + ds[0].decision + "–" + ds[ds.length - 1].decision : " " + ds[0].decision) : "") +
-        (worst ? " · " + worst + " marked" : "") + '</span></span><span class="gm-lp">' + lp[0] + " · " + lp[1] + " " + (isOpen ? CD : CH) + "</span></button>";
+    h += '<h3 class="gm-lbl">' + esc(t("games.turns_head")) + "</h3>";
+    for (const turnRow of p.log || []) {
+      const ds = (p.decisions || []).filter((d) => d.turn === turnRow.turn);
+      const isOpen = open === turnRow.turn;
+      const worst = ds.map((d) => mk.get(d.decision)).filter((m) => m && grade(m.win_pts_lost, m.mark)).length;
+      const lp = turnRow.lp_at_start || [];
+      h += '<button class="gm-turn' + (isOpen ? " open" : "") + '" data-act="games:turn" data-turn="' + turnRow.turn + '" aria-expanded="' + isOpen + '">' +
+        '<span class="gm-tn">T' + turnRow.turn + "</span><span>" + esc(t(turnRow.player === "you" ? "games.you" : "games.opponent")) +
+        ' <span class="gm-who">· ' + esc(t("games.plays", {n: plays(turnRow)})) +
+        (ds.length ? " · " + esc(ds.length > 1 ? t("games.decisions_range", {a: ds[0].decision, b: ds[ds.length - 1].decision})
+          : t("games.decision_n", {n: ds[0].decision})) : "") +
+        (worst ? " · " + esc(t("games.marked", {n: worst})) : "") +
+        '</span></span><span class="gm-lp">' + lp[0] + " · " + lp[1] + " " + (isOpen ? CD : CH) + "</span></button>";
       if (isOpen) {
-        const fk = FKEY + "t:" + p.id + ":" + t.turn;
-        const fr = frames(fk, {record: p.id, turn: t.turn});
-        h += seqHTML({kind: "seq", key: fk, id: p.id, turn: t.turn, xp: "games:xpturn", xpIcon: SHARE}, fr.pending ? null : fr, ui(fk), "games");
-        const shown = st.minor ? ds : ds.filter((d) => !MINOR.has(d.prompt) || grade((mk.get(d.decision) || {}).win_pts_lost || 0));
+        const fk = FKEY + "t:" + p.id + ":" + turnRow.turn;
+        const fr = frames(fk, {record: p.id, turn: turnRow.turn});
+        h += seqHTML({kind: "seq", key: fk, id: p.id, turn: turnRow.turn, xp: "games:xpturn", xpIcon: SHARE}, fr.pending ? null : fr, ui(fk), "games");
+        const shown = st.minor ? ds : ds.filter((d) => !MINOR.has(d.prompt) || grade((mk.get(d.decision) || {}).win_pts_lost || 0, (mk.get(d.decision) || {}).mark));
         const hidden = ds.length - shown.length;
         if (shown.length) h += '<div class="gm-decs">' + shown.map((d) => decRow(d, mk.get(d.decision))).join("") + "</div>";
         if (hidden || st.minor) {
-          h += '<button class="ak-link gm-minor" data-act="games:minor">' + (st.minor ? "Hide zone and position choices"
-            : "Show " + hidden + " zone and position choice" + (hidden > 1 ? "s" : "")) + "</button>";
+          h += '<button class="ak-link gm-minor" data-act="games:minor">' +
+            esc(t(st.minor ? "games.hide_minor" : "games.show_minor", {n: hidden})) + "</button>";
         }
       }
     }
@@ -514,76 +550,78 @@ export function gamesFeature(ctx) {
   function stepLink(id, step, what) {
     if (!step || step.k == null) return "";
     return '<button class="ak-btn gm-step" data-act="games:watstep" data-id="' + esc(id) + '" data-k="' + esc(step.k) + '" data-turn="' + esc(step.turn) +
-      '" aria-label="' + esc("Watch " + (what || "this step") + ", turn " + step.turn + ", step " + step.k) + '">Watch at this step</button>';
+      '" aria-label="' + esc(t("games.step_aria", {what: what || t("games.this_step"), turn: step.turn, k: step.k})) + '">' +
+      esc(t("games.watch_step")) + "</button>";
   }
   function anFail(entry, sub, what) {
-    return '<div class="ab-fail" role="alert" data-sub="' + esc(sub) + '">Could not load ' + what + ": " + esc(entry.error) +
-      ' <button class="ak-btn" data-act="games:anretry" data-sub="' + esc(sub) + '">Try again</button></div>';
+    return '<div class="ab-fail" role="alert" data-sub="' + esc(sub) + '">' + esc(t("games.load_failed", {what})) + ": " + esc(asText(entry.error)) +
+      ' <button class="ak-btn" data-act="games:anretry" data-sub="' + esc(sub) + '">' + esc(t("games.try_again")) + "</button></div>";
   }
   function metricHTML(r, id) {
     if (r.refused) {
       return '<div class="ab-fail" role="alert">' + esc(r.label) + (r.action ? " <span>" + esc(r.action) + "</span>" : "") + "</div>";
     }
     return '<div class="gm-metric"><span>' + esc(r.label) + '</span><b>' + esc(r.value) + '</b><span class="gm-note">' + esc(r.detail || "") +
-      "</span>" + (r.step && id ? stepLink(id, r.step, "this number") : "") + "</div>";
+      "</span>" + (r.step && id ? stepLink(id, r.step, t("games.this_number")) : "") + "</div>";
   }
   function seenWord(seen) {
-    return seen === "hidden" ? "not known" : seen === "own" ? "your hand" : seen === "revealed" ? "shown to you" : "face up";
+    return t(seen === "hidden" ? "games.seen_hidden" : seen === "own" ? "games.seen_own"
+      : seen === "revealed" ? "games.seen_revealed" : "games.seen_face_up");
   }
   // A hidden option never shows a code or a name, whatever its fields say. Only one with a zone is a card ("a face-down
   // card"); a cardless action (pass, End phase, a position) is also `hidden` and keeps its plain name.
   const optionHidden = (o) => o.hidden === true || o.seen === "hidden" || (!o.code && !o.name);
-  const optionName = (o) => !optionHidden(o) ? decisionOptionName(o) :
-    decisionOptionName({kind: o.kind}) + (o.loc ? " · a face-down card" : "");
+  const optionName = (o) => !optionHidden(o) ? decisionOptionName(o)
+    : (o.loc ? t("games.option_hidden_loc", {name: decisionOptionName({kind: o.kind})}) : decisionOptionName({kind: o.kind}));
   function optionHTML(o, picked) {
     const hidden = optionHidden(o);
     const th = hidden ? '<span class="gm-th none" aria-hidden="true"></span>' : '<span class="gm-th">' + miniCard(o.code, o.name) + "</span>";
     const label = optionName(o);
     return '<div class="gm-opt' + (picked ? " you" : "") + '">' + th + "<span>" + esc(label) +
       '<span class="ab-tags">' + (!hidden || o.loc ? '<span class="ab-tag">' + esc(seenWord(o.seen)) + "</span>" : "") +
-      (picked ? '<span class="ab-tag ab-you">YOUR PICK</span>' : "") + "</span></span>" + (picked ? TICK : "") + "</div>";
+      (picked ? '<span class="ab-tag ab-you">' + esc(t("games.decision.your_pick")) + "</span>" : "") + "</span></span>" + (picked ? TICK : "") + "</div>";
   }
   function analysisPager(total, page, action, noun) {
     if (total <= ANALYSIS_PAGE) return "";
     const start = page * ANALYSIS_PAGE;
     const button = (dir, label, disabled) => `<button class="ak-btn" data-act="games:${action}" data-dir="${dir}"
-      ${disabled ? "disabled" : ""}>${label}</button>`;
-    return '<div class="gm-anpager" aria-label="Pages of ' + noun + '">' + button(-1, "Previous", !page) +
-      '<span aria-live="polite">' + (start + 1) + "–" + Math.min(total, start + ANALYSIS_PAGE) + " of " + total + "</span>" +
-      button(1, "Next", start + ANALYSIS_PAGE >= total) + "</div>";
+      ${disabled ? "disabled" : ""}>${esc(label)}</button>`;
+    return '<div class="gm-anpager" aria-label="' + esc(t("games.pager_aria", {noun})) + '">' + button(-1, t("games.previous"), !page) +
+      '<span aria-live="polite">' + esc(t("games.pager_range", {a: start + 1, b: Math.min(total, start + ANALYSIS_PAGE), n: total})) + "</span>" +
+      button(1, t("games.next"), start + ANALYSIS_PAGE >= total) + "</div>";
   }
   function decisionsHTML(id, turn, limit) {
     const sub = "d:" + id + ":" + turn;
     const D = decisionsReq(id, turn, limit);
-    if (D.pending) return waitHTML("Reading this turn's decisions…");
+    if (D.pending) return waitHTML(t("games.reading_decisions"));
     if (D.error) {
-      if (String(D.error).includes("no decisions")) return '<p class="gm-note">No decisions of yours this turn.</p>';
-      return anFail(D, sub, "this turn's decisions");
+      if (noTurnError(D.error)) return '<p class="gm-note">' + esc(t("games.no_decisions")) + "</p>";
+      return anFail(D, sub, t("games.what_decisions"));
     }
     const rows = ((D.summary && D.summary.rows) || []).filter((r) => r && typeof r === "object");
     const more = ((D.summary && D.summary.rows) || []).find((r) => typeof r === "string");
-    if (!rows.length) return '<p class="gm-note">No decisions of yours this turn.</p>';
+    if (!rows.length) return '<p class="gm-note">' + esc(t("games.no_decisions")) + "</p>";
     const {page, choice, optionPage} = st.analysis;
     const start = page * ANALYSIS_PAGE;
-    let h = analysisPager(rows.length, page, "anpage", "decisions") + '<div class="gm-decs">' + rows.slice(start, start + ANALYSIS_PAGE).map((r) => {
+    let h = analysisPager(rows.length, page, "anpage", t("games.noun_decisions")) + '<div class="gm-decs">' + rows.slice(start, start + ANALYSIS_PAGE).map((r) => {
       const picks = new Set(Array.isArray(r.pick) ? r.pick : [r.pick]);
       const opts = (r.options || []).filter((o) => o && typeof o === "object");
-      const label = [...picks].map((i) => opts[i] ? optionName(opts[i]) : "").filter(Boolean).join(", ") || "Decision";
+      const label = [...picks].map((i) => opts[i] ? optionName(opts[i]) : "").filter(Boolean).join(", ") || t("games.decision_word");
       const open = choice === r.k;
       let details = "";
       if (open) {
         const offset = optionPage * ANALYSIS_PAGE;
-        details = '<div class="gm-opts">' + stepLink(id, r.step, "step " + r.k) +
-          analysisPager(opts.length, optionPage, "anoptpage", "options") +
+        details = '<div class="gm-opts">' + stepLink(id, r.step, t("games.step_n", {n: r.k})) +
+          analysisPager(opts.length, optionPage, "anoptpage", t("games.noun_options")) +
           opts.slice(offset, offset + ANALYSIS_PAGE).map((o, i) => optionHTML(o, picks.has(offset + i))).join("") +
           (r.options || []).filter((o) => typeof o === "string").map((o) => '<p class="gm-note">' + esc(o) + "</p>").join("") + "</div>";
       }
       return '<button class="gm-dec gm-anchoice" data-act="games:anchoice" data-step="' + esc(r.k) + '" aria-expanded="' + open +
         '"><span class="gm-dn">D' + esc(r.k) + '</span><span>' + esc(label) + '<span class="gm-pk">' + esc(r.window) +
-        (r.chain ? " · chain " + esc(r.chain) : "") + (r.forced ? " · forced" : "") +
-        (r.judgeable === false ? " · record uncertain" : "") + "</span></span>" + (open ? CD : CH) + "</button>" + details;
+        (r.chain ? " · " + esc(t("games.chain_n", {n: r.chain})) : "") + (r.forced ? " · " + esc(t("games.forced")) : "") +
+        (r.judgeable === false ? " · " + esc(t("games.record_uncertain")) : "") + "</span></span>" + (open ? CD : CH) + "</button>" + details;
     }).join("") + "</div>";
-    if (more) h += '<p class="gm-note">' + esc(more) + " This turn has more decisions than the page can show: its maximum is " + MAX_ROWS + ".</p>";
+    if (more) h += '<p class="gm-note">' + esc(t("games.more_than_page", {detail: more, max: MAX_ROWS})) + "</p>";
     return h;
   }
   // The turns read so far: the first summary (capped at 20) and every "Show N more turns" range after it.
@@ -608,49 +646,49 @@ export function gamesFeature(ctx) {
     return ((holder && holder.summary && holder.summary.turns) || []).find((x) => typeof x === "string") || null;
   }
   function analysisNav(sections, current, action, name) {
-    return '<nav class="gm-annav" aria-label="' + name + '">' + sections.map(([key, label]) =>
-      '<button data-act="games:' + action + '" data-view="' + key + '" aria-pressed="' + (key === current) + '">' + label + "</button>").join("") + "</nav>";
+    return '<nav class="gm-annav" aria-label="' + esc(name) + '">' + sections.map(([key, label]) =>
+      '<button data-act="games:' + action + '" data-view="' + key + '" aria-pressed="' + (key === current) + '">' + esc(t(label)) + "</button>").join("") + "</nav>";
   }
-  function eventsHTML(id, t, seat) {
-    const TL = turnEventsReq(id, t);
-    if (TL.pending) return waitHTML("Reading this turn's events…");
-    if (TL.error) return anFail(TL, "t:" + id + ":" + t.turn, "this turn's events");
-    const row = (TL.summary?.turns || []).find((x) => x?.turn === t.turn);
+  function eventsHTML(id, turnRow, seat) {
+    const TL = turnEventsReq(id, turnRow);
+    if (TL.pending) return waitHTML(t("games.reading_events"));
+    if (TL.error) return anFail(TL, "t:" + id + ":" + turnRow.turn, t("games.what_events"));
+    const row = (TL.summary?.turns || []).find((x) => x?.turn === turnRow.turn);
     const lines = row?.lines || [];
     const events = lines.filter((l) => l && typeof l === "object");
     const page = st.analysis.page;
     const start = page * ANALYSIS_PAGE;
     const shown = events.slice(start, start + ANALYSIS_PAGE)
-      .map((l) => ({actor: l.player === seat ? "you" : l.player != null ? "bot" : "system", text: l.text, card: l.cards?.[0] || null}));
+      .map((l) => ({actor: l.player === seat ? "you" : l.player != null ? "bot" : "system", text: fieldText(l, "text"), card: l.cards?.[0] || null}));
     const more = lines.find((l) => typeof l === "string");
-    return analysisPager(events.length, page, "anpage", "events") +
-      '<div class="gm-anev">' + logHTML(shown, false, "Opponent") + "</div>" +
-      (more ? '<p class="gm-note">' + esc(more) + " beyond the " + MAX_ROWS + "-event limit.</p>" : "");
+    return analysisPager(events.length, page, "anpage", t("games.noun_events")) +
+      '<div class="gm-anev">' + logHTML(shown, false, t("games.opponent_name")) + "</div>" +
+      (more ? '<p class="gm-note">' + esc(t("games.beyond_limit", {detail: more, max: MAX_ROWS})) + "</p>" : "");
   }
   function rawTurnsHTML(id) {
     const {turn, view} = st.analysis;
     const T = turnsReq(id);
-    if (T.pending) return waitHTML("Reading the turns…");
-    if (T.error) return anFail(T, "t:" + id, "the turns");
+    if (T.pending) return waitHTML(t("games.reading_turns"));
+    if (T.error) return anFail(T, "t:" + id, t("games.what_turns"));
     const {seat, to_turn: last} = T.summary;
     const known = new Map(analysisTurns(id, T).map((t) => [t.turn, t]));
     const options = Array.from({length: last}, (_, i) => {
       const n = i + 1;
       const who = known.get(n)?.turn_player;
-      return '<option value="' + n + '"' + (n === turn ? " selected" : "") + ">Turn " + n +
-        (who == null ? "" : who === seat ? " · You" : " · Opponent") + "</option>";
+      return '<option value="' + n + '"' + (n === turn ? " selected" : "") + ">" + esc(t("games.turn_n", {n})) +
+        (who == null ? "" : " · " + esc(t(who === seat ? "games.you" : "games.opponent"))) + "</option>";
     }).join("");
-    const t = known.get(turn) || {turn};
-    return '<div class="gm-anturns"><select id="ganturn" aria-label="Choose turn">' + options + '</select>' +
-      '<button class="ak-btn gm-step" data-act="games:watch" data-id="' + esc(id) + '" data-turn="' + turn + '">Watch turn</button></div>' +
-      analysisNav([["events", "Events"], ["decisions", "Decisions"]], view, "anview", "Turn details") +
-      (view === "events" ? eventsHTML(id, t, seat) : decisionsHTML(id, turn, t.decision_count));
+    const turnRow = known.get(turn) || {turn};
+    return '<div class="gm-anturns"><select id="ganturn" aria-label="' + esc(t("games.choose_turn")) + '">' + options + '</select>' +
+      '<button class="ak-btn gm-step" data-act="games:watch" data-id="' + esc(id) + '" data-turn="' + turn + '">' + esc(t("games.watch_turn")) + "</button></div>" +
+      analysisNav([["events", "games.noun_events"], ["decisions", "games.noun_decisions"]], view, "anview", t("games.turn_details")) +
+      (view === "events" ? eventsHTML(id, turnRow, seat) : decisionsHTML(id, turn, turnRow.decision_count));
   }
   // ---- Turns: the LP chart, the review marks and the turn lane (mock C, docs/ui/mocks/turns c1-c6) ----------------
   // The chart and the lane read `timeline` (LP, summary line); marks come from a cached Review only; an opened turn
   // reads its end board (`board` at the turn's end). The raw Events/Decisions view stays behind "Raw (for Ask)".
-  const markOf = (e) => MARK_META[e.mark] || {glyph: "○", cls: "good"};
-  const marked = (e) => e && e.mark && e.mark !== "Good" && !e.auto_passed;
+  const markOf = (e) => markInfo(e.mark);
+  const marked = (e) => e && e.mark && markKey(e.mark) !== "good" && !e.auto_passed;
   function laneMarks(entries, turn) {
     return entries.filter((e) => e.turn === turn && marked(e));
   }
@@ -658,13 +696,14 @@ export function gamesFeature(ctx) {
     const shown = list.slice(0, max || 3).map((e) => '<span class="gm-tg ' + markOf(e).cls + '" aria-hidden="true">' + markOf(e).glyph + "</span>").join("");
     return shown + (list.length > (max || 3) ? '<span class="gm-tg more" aria-hidden="true">+' + (list.length - (max || 3)) + "</span>" : "");
   }
-  function lpText(t, seat) {
+  function lpText(turn, seat) {
     const you = (a) => a[seat], them = (a) => a[1 - seat];
     const parts = [];
-    if (you(t.lp_start) !== you(t.lp_end)) parts.push("You " + you(t.lp_start) + " → " + you(t.lp_end));
-    if (them(t.lp_start) !== them(t.lp_end)) parts.push("Them " + them(t.lp_start) + " → " + them(t.lp_end));
+    if (you(turn.lp_start) !== you(turn.lp_end)) parts.push(t("games.lp_you", {a: you(turn.lp_start), b: you(turn.lp_end)}));
+    if (them(turn.lp_start) !== them(turn.lp_end)) parts.push(t("games.lp_them", {a: them(turn.lp_start), b: them(turn.lp_end)}));
     if (parts.length) return parts.join(" · ");
-    return you(t.lp_end) === them(t.lp_end) ? "Both " + you(t.lp_end) : "You " + you(t.lp_end) + " · Them " + them(t.lp_end);
+    return you(turn.lp_end) === them(turn.lp_end) ? t("games.lp_both", {a: you(turn.lp_end)})
+      : t("games.lp_rest", {a: you(turn.lp_end), b: them(turn.lp_end)});
   }
   function chartHTML(turns, seat, entries) {
     const n = turns.length;
@@ -698,11 +737,13 @@ export function gamesFeature(ctx) {
     // Tap targets per turn (the lane below is the keyboard and screen-reader path to the same turns).
     const hits = turns.map((t, i) => '<rect class="tap" data-act="games:tsel" data-turn="' + t.turn + '" x="' + x(i + 0.5).toFixed(1) + '" y="0" width="' +
       ((W - L - R) / Math.max(1, n)).toFixed(1) + '" height="' + H + '"/>').join("");
-    const desc = "Life points by turn: you " + pts[0][seat] + " to " + pts[n][seat] + ", the opponent " + pts[0][1 - seat] + " to " + pts[n][1 - seat] + "." +
-      (big.length ? " Biggest losses: " + big.map((s) => s.lost + " by " + (s.k === seat ? "you" : "the opponent") + " on turn " + turns[s.i - 1].turn).join(", ") + "." : "");
+    const desc = t("games.chart_aria", {a: pts[0][seat], b: pts[n][seat], c: pts[0][1 - seat], d: pts[n][1 - seat]}) +
+      (big.length ? " " + t("games.chart_losses", {
+        losses: big.map((s) => t("games.chart_loss", {n: s.lost, who: t(s.k === seat ? "games.chart_you" : "games.chart_opponent"), turn: turns[s.i - 1].turn})).join(", "),
+      }) : "");
     const every = Math.ceil(n / 8);
     const pos = (i) => (100 * x(i) / W).toFixed(2) + "%";
-    const labels = '<div class="gm-taxis" aria-hidden="true"><span style="left:' + pos(0) + '">Start</span>' +
+    const labels = '<div class="gm-taxis" aria-hidden="true"><span style="left:' + pos(0) + '">' + esc(t("games.chart_start")) + "</span>" +
       turns.map((t, i) => ((i + 1) % every === 0 || i === n - 1) ? '<span style="left:' + pos(i + 1) + '">T' + t.turn + "</span>" : "").join("") + "</div>";
     let marks = "";
     if (entries) {
@@ -711,10 +752,11 @@ export function gamesFeature(ctx) {
         return m.length ? '<span style="left:' + pos(i + 1) + '">' + glyphs(m, n > 12 ? 1 : 2) + "</span>" : "";
       }).join("");
       const used = new Set(entries.filter(marked).map((e) => markOf(e).cls));
-      const key = Object.keys(MARK_META).filter((k) => used.has(MARK_META[k].cls)).map((k) =>
-        '<span><span class="gm-tg ' + MARK_META[k].cls + '" aria-hidden="true">' + MARK_META[k].glyph + "</span>" + esc(k.toLowerCase()) + "</span>").join("");
-      marks = '<div class="gm-tmk" aria-hidden="true">' + cells + "</div>" + (key ? '<div class="gm-tkey">' + key + "</div>" : '<p class="gm-note">No marked decisions: every pick was good.</p>') +
-        (key ? '<p class="gm-note">Each mark: win chance lost, your pick against decklight\'s best, in pp.</p>' : "");
+      const key = MARK_ORDER.filter((k) => used.has(MARK_META[k].cls)).map((k) =>
+        '<span><span class="gm-tg ' + MARK_META[k].cls + '" aria-hidden="true">' + MARK_META[k].glyph + "</span>" + esc(markWord(k).toLowerCase()) + "</span>").join("");
+      marks = '<div class="gm-tmk" aria-hidden="true">' + cells + "</div>" +
+        (key ? '<div class="gm-tkey">' + key + "</div>" : '<p class="gm-note">' + esc(t("games.no_marks")) + "</p>") +
+        (key ? '<p class="gm-note">' + esc(t("games.mark_note")) + "</p>" : "");
     }
     return '<svg class="gm-tchart" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' + esc(desc) + '">' + band + grid +
       '<path class="o" d="' + line(1 - seat) + '"/><path class="y" d="' + line(seat) + '"/>' + dots(1 - seat, "od") + dots(seat, "yd") + rings + hits + "</svg>" + labels + marks;
@@ -722,141 +764,157 @@ export function gamesFeature(ctx) {
   function gateHTML(id, R) {
     if (!R || R.pending) return "";
     if (R.cached === false) {
-      return '<div class="gm-tgate"><p><b>Mark your decisions.</b> Review compares each of your decisions with the bot\'s pick and puts the marks on this timeline.</p>' +
-        '<button class="ak-btn" data-act="games:treview" data-id="' + esc(id) + '">Review</button></div>';
+      return '<div class="gm-tgate"><p><b>' + esc(t("games.gate_title")) + "</b> " + esc(t("games.gate_text")) + "</p>" +
+        '<button class="ak-btn" data-act="games:treview" data-id="' + esc(id) + '">' + esc(t("games.review")) + "</button></div>";
     }
     if (R.progress || R.canceling) {
       const p = R.progress || {done: 0, total: 0};
       const pct = p.total ? Math.round(100 * p.done / p.total) : 0;
-      return '<div class="gm-tgate" role="status" aria-live="polite"><p><b>' + (R.canceling ? "Stopping…" : "Reviewing " + p.done + " of " + p.total + " decisions…") +
-        "</b> You can leave this screen; the review keeps going and is saved.<span class=\"gm-tprog\"><i style=\"width:" + pct + '%"></i></span></p>' +
-        '<button class="ak-btn" data-act="games:reviewcancel" data-id="' + esc(id) + '">Cancel</button></div>';
+      return '<div class="gm-tgate" role="status" aria-live="polite"><p><b>' +
+        esc(t(R.canceling ? "games.stopping" : "games.reviewing_n", {done: p.done, total: p.total})) +
+        "</b> " + esc(t("games.gate_leave")) + '<span class=\"gm-tprog\"><i style=\"width:' + pct + '%"></i></span></p>' +
+        '<button class="ak-btn" data-act="games:reviewcancel" data-id="' + esc(id) + '">' + esc(t("games.cancel")) + "</button></div>";
     }
     if (R.error && R.cachedRead) {
-      return '<div class="ab-fail" role="alert">Could not read this game\'s saved review: ' + esc(R.error) +
-        ' <button class="ak-btn" data-act="games:treread" data-id="' + esc(id) + '">Try again</button></div>';
+      return '<div class="ab-fail" role="alert">' + esc(t("games.review_read_failed", {detail: asText(R.error)})) +
+        ' <button class="ak-btn" data-act="games:treread" data-id="' + esc(id) + '">' + esc(t("games.try_again")) + "</button></div>";
     }
     if (R.stopped || R.error) {
-      return '<div class="ab-fail" role="alert">' + (R.stopped ? "Review stopped." : "Could not review this game: " + esc(R.error)) +
-        ' <button class="ak-btn" data-act="games:treview" data-id="' + esc(id) + '">Try again</button></div>';
+      return '<div class="ab-fail" role="alert">' + esc(R.stopped ? t("games.review_stopped") : t("games.review_failed", {detail: asText(R.error)})) +
+        ' <button class="ak-btn" data-act="games:treview" data-id="' + esc(id) + '">' + esc(t("games.try_again")) + "</button></div>";
     }
     return "";
   }
-  function endBoardHTML(id, t, seat) {
-    const B = endBoardReq(id, t.turn);
-    if (B.pending) return waitHTML("Reading the end board…");
-    if (B.error) return anFail(B, "b:" + id + ":" + t.turn, "the end board");
+  function endBoardHTML(id, turnRow, seat) {
+    const B = endBoardReq(id, turnRow.turn);
+    if (B.pending) return waitHTML(t("games.reading_end_board"));
+    if (B.error) return anFail(B, "b:" + id + ":" + turnRow.turn, t("games.what_end_board"));
     const s = B.summary || {};
-    const side = t.turn_player === seat ? s.you : s.opponent;
+    const side = turnRow.turn_player === seat ? s.you : s.opponent;
     const cards = side ? (side.monsters || []).concat(side.spells || []).filter((c) => c && typeof c === "object") : [];
-    const th = (c) => c.hidden || !c.code ? '<span class="gm-th"><span class="ab-mc ab-back" role="img" aria-label="Face-down card"></span></span>'
+    const th = (c) => c.hidden || !c.code ? '<span class="gm-th"><span class="ab-mc ab-back" role="img" aria-label="' + esc(t("render.card.face_down")) + '"></span></span>'
       : '<span class="gm-th" data-act="games:tcard" data-code="' + esc(c.code) + '">' + miniCard(c.code, c.name) + "</span>";
-    return '<div class="gm-tend"><span class="gm-tml">End board</span>' + (cards.length ? cards.slice(0, 8).map(th).join("") + (cards.length > 8 ? '<span class="gm-note">+' + (cards.length - 8) + "</span>" : "") : '<span class="gm-note">empty</span>') +
-      (cards.length ? '<span class="gm-note">' + cards.length + " on " + (t.turn_player === seat ? "your" : "their") + " side</span>" : "") + "</div>";
+    return '<div class="gm-tend"><span class="gm-tml">' + esc(t("games.end_board")) + "</span>" +
+      (cards.length ? cards.slice(0, 8).map(th).join("") + (cards.length > 8 ? '<span class="gm-note">+' + (cards.length - 8) + "</span>" : "")
+        : '<span class="gm-note">' + esc(t("games.empty")) + "</span>") +
+      (cards.length ? '<span class="gm-note">' + esc(t(turnRow.turn_player === seat ? "games.end_board_you" : "games.end_board_them", {n: cards.length})) + "</span>" : "") + "</div>";
   }
   function tmarkRow(id, e, all) {
     const m = markOf(e);
+    const mark = markWord(e.mark);
+    const you = fieldText(e.your, "label");
+    const best = fieldText(e.agent, "label");
     const d = typeof e.win_pts_lost === "number" ? (e.win_pts_lost <= 0 ? "−" + Math.abs(e.win_pts_lost) : "+" + e.win_pts_lost) : "";
     const mi = all.indexOf(e);
     // A review cached before decisions carried `choice` cannot seek Watch: the row stays, without the action.
     const go = e.choice != null;
     return '<button class="gm-tmrow" data-act="games:tmark" data-id="' + esc(id) + '" data-mi="' + mi + '"' + (go ? "" : " disabled") + ' aria-label="' +
-      esc(e.mark + ", turn " + e.turn + ". You: " + ((e.your && e.your.label) || "") + ". Best: " + ((e.agent && e.agent.label) || "") + (d ? ". " + d + " pp win chance lost." : ".") + (go ? " Watch at this decision." : " Review again to watch it.")) + '">' +
-      '<span class="rmk ' + m.cls + '" aria-hidden="true">' + m.glyph + '</span><span class="gm-tmx"><span>You <b>' + esc((e.your && e.your.label) || "") + "</b></span>" +
-      "<span>Best <b>" + esc((e.agent && e.agent.label) || "") + "</b></span>" + (e.note ? '<span class="gm-tmn">' + esc(e.note) + "</span>" : "") + "</span>" +
-      '<span class="gm-tmd">' + esc(d) + "<small>PP</small></span></button>";
+      esc(d ? t("games.mark_row_aria_lost", {mark, turn: e.turn, you, best, d}) : t("games.mark_row_aria", {mark, turn: e.turn, you, best})) +
+      esc(go ? " " + t("games.watch_at_decision") : " " + t("games.review_again_watch")) + '">' +
+      '<span class="rmk ' + m.cls + '" aria-hidden="true">' + m.glyph + '</span><span class="gm-tmx"><span>' +
+      esc(t("games.you")) + " <b>" + esc(you) + "</b></span>" +
+      "<span>" + esc(t("games.best")) + " <b>" + esc(best) + "</b></span>" + (e.note_msg || e.note ? '<span class="gm-tmn">' + esc(e.note_msg ? fieldText({msg: e.note_msg, args: e.note_args}, "text") : e.note) + "</span>" : "") + "</span>" +
+      '<span class="gm-tmd">' + esc(d) + "<small>" + esc(t("games.pp")) + "</small></span></button>";
   }
-  function laneRowHTML(id, t, seat, page, entries, all) {
-    const open = st.analysis.topen === t.turn;
-    const marks = entries ? laneMarks(entries, t.turn) : [];
-    const who = t.turn_player === seat ? "You" : "Opponent";
-    const deck = page && page.id ? (t.turn_player === seat ? page.your_deck : page.opponent_deck) : "";
+  function laneRowHTML(id, turnRow, seat, page, entries, all) {
+    const open = st.analysis.topen === turnRow.turn;
+    const marks = entries ? laneMarks(entries, turnRow.turn) : [];
+    const who = t(turnRow.turn_player === seat ? "games.you" : "games.opponent");
+    const deck = page && page.id ? (turnRow.turn_player === seat ? page.your_deck : page.opponent_deck) : "";
     let body = "";
     if (open) {
-      body = '<div class="gm-topen">' + endBoardHTML(id, t, seat) +
+      body = '<div class="gm-topen">' + endBoardHTML(id, turnRow, seat) +
         (marks.length ? '<div class="gm-tmlist">' + marks.map((e) => tmarkRow(id, e, all)).join("") + "</div>" : "") +
-        '<div class="gm-tacts"><button class="ak-btn" data-act="games:watch" data-id="' + esc(id) + '" data-turn="' + t.turn + '">Watch turn ' + t.turn + "</button>" +
-        (page && page.id ? '<button class="ak-btn" data-act="games:txport" data-turn="' + t.turn + '">Export turn</button>' : "") + "</div></div>";
+        '<div class="gm-tacts"><button class="ak-btn" data-act="games:watch" data-id="' + esc(id) + '" data-turn="' + turnRow.turn + '">' +
+        esc(t("games.watch_turn_n", {n: turnRow.turn})) + "</button>" +
+        (page && page.id ? '<button class="ak-btn" data-act="games:txport" data-turn="' + turnRow.turn + '">' + esc(t("games.export_turn")) + "</button>" : "") + "</div></div>";
     }
-    return '<div class="gm-trow' + (st.analysis.tsel === t.turn ? " sel" : "") + '"><button class="gm-turn' + (open ? " open" : "") + '" data-act="games:topen" data-turn="' + t.turn +
-      '" aria-expanded="' + open + '" aria-label="' + esc("Turn " + t.turn + ", " + who + ". " + lpText(t, seat) + ". " + (t.summary || "") + (marks.length ? " " + marks.length + " marked decision" + (marks.length > 1 ? "s" : "") + "." : "")) + '">' +
-      '<span class="gm-tn">T' + t.turn + '</span><span><span>' + who + (deck ? ' <span class="gm-who">· ' + esc(deck) + "</span>" : "") + glyphs(marks) + "</span>" +
-      '<span class="gm-tline">' + esc(t.summary || "") + '</span></span><span class="gm-lp">' + esc(lpText(t, seat)) + "</span></button>" + body + "</div>";
+    return '<div class="gm-trow' + (st.analysis.tsel === turnRow.turn ? " sel" : "") + '"><button class="gm-turn' + (open ? " open" : "") +
+      '" data-act="games:topen" data-turn="' + turnRow.turn +
+      '" aria-expanded="' + open + '" aria-label="' + esc(t("games.lane_aria", {
+        turn: turnRow.turn, who, lp: lpText(turnRow, seat), summary: turnRow.summary || "", marked: marks.length,
+      })) + '">' +
+      '<span class="gm-tn">T' + turnRow.turn + '</span><span><span>' + esc(who) +
+      (deck ? ' <span class="gm-who">· ' + esc(deck) + "</span>" : "") + glyphs(marks) + "</span>" +
+      '<span class="gm-tline">' + esc(turnRow.summary || "") + '</span></span><span class="gm-lp">' + esc(lpText(turnRow, seat)) + "</span></button>" + body + "</div>";
   }
   function turnsHTML(id) {
     const T = laneReq(id);
-    if (T.pending) return waitHTML("Reading the turns…");
+    if (T.pending) return waitHTML(t("games.reading_turns"));
     if (T.error) return anFail(T, "l:" + id, "the turns");
     const seat = T.summary.seat;
     const turns = (T.summary.turns || []).filter((t) => t && typeof t === "object");
-    if (!turns.length) return '<p class="gm-note">This game has no turns to show.</p>';
+    if (!turns.length) return '<p class="gm-note">' + esc(t("games.no_turns")) + "</p>";
     const R = reviewCachedReq(id);
     const ready = R && !R.pending && !R.progress && !R.error && !R.stopped && R.cached !== false && Array.isArray(R.decisions);
     const all = ready ? R.decisions : null;
     const page = pageOf(id);
     const sel = st.analysis.tsel;
     const selT = sel != null ? turns.find((t) => t.turn === sel) : null;
-    const tip = selT ? '<div class="gm-ttip" role="status"><div><span>T' + selT.turn + " · " + (selT.turn_player === seat ? "You" : "Opponent") + "</span><span>" +
+    const tip = selT ? '<div class="gm-ttip" role="status"><div><span>T' + selT.turn + " · " + esc(t(selT.turn_player === seat ? "games.you" : "games.opponent")) + "</span><span>" +
       esc(lpText(selT, seat)) + "</span></div><p>" + esc(selT.summary || "") + "</p></div>" : "";
     const more = (T.summary.turns || []).find((x) => typeof x === "string");
-    return '<h3 class="gm-lbl">Timeline</h3><div class="gm-tcard"><div class="gm-tch"><span class="gm-lbl">Life points by turn</span>' +
-      '<span class="gm-tleg"><span><i></i>You</span><span><i class="o"></i>Opponent</span></span></div>' + chartHTML(turns, seat, all) + tip + "</div>" +
-      gateHTML(id, R) + '<h3 class="gm-lbl">Turns</h3>' + turns.map((t) => laneRowHTML(id, t, seat, page, all, all || [])).join("") +
-      (more ? '<p class="gm-note">' + esc(more) + "</p>" : "") +
-      '<button class="gm-traw" data-act="games:traw" aria-expanded="' + st.analysis.raw + '"><b>Raw (for Ask)</b><span>Events and decisions as the Ask tools read them</span>' + (st.analysis.raw ? CD : CH) + "</button>" +
+    return '<h3 class="gm-lbl">' + esc(t("games.timeline")) + '</h3><div class="gm-tcard"><div class="gm-tch"><span class="gm-lbl">' +
+      esc(t("games.lp_by_turn")) + '</span><span class="gm-tleg"><span><i></i>' + esc(t("games.you")) +
+      '</span><span><i class="o"></i>' + esc(t("games.opponent")) + "</span></span></div>" + chartHTML(turns, seat, all) + tip + "</div>" +
+      gateHTML(id, R) + '<h3 class="gm-lbl">' + esc(t("games.turns_head")) + "</h3>" + turns.map((t) => laneRowHTML(id, t, seat, page, all, all || [])).join("") +
+      (more ? '<p class="gm-note">' + esc(t("games.more_in_list", {detail: more})) + "</p>" : "") +
+      '<button class="gm-traw" data-act="games:traw" aria-expanded="' + st.analysis.raw + '"><b>' + esc(t("games.raw")) + "</b><span>" +
+      esc(t("games.raw_note")) + "</span>" + (st.analysis.raw ? CD : CH) + "</button>" +
       (st.analysis.raw ? '<div class="gm-trawp">' + rawTurnsHTML(id) + "</div>" : "");
   }
   function t12HTML(s) {
     const m = s.metrics || {};
     const seat = s.seat != null ? s.seat : 0;
-    const who = (x) => (x === seat ? "You" : "The opponent");
+    const who = (x) => t(x === seat ? "games.you" : "games.the_opponent");
     const t1 = m.t1_length || {}, plays = m.t1_plays || {}, t2 = m.t2_interaction || {};
-    let h = '<h3 class="gm-lbl">Turn 1 and 2</h3>';
+    let h = '<h3 class="gm-lbl">' + esc(t("games.turn_1_2")) + "</h3>";
     const pref = (t1.decisions && t1.decisions.refused) || (plays.plays && plays.plays.refused);
     if (pref) {
       h += metricHTML(pref);
     } else {
       const n = t1.decisions && t1.decisions.count != null ? t1.decisions.count : null;
       const pl = plays.plays && plays.plays.plays != null ? plays.plays.plays : null;
-      h += '<div class="gm-facts"><div class="gm-fact"><b>Turn 1: ' + esc(who(t1.turn_player)) + "</b><span>" +
-        esc([n != null ? n + " decisions" : "", pl != null ? pl + " plays" : "", plays.plays && plays.plays.bricked ? "bricked" : ""].filter(Boolean).join(" · ")) +
+      h += '<div class="gm-facts"><div class="gm-fact"><b>' + esc(t("games.turn_1_who", {who: who(t1.turn_player)})) + "</b><span>" +
+        esc([n != null ? t("games.n_decisions", {n}) : "", pl != null ? t("games.n_plays", {n: pl}) : "",
+          plays.plays && plays.plays.bricked ? t("games.bricked") : ""].filter(Boolean).join(" · ")) +
         "</span></div></div>";
     }
     if (t2.t2 && t2.t2.refused) h += metricHTML(t2.t2);
     else if (t2.t2) {
-      h += '<div class="gm-facts"><div class="gm-fact"><b>Turn 2: ' + esc(who(t1.turn_player)) + "</b><span>" +
-        esc((t2.t2.used != null ? t2.t2.used : 0) + " of " + (t2.t2.windows != null ? t2.t2.windows : 0) + " windows offered a response and were used") + "</span></div></div>";
+      h += '<div class="gm-facts"><div class="gm-fact"><b>' + esc(t("games.turn_2_who", {who: who(t1.turn_player)})) + "</b><span>" +
+        esc(t("games.windows_used", {used: t2.t2.used != null ? t2.t2.used : 0, windows: t2.t2.windows != null ? t2.t2.windows : 0})) + "</span></div></div>";
     }
     return h;
   }
   function openingBoardHTML(id) {
     const open = st.analysis.board;
     let h = '<div class="gm-anboard"><button class="ak-btn" data-act="games:anboard" aria-expanded="' + open + '">' +
-      (open ? "Hide opening board" : "Show opening board") + "</button>";
+      esc(t(open ? "games.hide_opening" : "games.show_opening")) + "</button>";
     if (!open) return h + "</div>";
     const fk = FKEY + "an:" + id + ":1";
     const fr = frames(fk, {record: id, turn: 1});
     const f = fr.frames?.at(-1);
-    if (fr.pending) h += waitHTML("Loading the end of turn 1…");
+    if (fr.pending) h += waitHTML(t("games.loading_turn1"));
     else if (fr.error || !f?.screen) {
-      h += '<div class="ab-fail" role="alert">Could not load the end of turn 1. ' + esc(fr.error || "") +
-        ' <button class="ak-btn" data-act="games:frames" data-key="' + esc(fk) + '">Try again</button></div>';
-    } else h += stillHTML(fk + ":end", f.screen, "End of turn 1", "games", id, f.choice);
+      h += '<div class="ab-fail" role="alert">' + esc(t("games.turn1_failed", {detail: asText(fr.error || "")})) +
+        ' <button class="ak-btn" data-act="games:frames" data-key="' + esc(fk) + '">' + esc(t("games.try_again")) + "</button></div>";
+    } else h += stillHTML(fk + ":end", f.screen, t("games.end_of_turn1"), "games", id, f.choice);
     return h + "</div>";
   }
   function lpHTML(s) {
     const lp = s.lp_lost_own_turn || {};
     const rows = ((lp.by_seat && lp.by_seat[s.seat]) || []).filter((r) => r && typeof r === "object");
-    let h = '<h3 class="gm-lbl">Life points lost on your own turn</h3>';
-    if (!rows.length) return h + '<p class="gm-note">None.</p>';
+    let h = '<h3 class="gm-lbl">' + esc(t("games.lp_lost_head")) + "</h3>";
+    if (!rows.length) return h + '<p class="gm-note">' + esc(t("games.none")) + "</p>";
     h += rows.map((r) => {
       const losses = (r.losses || []).map((l) => {
         const source = l.source && l.source.name ? l.source.name : null;
         return '<li><span>−' + esc(l.amount) + ' (' + esc(l.before) + " → " + esc(l.after) + ")</span><span>" +
-          esc(source || l.text || "the message names no source") + " " + stepLink(st.analysis.id, l.step, "this loss") + "</span></li>";
+          esc(source || l.text || t("games.no_source")) + " " + stepLink(st.analysis.id, l.step, t("games.this_loss")) + "</span></li>";
       }).join("");
-      return '<div class="gm-lprow"><b>Turn ' + esc(r.turn) + ": " + esc(r.lost) + " LP</b>" +
-        (losses ? '<ul class="gm-lpl">' + losses + "</ul>" : '<span class="gm-note">no losses</span>') + "</div>";
+      return '<div class="gm-lprow"><b>' + esc(t("games.lp_row", {turn: r.turn, lost: r.lost})) + "</b>" +
+        (losses ? '<ul class="gm-lpl">' + losses + "</ul>" : '<span class="gm-note">' + esc(t("games.no_losses")) + "</span>") + "</div>";
     }).join("");
     return h;
   }
@@ -865,52 +923,53 @@ export function gamesFeature(ctx) {
     const progress = R && R.progress;
     let h = '<div class="gm-review">';
     if (R && R.stopped) {
-      h += '<p class="emptytx" role="status">Review stopped.</p>' +
-        '<button class="ak-btn" data-act="games:reviewretry" data-id="' + esc(id) + '">Try again</button>';
+      h += '<p class="emptytx" role="status">' + esc(t("games.review_stopped")) + "</p>" +
+        '<button class="ak-btn" data-act="games:reviewretry" data-id="' + esc(id) + '">' + esc(t("games.try_again")) + "</button>";
     } else if (R && R.error) {
-      h += '<div class="ab-fail" role="alert">Could not review this game: ' + esc(R.error) +
-        ' <button class="ak-btn" data-act="games:reviewretry" data-id="' + esc(id) + '">Try again</button></div>';
+      h += '<div class="ab-fail" role="alert">' + esc(t("games.review_failed", {detail: asText(R.error)})) +
+        ' <button class="ak-btn" data-act="games:reviewretry" data-id="' + esc(id) + '">' + esc(t("games.try_again")) + "</button></div>";
     } else if (!R || R.pending || progress || (R && R.canceling)) {
-      const p = progress ? "Reviewing… " + progress.done + "/" + progress.total : "Reviewing this game's decisions…";
-      h += '<div class="ab-wait" role="status" aria-live="polite">' + esc(R && R.canceling ? "Stopping…" : p) + "</div>" +
-        '<button class="ak-btn" data-act="games:reviewcancel" data-id="' + esc(id) + '">Cancel</button>';
+      const p = progress ? t("games.reviewing_progress", {done: progress.done, total: progress.total}) : t("games.reviewing");
+      h += '<div class="ab-wait" role="status" aria-live="polite">' + esc(R && R.canceling ? t("games.stopping") : p) + "</div>" +
+        '<button class="ak-btn" data-act="games:reviewcancel" data-id="' + esc(id) + '">' + esc(t("games.cancel")) + "</button>";
     } else {
       const data = R.data || R;
       h += reviewPanelHTML(data, {winChance: true, filter: st.analysis.reviewFilter || "all",
         rowAct: "games:watchat", filterAct: "games:reviewfilter", showResult: false,
-        emptyText: "No review has been computed for this game.", autoFlags: data.auto_flags});
-      if (data.model) h += '<p class="gm-note" title="' + esc(data.model) + '">Reviewed with ' + esc(shortModel(data.model)) + ".</p>";
+        emptyText: t("games.no_review"), autoFlags: data.auto_flags});
+      if (data.model) h += '<p class="gm-note" title="' + esc(data.model) + '">' + esc(t("games.reviewed_with", {model: shortModel(data.model)})) + "</p>";
     }
     return h + "</div>";
   }
   function analysisHTML() {
     const {id, section, allKeyTurns} = st.analysis;
     const p = pageOf(id);
-    let h = '<div class="gm-analysis">' + headHTML("Analysis", p.id ? vs(p) : "Saved game", "backan",
-      '<button class="ak-ibtn gm-xp" data-act="games:xpanalysis" data-id="' + esc(id) + '" aria-label="Export the analysis as text">' + SHARE + "</button>") +
-      analysisNav(ANALYSIS_SECTIONS, section, "ansection", "Analysis sections");
+    let h = '<div class="gm-analysis">' + headHTML(t("games.tile_analysis"), p.id ? vs(p) : t("games.saved_game"), "backan",
+      '<button class="ak-ibtn gm-xp" data-act="games:xpanalysis" data-id="' + esc(id) + '" aria-label="' +
+      esc(t("games.export_analysis_aria")) + '">' + SHARE + "</button>") +
+      analysisNav(ANALYSIS_SECTIONS, section, "ansection", t("games.analysis_sections"));
     if (section === "turns") return h + turnsHTML(id) + "</div>";
     if (section === "review") return h + reviewHTML(id) + "</div>";
     const M = metricsReq(id);
     const s = M.summary;
-    if (M.pending) h += waitHTML("Reading the game…");
-    else if (M.error) h += anFail(M, "m:" + id, "the game's metrics");
+    if (M.pending) h += waitHTML(t("games.reading_game"));
+    else if (M.error) h += anFail(M, "m:" + id, t("games.what_metrics"));
     if (section === "stats") {
       if (s) h += t12HTML(s) + lpHTML(s) +
-        '<h3 class="gm-lbl">Your play, by the numbers</h3><div class="gm-metrics">' + playNumbers(s).map((r) => metricHTML(r, id)).join("") + "</div>";
+        '<h3 class="gm-lbl">' + esc(t("games.by_numbers")) + '</h3><div class="gm-metrics">' + playNumbers(s).map((r) => metricHTML(r, id)).join("") + "</div>";
       return h + "</div>";
     }
     const T = turnsReq(id);
-    if (s) h += '<h3 class="gm-lbl">How it ended</h3><p class="gm-end">' + esc(terminationText(s, startLp(s, T.summary))) + "</p>";
+    if (s) h += '<h3 class="gm-lbl">' + esc(t("games.how_ended")) + '</h3><p class="gm-end">' + esc(terminationText(s, startLp(s, T.summary))) + "</p>";
     const K = keyReq(id);
-    h += '<h3 class="gm-lbl">Key turns</h3>';
-    if (K.pending) h += waitHTML("Reading the key turns…");
-    else if (K.error) h += anFail(K, "k:" + id, "the key turns");
+    h += '<h3 class="gm-lbl">' + esc(t("games.key_turns")) + "</h3>";
+    if (K.pending) h += waitHTML(t("games.reading_key_turns"));
+    else if (K.error) h += anFail(K, "k:" + id, t("games.what_key_turns"));
     else {
       const hits = K.summary.hits || [];
       h += keyTurnsHTML({...K.summary, hits: allKeyTurns ? hits : hits.slice(0, 3)}, id);
       if (hits.length > 3) h += '<button class="ak-btn gm-step" data-act="games:ankeys" aria-expanded="' + allKeyTurns + '">' +
-        (allKeyTurns ? "Show fewer key turns" : "See all key turns") + "</button>";
+        esc(t(allKeyTurns ? "games.fewer_key_turns" : "games.all_key_turns")) + "</button>";
     }
     if (s?.t1_end_board?.last_step) h += openingBoardHTML(id);
     return h + "</div>";
@@ -920,76 +979,86 @@ export function gamesFeature(ctx) {
     id = id || (st.analysis && st.analysis.id);
     const M = st.am.get("m:" + id), K = st.am.get("k:" + id), T = st.am.get("t:" + id);
     const L = [];
-    L.push("Analysis of game " + id, "");
-    if (!M || !M.summary) return L.concat(["The analysis is still loading: open it again in a moment."]).join("\n");
+    L.push(t("games.txt.title", {id}), "");
+    if (!M || !M.summary) return L.concat([t("games.txt.loading")]).join("\n");
     const s = M.summary;
-    L.push("How it ended", terminationText(s, startLp(s, T && T.summary)), "");
-    L.push("Key turns", "Chosen from the game record before looking at who won.");
+    L.push(t("games.how_ended"), terminationText(s, startLp(s, T && T.summary)), "");
+    L.push(t("games.key_turns"), t("games.txt.key_turns_note"));
     for (const hit of ((K && K.summary && K.summary.hits) || [])) {
       if (!hit || typeof hit !== "object") continue;
-      L.push("- Turn " + hit.turn + ": " + (KEY_WORDS[hit.criterion] || hit.note || "Key turn"));
+      L.push(t("games.txt.key_turn", {turn: hit.turn, what: KEY_WORDS[hit.criterion] || hit.note || t("games.txt.key_turn_fallback")}));
     }
     L.push("");
     const m = s.metrics || {};
     const seat = s.seat != null ? s.seat : 0;
-    const who = (x) => (x === seat ? "You" : "The opponent");
+    const who = (x) => t(x === seat ? "games.you" : "games.the_opponent");
     const t1 = m.t1_length || {}, plays = m.t1_plays || {}, t2 = m.t2_interaction || {};
-    L.push("Turn 1 and 2");
+    L.push(t("games.turn_1_2"));
     if (!((t1.decisions && t1.decisions.refused) || (plays.plays && plays.plays.refused))) {
       const n = t1.decisions && t1.decisions.count != null ? t1.decisions.count : null;
       const pl = plays.plays && plays.plays.plays != null ? plays.plays.plays : null;
-      L.push("Turn 1: " + who(t1.turn_player) + (n != null ? ", " + n + " decisions" : "") + (pl != null ? ", " + pl + " plays" : ""));
+      L.push(t("games.txt.turn_1", {who: who(t1.turn_player), decisions: n != null ? t("games.txt.count_decisions", {n}) : "",
+        plays: pl != null ? t("games.txt.count_plays", {n: pl}) : ""}));
     }
-    if (t2.t2 && !t2.t2.refused) L.push("Turn 2: " + who(t1.turn_player) + ", " + (t2.t2.used || 0) + " of " + (t2.t2.windows || 0) + " windows offered a response and were used");
+    if (t2.t2 && !t2.t2.refused) {
+      L.push(t("games.txt.turn_2", {who: who(t1.turn_player), used: t2.t2.used || 0, windows: t2.t2.windows || 0}));
+    }
     L.push("");
     const lp = (s.lp_lost_own_turn && s.lp_lost_own_turn.by_seat && s.lp_lost_own_turn.by_seat[seat]) || [];
-    L.push("Life points lost on your own turn");
-    if (!lp.length) L.push("None.");
+    L.push(t("games.lp_lost_head"));
+    if (!lp.length) L.push(t("games.none"));
     for (const r of lp) {
-      L.push("Turn " + r.turn + ": " + r.lost + " LP");
-      for (const l of r.losses || []) L.push("  -" + l.amount + " (" + l.before + " → " + l.after + "): " + ((l.source && l.source.name) || l.text || "the message names no source"));
-    }
-    L.push("");
-    L.push("Your play, by the numbers");
-    for (const r of playNumbers(s)) L.push("- " + (r.refused ? r.label + (r.action ? " (" + r.action + ")" : "") : r.label + ": " + r.value + (r.detail ? " (" + r.detail + ")" : "")));
-    L.push("");
-    L.push("Review");
-    const R = st.reviews.get(id);
-    const rv = R && (R.decisions ? R : R.data && R.data.decisions ? R.data : null);
-    if (!R) {
-      L.push("No review has been computed for this game.");
-    } else if (R.error) {
-      L.push("Could not review this game: " + R.error);
-    } else if (!rv) {
-      L.push("The review has not finished.");
-    } else {
-      if (typeof rv.winchance_kept === "number") L.push("Win chance kept: " + rv.winchance_kept);
-      const counts = rv.counts || {};
-      L.push(Object.keys(counts).map((k) => k + " " + counts[k]).join(" · "));
-      if (rv.auto_flags === false) L.push("Auto-passes were not recorded for this game, so some rows may show as missed.");
-      for (const d of rv.decisions || []) {
-        const lost = typeof d.win_pts_lost === "number" ? " (win chance lost " + (d.win_pts_lost > 0 ? "+" : "") + d.win_pts_lost + " pp)" : "";
-        L.push("- Turn " + d.turn + ", " + d.mark + lost + ": you " + ((d.your && d.your.label) || "?") +
-          "; decklight " + ((d.agent && d.agent.label) || "?") + (d.choice != null ? " [choice " + d.choice + "]" : ""));
+      L.push(t("games.lp_row", {turn: r.turn, lost: r.lost}));
+      for (const l of r.losses || []) {
+        L.push(t("games.txt.loss", {amount: l.amount, before: l.before, after: l.after,
+          source: (l.source && l.source.name) || l.text || t("games.no_source")}));
       }
     }
     L.push("");
-    L.push("Turn by turn");
-    for (const t of analysisTurns(id, T || {})) {
-      L.push("Turn " + t.turn + " (" + (t.turn_player === seat ? "you" : "the opponent") + ")");
+    L.push(t("games.by_numbers"));
+    for (const r of playNumbers(s)) L.push("- " + (r.refused ? r.label + (r.action ? " (" + r.action + ")" : "") : r.label + ": " + r.value + (r.detail ? " (" + r.detail + ")" : "")));
+    L.push("");
+    L.push(t("games.sec_review"));
+    const R = st.reviews.get(id);
+    const rv = R && (R.decisions ? R : R.data && R.data.decisions ? R.data : null);
+    if (!R) {
+      L.push(t("games.no_review"));
+    } else if (R.error) {
+      L.push(t("games.review_failed", {detail: asText(R.error)}));
+    } else if (!rv) {
+      L.push(t("games.txt.review_unfinished"));
+    } else {
+      if (typeof rv.winchance_kept === "number") L.push(t("games.txt.kept", {n: rv.winchance_kept}));
+      const counts = rv.counts || {};
+      L.push(MARK_ORDER.map((k) => markWord(k) + " " + markCount(counts, k)).join(" · "));
+      if (rv.auto_flags === false) L.push(t("games.txt.auto_note"));
+      for (const d of rv.decisions || []) {
+        const lost = typeof d.win_pts_lost === "number"
+          ? t("games.txt.lost_pp", {pp: (d.win_pts_lost > 0 ? "+" : "") + d.win_pts_lost}) : "";
+        L.push(t("games.txt.decision", {turn: d.turn, mark: markWord(d.mark), lost,
+          you: fieldText(d.your, "label") || "?", best: fieldText(d.agent, "label") || "?",
+          choice: d.choice != null ? t("games.txt.choice", {n: d.choice}) : ""}));
+      }
+    }
+    L.push("");
+    L.push(t("games.txt.turn_by_turn"));
+    for (const turnRow of analysisTurns(id, T || {})) {
+      L.push(t("games.txt.turn_head", {turn: turnRow.turn, who: t(turnRow.turn_player === seat ? "games.txt.who_you" : "games.txt.who_opponent")}));
       // A turn opened on the page carries every row; one never opened keeps the summary's rows.
-      const TL = st.am.get("t:" + id + ":" + t.turn);
-      const lines = TL && TL.summary ? (((TL.summary.turns || []).find((x) => x && x.turn === t.turn) || t).lines || []) : (t.lines || []);
-      for (const l of lines) if (l && typeof l === "object") L.push("  " + (l.text || ""));
-      const D = st.am.get("d:" + id + ":" + t.turn);
+      const TL = st.am.get("t:" + id + ":" + turnRow.turn);
+      const lines = TL && TL.summary
+        ? (((TL.summary.turns || []).find((x) => x && x.turn === turnRow.turn) || turnRow).lines || []) : (turnRow.lines || []);
+      for (const l of lines) if (l && typeof l === "object") L.push("  " + fieldText(l, "text"));
+      const D = st.am.get("d:" + id + ":" + turnRow.turn);
       const rows = (D && D.summary && D.summary.rows) || [];
       for (const r of rows) {
         if (!r || typeof r !== "object") continue;
         const picks = new Set(Array.isArray(r.pick) ? r.pick : [r.pick]);
-        L.push("  Decision " + r.k + " (" + (r.window || "decision") + ")");
+        L.push(t("games.txt.decision_head", {k: r.k, window: r.window || t("games.decision_word")}));
         (r.options || []).forEach((o, i) => {
           const hidden = o.hidden === true || (!o.code && !o.name);
-          L.push("    " + (picks.has(i) ? "* " : "  ") + (hidden ? "a face-down card" : (o.name || "#" + o.code)) + " (" + seenWord(o.seen) + ")");
+          L.push(t(picks.has(i) ? "games.txt.option_picked" : "games.txt.option",
+            {name: hidden ? t("render.card.face_down") : (o.name || "#" + o.code), seen: seenWord(o.seen)}));
         });
       }
     }
@@ -1000,32 +1069,32 @@ export function gamesFeature(ctx) {
   // that fails stops the export with its message and an action; a partial text is never offered as the whole.
   async function readAnalysis(id, progress) {
     const M = await anWait("m:" + id, metricsReq(id));
-    if (!M || M.error) throw new Error((M && M.error) || "the game's metrics did not arrive");
+    if (!M || M.error) throw new Error(asText(M && M.error) || t("games.err_no_metrics"));
     const K = await anWait("k:" + id, keyReq(id));
-    if (!K || K.error) throw new Error((K && K.error) || "the key turns did not arrive");
-    const T = await anWait("t:" + id, turnsReq(id));
-    if (!T || T.error) throw new Error((T && T.error) || "the turns did not arrive");
+    if (!K || K.error) throw new Error(asText(K && K.error) || t("games.err_no_key_turns"));
+    const Tsp = await anWait("t:" + id, turnsReq(id));
+    if (!Tsp || Tsp.error) throw new Error(asText(Tsp && Tsp.error) || t("games.err_no_turns"));
     for (let guard = 0; guard < 100; guard++) {
-      const turns = analysisTurns(id, T);
-      const more = turnsMore(id, T);
+      const turns = analysisTurns(id, Tsp);
+      const more = turnsMore(id, Tsp);
       const n = more ? (+(/^\.\.\. (\d+) more/.exec(more) || [])[1] || 0) : 0;
       if (!n) break;
       const from = (turns.length ? turns[turns.length - 1].turn : 0) + 1;
-      progress("Reading the rest of the turns…", 0, turns.length + n);
+      progress(t("games.reading_rest"), 0, turns.length + n);
       const R = await anWait("r:" + id + ":" + from, turnsRangeReq(id, from, from + n - 1));
-      if (!R || R.error) throw new Error((R && R.error) || "the rest of the turns did not arrive");
+      if (!R || R.error) throw new Error(asText(R && R.error) || t("games.err_no_rest"));
     }
-    const turns = analysisTurns(id, T);
+    const turns = analysisTurns(id, Tsp);
     const total = turns.length;
     for (let i = 0; i < total; i++) {
-      const t = turns[i];
-      progress("Reading turn " + t.turn + " of " + total + "…", i, total);
-      const TL = await anWait("t:" + id + ":" + t.turn, turnEventsReq(id, t));
-      if (!TL || TL.error) throw new Error((TL && TL.error) || "turn " + t.turn + " did not arrive");
-      const D = await anWait("d:" + id + ":" + t.turn, decisionsReq(id, t.turn, t.decision_count));
-      if (D && D.error && !String(D.error).includes("no decisions")) throw new Error(D.error);
+      const turn = turns[i];
+      progress(t("games.reading_turn_of", {turn: turn.turn, total}), i, total);
+      const TL = await anWait("t:" + id + ":" + turn.turn, turnEventsReq(id, turn));
+      if (!TL || TL.error) throw new Error(asText(TL && TL.error) || t("games.err_turn", {turn: turn.turn}));
+      const D = await anWait("d:" + id + ":" + turn.turn, decisionsReq(id, turn.turn, turn.decision_count));
+      if (D && D.error && !noTurnError(D.error)) throw new Error(asText(D.error));
     }
-    progress("Building the text…", total, total);
+    progress(t("games.building_text"), total, total);
     return analysisText(id);
   }
   // Export > Analysis as text: open the sheet with its progress, then read every turn before the text is built.
@@ -1035,7 +1104,7 @@ export function gamesFeature(ctx) {
     for (const [k, v] of [...st.am]) if (v && v.error) st.am.delete(k);
     const T = st.am.get("t:" + id);
     const known = T && T.summary ? analysisTurns(id, T).length : 0;
-    xp.reading(known ? "Reading turn 1 of " + known + "…" : "Reading the analysis…", 0, known);
+    xp.reading(known ? t("games.reading_turn_1_of", {total: known}) : t("games.reading_analysis"), 0, known);
     readAnalysis(id, (step, done, total) => xp.reading(step, done, total))
       .then((text) => xp.setText(text))
       .catch((e) => xp.readFailed(String((e && e.message) || e)));
@@ -1049,25 +1118,27 @@ export function gamesFeature(ctx) {
     const n = st.decision;
     const d = ds[n - 1];
     if (!d) { st.decision = null; return gameHTMLPage(); }
-    let h = headHTML("Decision " + n, "Turn " + d.turn + " · " + phaseName(d.phase) + " · " + vs(p), "backgame");
+    let h = headHTML(t("games.decision_n", {n}), t("games.decision_sub", {turn: d.turn, phase: phaseName(d.phase), decks: vs(p)}), "backgame");
     if (d.text) h += '<p class="gm-q">' + esc(d.text) + "</p>";
     const fk = FKEY + "d:" + p.id + ":" + n;
     const fr = frames(fk, {record: p.id, decision: n});
     const fromCheck = marks(p).get(n);
     const bv = fromCheck ? fromCheck.view : data(st.bots, p.id + ":" + n, "bot", {record: p.id, decision: n});
-    const acts = '<button class="ak-btn" data-act="games:askwhy">Ask why</button>';
-    if (bv.pending) h += waitHTML("The bot is looking at this decision…");
-    else if (bv.error) h += errHTML(bv.error, "reloadbot", "the bot's view");
+    const acts = '<button class="ak-btn" data-act="games:askwhy">' + esc(t("games.ask_why")) + "</button>";
+    if (bv.pending) h += waitHTML(t("games.bot_looking"));
+    else if (bv.error) h += errHTML(bv.error, "reloadbot", t("games.what_bot_view"));
     else h += botHTML({key: "gb:" + p.id + ":" + n, r: bv}, fr.pending ? null : fr, {}, null, {ns: "games", acts, key: fk});
-    h += '<h3 class="gm-lbl">All your options here</h3><div class="gm-opts">';
+    h += '<h3 class="gm-lbl">' + esc(t("games.all_options")) + '</h3><div class="gm-opts">';
     for (const o of d.options || []) {
       const you = o.index === d.picked_index;
       h += '<div class="gm-opt' + (you ? " you" : "") + '"><span class="gm-th' + (o.code ? "" : " none") + '">' + (o.code ? miniCard(o.code, o.label) : CH) + "</span><span>" + esc(o.label) +
-        "</span>" + (you ? '<span class="ab-tag ab-you">YOUR PICK</span>' : "<span></span>") + "</div>";
+        "</span>" + (you ? '<span class="ab-tag ab-you">' + esc(t("games.decision.your_pick")) + "</span>" : "<span></span>") + "</div>";
     }
     h += "</div>";
-    h += '<div class="gm-acts gm-nav">' + (n > 1 ? '<button class="ak-btn" data-act="games:decision" data-n="' + (n - 1) + '">‹ Decision ' + (n - 1) + "</button>" : "<span></span>") +
-      (n < ds.length ? '<button class="ak-btn" data-act="games:decision" data-n="' + (n + 1) + '">Decision ' + (n + 1) + " ›</button>" : "") + "</div>";
+    h += '<div class="gm-acts gm-nav">' + (n > 1
+      ? '<button class="ak-btn" data-act="games:decision" data-n="' + (n - 1) + '">' + esc(t("games.prev_decision", {n: n - 1})) + "</button>"
+      : "<span></span>") +
+      (n < ds.length ? '<button class="ak-btn" data-act="games:decision" data-n="' + (n + 1) + '">' + esc(t("games.next_decision", {n: n + 1})) + "</button>" : "") + "</div>";
     return h;
   }
 
@@ -1085,35 +1156,54 @@ export function gamesFeature(ctx) {
         ? (attr("data-choice") != null && attr("data-choice") !== "" ? {choice: +attr("data-choice")}
           : {turn: +attr("data-turn") || 1})
         : {turn: +attr("data-turn") || 1};
-      wv.open(id, at);
+      wv.open(id, at, watchOptions(id));
       ctx.render();
       return;
     }
     // An analysis step id's k: Watch asks the server (analysis step_choice) which frame opens there.
     if (a === "watstep") {
       const id = attr("data-id") || st.game;
-      wv.open(id, {k: +attr("data-k")});
+      wv.open(id, {k: +attr("data-k")}, watchOptions(id));
       ctx.render();
       return;
     }
     if (a === "still") { retryStill(attr("data-key")); ctx.render(); return; }
-    if (a === "filter") { st.filter = attr("data-f") || "all"; st.limit = PAGE; seq += 1; st.all = null; }
+    if (a === "filter") { st.filter = attr("data-f") || "all"; st.limit = PAGE; seq += 1; st.sel.clear(); st.selAll = false; }
     else if (a === "more") st.limit += PAGE;
     else if (a === "reload") st.list.delete(st.filter + ":" + st.limit + ":" + st.q);
     else if (a === "select" || a === "hold") {
-      // A new Select session: replies to the last one's Select all are dropped (seq).
+      // A new Select session: an open review from the last one is dismissed.
+      flow.close();
       seq += 1;
-      st.selecting = true; st.confirm = false; st.sel.clear(); st.del = null; st.all = null;
+      st.selecting = true; st.sel.clear(); st.selAll = false; st.flowReport = null;
       if (a === "hold") st.sel.add(attr("data-id"));
-    } else if (a === "selcancel") { seq += 1; st.selecting = false; st.confirm = false; st.sel.clear(); st.all = null; }
+    } else if (a === "selcancel") { flow.close(); seq += 1; st.selecting = false; st.sel.clear(); st.selAll = false; }
     else if (a === "tick") {
       const id = attr("data-id");
-      if (st.sel.has(id)) st.sel.delete(id); else st.sel.add(id);
-    } else if (a === "selall") { st.all = {pending: true}; ask("ids", {filter: st.filter, q: st.q}); }
-    else if (a === "selnone") st.sel.clear();
-    else if (a === "delask") { st.confirm = true; st.del = null; focusSoon('[data-act="games:delno"].ak-btn'); }
-    else if (a === "delno") { st.confirm = false; focusSoon('[data-act="games:delask"]'); }
-    else if (a === "delyes") { st.del = {pending: true}; ask("delete", {ids: [...st.sel]}); }
+      if (st.selAll) {
+        // All N is the whole filter, expanded server-side at preview time. Untick one row: switch to an explicit
+        // set from the visible page without that game.
+        st.selAll = false;
+        const L = st.list.get(st.filter + ":" + st.limit + ":" + st.q);
+        st.sel = new Set(((L && L.games) || []).map((g) => g.id));
+        st.sel.delete(id);
+      } else if (st.sel.has(id)) st.sel.delete(id); else st.sel.add(id);
+    } else if (a === "selall") { st.selAll = true; st.sel.clear(); }
+    else if (a === "selnone") { st.sel.clear(); st.selAll = false; }
+    else if (a === "star") {
+      const chosen = [...st.sel].map((id) => gameById(id)).filter(Boolean);
+      const allStarred = chosen.length > 0 && chosen.every((g) => g.starred);
+      keep([...st.sel], !allStarred);
+    }
+    else if (a === "delask") {
+      st.flowReport = null;
+      // R7-06: Select all sends the filter, never the ids; the server expands it within the preview bounds.
+      if (st.selAll) flow.start("delete", {kind: "games", filter: st.filter, q: st.q});
+      else flow.start("delete", {kind: "games", ids: [...st.sel]});
+    }
+    else if (a === "confirm") flow.confirm();
+    else if (a === "close") flow.close();
+    else if (a === "retry") flow.retry();
     else if (a === "samples") {
       st.hideSamples = !st.hideSamples;
       try { localStorage.setItem(SAMPLES_KEY, st.hideSamples ? "hide" : "show"); } catch (e) { /* ignore */ }
@@ -1172,7 +1262,7 @@ export function gamesFeature(ctx) {
       const e = ((R && R.decisions) || [])[+attr("data-mi")];
       const mi = marks.indexOf(e);
       if (mi < 0 || e.choice == null) return;
-      wv.open(id, {choice: e.choice, marks, mi});
+      wv.open(id, {choice: e.choice, marks, mi}, watchOptions(id));
       ctx.render();
       return;
     } else if (a === "txport") {
@@ -1212,11 +1302,10 @@ export function gamesFeature(ctx) {
       st.checks.set(st.game, {progress: {done: 0, total: (pageOf(st.game).decisions || []).length}});
       ctx.send({t: "ask_data", key: KEY + "check:" + st.game, what: "check", args: {record: st.game}});
     } else if (a === "play") { ctx.play(); return; }
-    else if (a === "askstats") { ctx.ask("How am I doing in my games? Look at my stats by deck and by going first or second."); return; }
+    else if (a === "askstats") { ctx.ask(t("games.ask_stats_question")); return; }
     else if (a === "askgame" || a === "askwhy") {
       const game = {kind: "game", id: st.game, label: vs(pageOf(st.game))};
-      const question = a === "askgame" ? "What decided this game, and what could the pilot have done better?" :
-        "At decision " + st.decision + ", why does the bot prefer its pick?";
+      const question = a === "askgame" ? t("games.ask_game_question") : t("games.ask_why_question", {n: st.decision});
       ctx.ask(question, game);
       return;
     }
@@ -1295,18 +1384,16 @@ export function gamesFeature(ctx) {
       for (const [k, v] of st.am) if (v && v.pending) {
         st.am.delete(k);
         // A read Export is waiting on cannot arrive on the new socket: it fails with an action, never hangs.
-        settleWaiters(k, {error: "the connection to the app's server dropped while reading the analysis"});
+        settleWaiters(k, {error: t("games.err_connection_analysis")});
       }
       st.list.clear();   // new games may have been saved since
       for (const [k, v] of st.checks) if (v && v.progress) st.checks.delete(k);
       for (const [k, v] of st.reviews) if (v && (v.pending || v.progress || v.canceling)) st.reviews.delete(k);
-      // Select all / Delete asked on the old socket: their replies are lost.
-      if (st.all && st.all.pending) st.all = null;
-      if (st.del && st.del.pending) {
-        st.del = {error: "the connection dropped before the delete was confirmed; some games may already be gone"};
-        st.confirm = false;
-        st.sel.clear();
-      }
+      // A review asked on the old socket is lost (its preview id no longer exists after a restart).
+      flow.close();
+      st.sel.clear();
+      st.selAll = false;
+      st.selecting = false;
       seq += 1;
     },
     // One-shot prefetch on the first lobby of a connection: the default list, only when it is not already held or
@@ -1319,28 +1406,33 @@ export function gamesFeature(ctx) {
       // Wide screens show the list beside the open game (docs/plans/responsive.md §4); narrow ones one at a time.
       if (page && TWO.matches) {
         return '<div data-feature="games" class="gm two"><div class="gm-pane gm-plist">' + listHTML() + '</div><div class="gm-pane gm-ppage">' + page +
-          "</div>" + (wv.isOpen ? "" : xp.html()) + "</div>";
+          "</div>" + (wv.isOpen ? "" : xp.html()) + flow.html(null, "games") + "</div>";
       }
-      return '<div data-feature="games" class="gm">' + (page || listHTML()) + (wv.isOpen ? "" : xp.html()) + "</div>";
+      return '<div data-feature="games" class="gm">' + (page || listHTML()) + (wv.isOpen ? "" : xp.html()) + flow.html(null, "games") + "</div>";
     },
     // Watch over any tab (the chat's stills open it too): opened by app.js for Ask, repainted on every render.
-    watch(id, at) { wv.open(id, at); },
+    watch(id, at) { wv.open(id, at, watchOptions(id)); },
     get watching() { return wv.isOpen; },
     paintWatch() {
       if (!wv.isOpen || typeof document === "undefined") return;
       const host = document.querySelector("#watch .w-sheet");
       if (host) morph(host, '<div data-feature="games" class="gm">' + xp.html() + "</div>");
     },
-    // Android back: the export sheet, Watch, a decision, then the game.
+    // Android back: the export sheet, Watch, the delete review, a decision, then the game.
     back() {
       if (xp.close()) return true;
       if (wv.close()) return true;
-      if (st.confirm) { st.confirm = false; return true; }
-      if (st.selecting) { st.selecting = false; st.sel.clear(); return true; }
+      if (flow.state.open && flow.close()) return true;
+      if (st.selecting) { st.selecting = false; st.sel.clear(); st.selAll = false; return true; }
       if (st.analysis) { st.analysis = null; return true; }
       if (st.decision) { st.decision = null; return true; }
       if (st.game != null) { st.game = null; return true; }
       return false;
+    },
+    // Another screen deleted games (Storage) or a save arrived: ask for the list again.
+    refresh() {
+      st.list.clear();
+      st.flowReport = null;
     },
   };
 }

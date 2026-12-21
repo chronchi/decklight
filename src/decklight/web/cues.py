@@ -285,9 +285,12 @@ def cues_for_trace(
                 if emit:
                     cues.append({"t": "turn", "n": n, "turn": turn, "player": _side(p & 1, viewer)})
             elif t == C.MSG_NEW_PHASE:
-                phase = _SHORT_PHASE.get(PHASE_NAMES.get(M._Reader(raw).u16(), "main1"), "Main 1")
+                token = PHASE_NAMES.get(M._Reader(raw).u16(), "main1")
+                phase = _SHORT_PHASE.get(token, "Main 1")
                 if emit:
-                    cues.append({"t": "phase", "n": n, "phase": phase})
+                    cues.append({"t": "phase", "n": n, "phase": phase,
+                                 "msg": f"view.phase.short.{token}",
+                                 "args": {}})
             elif t == C.MSG_DRAW:
                 r = M._Reader(raw)
                 p, count = r.u8(), r.u32()

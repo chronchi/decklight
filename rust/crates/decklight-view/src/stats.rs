@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::msg::{English, Text};
 use serde_json::{Map, Value, json};
 
 const FIELD_LOCS: [&str; 4] = ["mzone", "szone", "field", "emz"];
@@ -57,8 +58,8 @@ struct Attack {
 struct Moment {
     turn: i64,
     kind: String,
-    text: String,
-    sub: String,
+    text: English,
+    sub: English,
     w0: Option<f64>,
     widx: usize,
     wipe_key: Option<(i64, String)>,
@@ -66,7 +67,26 @@ struct Moment {
 
 impl Moment {
     fn value(&self) -> Value {
-        json!({"turn": self.turn, "kind": self.kind, "text": self.text, "sub": self.sub})
+        let mut out = json!({
+            "turn": self.turn,
+            "kind": self.kind,
+            "text": self.text.text.clone(),
+            "sub": self.sub.text.clone(),
+        });
+        if let Some(o) = out.as_object_mut() {
+            o.extend(self.text.fields());
+            match &self.sub.msg {
+                Some(msg) => {
+                    o.insert("sub_msg".into(), Value::String(msg.msg.to_string()));
+                    o.insert("sub_args".into(), Value::Object(msg.args.clone()));
+                }
+                None => {
+                    o.insert("sub_msg".into(), Value::Null);
+                    o.insert("sub_args".into(), Value::Null);
+                }
+            }
+        }
+        out
     }
 }
 
@@ -84,7 +104,7 @@ pub struct DuelStats {
     windows_total: i64,
     windows_used: i64,
     win_hist: Vec<(i64, f64)>,
-    chart_labels: Vec<String>,
+    chart_labels: Vec<Value>,
     chart_me: Vec<i64>,
     chart_opp: Vec<i64>,
     moments: Vec<Moment>,
@@ -168,7 +188,11 @@ impl DuelStats {
             match s(c, "t").as_str() {
                 "turn" => {
                     self.turn = i(c, "turn");
-                    self.chart_labels.push(format!("T{}", self.turn));
+                    self.chart_labels.push(json!({
+                        "text": format!("T{}", self.turn),
+                        "msg": "view.stats.chart_turn",
+                        "args": {"n": self.turn},
+                    }));
                     self.chart_me.push(*self.lp.get("me").unwrap_or(&0));
                     self.chart_opp.push(*self.lp.get("opp").unwrap_or(&0));
                 }
@@ -407,7 +431,7 @@ impl DuelStats {
         self.win_hist.push((turn, p));
     }
 
-    fn new_moment(&self, turn: i64, kind: &str, text: String, sub: String) -> Moment {
+    fn new_moment(&self, turn: i64, kind: &str, text: English, sub: English) -> Moment {
         Moment {
             turn,
             kind: kind.to_string(),
@@ -426,9 +450,14 @@ impl DuelStats {
     fn negation_moment(&mut self, _link: i64, card: &Value, by: Option<&Value>, disabled: bool) {
         let name = s(card, "name");
         let owner = s(card, "owner");
+        let code = i(card, "code");
         let text;
         if owner == "me" {
-            text = if name.is_empty() { "Your card was negated".to_string() } else { format!("Your {name} was negated") };
+            text = if name.is_empty() {
+                English::new("Your card was negated", Text::new("view.stats.negated_you_anon"))
+            } else {
+                English::new(format!("Your {name} was negated"), Text::new("view.stats.negated_you").card(code))
+            };
             *self.were_negated.get_mut("me").unwrap() += 1;
             let by_owner = by.map(|b| s(b, "owner")).unwrap_or_default();
             if by_owner == "me" {
@@ -437,7 +466,11 @@ impl DuelStats {
                 *self.negated.get_mut("opp").unwrap() += 1;
             }
         } else if owner == "opp" {
-            text = if name.is_empty() { "Bot's card was negated".to_string() } else { format!("Bot's {name} was negated") };
+            text = if name.is_empty() {
+                English::new("Bot's card was negated", Text::new("view.stats.negated_bot_anon"))
+            } else {
+                English::new(format!("Bot's {name} was negated"), Text::new("view.stats.negated_bot").card(code))
+            };
             *self.were_negated.get_mut("opp").unwrap() += 1;
             let by_owner = by.map(|b| s(b, "owner")).unwrap_or_default();
             if by_owner == "me" {
@@ -446,15 +479,20 @@ impl DuelStats {
                 *self.negated.get_mut("opp").unwrap() += 1;
             }
         } else {
-            text = if name.is_empty() { "A card was negated".to_string() } else { format!("{name} was negated") };
+            text = if name.is_empty() {
+                English::new("A card was negated", Text::new("view.stats.negated_anon"))
+            } else {
+                English::new(format!("{name} was negated"), Text::new("view.stats.negated").card(code))
+            };
         }
         let by_name = by.map(|b| s(b, "name")).unwrap_or_default();
         let sub = if !by_name.is_empty() {
-            format!("by {by_name}")
+            let by_code = by.map(|b| i(b, "code")).unwrap_or(0);
+            English::new(format!("by {by_name}"), Text::new("view.stats.by").card(by_code))
         } else if disabled {
-            "effect negated".to_string()
+            English::new("effect negated", Text::new("view.stats.negated_effect"))
         } else {
-            "activation negated".to_string()
+            English::new("activation negated", Text::new("view.stats.negated_activation"))
         };
         let m = self.new_moment(if self.turn != 0 { self.turn } else { 1 }, "negation", text, sub);
         self.moments.push(m);
@@ -467,24 +505,44 @@ impl DuelStats {
         {
             atk = Some(last.card.clone());
         }
+        let sub = if amount != 0 {
+            English::new(format!("{amount} damage"), Text::new("view.stats.damage_sub").int("n", amount))
+        } else {
+            English::plain("")
+        };
         let (text, sub) = match atk {
             Some(a) if i(&a, "code") != 0 => {
+                let code = i(&a, "code");
                 let nm = {
                     let n = s(&a, "name");
                     if n.is_empty() { "a monster".to_string() } else { n }
                 };
                 let owner = s(&a, "owner");
-                if owner == "me" {
-                    (format!("Your {nm} attacked"), format!("{amount} damage"))
+                // The unnamed attacker's English ("Your a monster attacked") has no catalog entry.
+                if s(&a, "name").is_empty() {
+                    let text = if owner == "me" {
+                        format!("Your {nm} attacked")
+                    } else {
+                        format!("Bot attacked with {nm}")
+                    };
+                    (English::plain(text), sub)
+                } else if owner == "me" {
+                    (English::new(format!("Your {nm} attacked"), Text::new("view.stats.your_attack").card(code)), sub)
                 } else {
-                    (format!("Bot attacked with {nm}"), format!("{amount} damage"))
+                    (English::new(format!("Bot attacked with {nm}"), Text::new("view.stats.bot_attack").card(code)), sub)
                 }
             }
             _ => {
                 if s(c, "player") == "me" {
-                    (format!("You took {amount} damage"), String::new())
+                    (
+                        English::new(format!("You took {amount} damage"), Text::new("view.stats.damage_taken").int("n", amount)),
+                        English::plain(""),
+                    )
                 } else {
-                    (format!("Bot took {amount} damage"), String::new())
+                    (
+                        English::new(format!("Bot took {amount} damage"), Text::new("view.stats.damage_bot").int("n", amount)),
+                        English::plain(""),
+                    )
                 }
             }
         };
@@ -494,22 +552,28 @@ impl DuelStats {
 
     fn wipe(&mut self, key: (i64, String), n: i64) {
         let (turn, side) = key.clone();
-        let text = if side == "me" {
-            format!("You lost {n} cards from the field")
+        let english = if side == "me" {
+            English::new(format!("You lost {n} cards from the field"), Text::new("view.stats.wipe_you").int("n", n))
         } else {
-            format!("Bot lost {n} cards from the field")
+            English::new(format!("Bot lost {n} cards from the field"), Text::new("view.stats.wipe_bot").int("n", n))
         };
         if let Some(pos) = self.moments.iter().position(|m| m.wipe_key.as_ref() == Some(&key)) {
-            self.moments[pos].text = text;
+            self.moments[pos].text = english;
             let mut m = self.moments.remove(pos);
             m.text = if side == "me" {
-                format!("You lost {n} cards from the field")
+                English::new(
+                    format!("You lost {n} cards from the field"),
+                    Text::new("view.stats.wipe_you").int("n", n),
+                )
             } else {
-                format!("Bot lost {n} cards from the field")
+                English::new(
+                    format!("Bot lost {n} cards from the field"),
+                    Text::new("view.stats.wipe_bot").int("n", n),
+                )
             };
             self.moments.push(m);
         } else {
-            let mut m = self.new_moment(turn, "wipe", text, String::new());
+            let mut m = self.new_moment(turn, "wipe", english, English::plain(""));
             m.wipe_key = Some(key);
             self.moments.push(m);
         }
@@ -561,12 +625,13 @@ impl DuelStats {
         let mut labels = self.chart_labels.clone();
         let mut cyou = self.chart_me.clone();
         let mut cbot = self.chart_opp.clone();
+        let now = json!({"text": "now", "msg": "view.stats.chart_now", "args": {}});
         if labels.is_empty() {
-            labels = vec!["now".into()];
+            labels = vec![now];
             cyou = vec![you_lp];
             cbot = vec![bot_lp];
         } else {
-            labels.push("now".into());
+            labels.push(now);
             cyou.push(you_lp);
             cbot.push(bot_lp);
         }
@@ -579,11 +644,24 @@ impl DuelStats {
                 && m.widx < self.win_hist.len()
             {
                 let w1 = self.win_hist[m.widx].1;
-                let span = format!("you were {}%, then {}%", py_round(w0 * 100.0), py_round(w1 * 100.0));
-                let sub = v.get("sub").and_then(Value::as_str).unwrap_or("").to_string();
-                let new = if sub.is_empty() { span } else { format!("{sub} · {span}") };
+                let (a, b) = (py_round(w0 * 100.0), py_round(w1 * 100.0));
+                let span = English::new(
+                    format!("you were {a}%, then {b}%"),
+                    Text::new("view.stats.winchance_span").int("a", a).int("b", b),
+                );
+                let joined = if m.sub.text.is_empty() {
+                    span
+                } else {
+                    let a = m.sub.msg.as_ref().map(Text::to_json).unwrap_or_else(|| Value::String(m.sub.text.clone()));
+                    English::new(
+                        format!("{} · {}", m.sub.text, span.text),
+                        Text::new("view.stats.join").arg("a", a).arg("b", span.msg.as_ref().unwrap().to_json()),
+                    )
+                };
                 if let Some(o) = v.as_object_mut() {
-                    o.insert("sub".into(), Value::String(new));
+                    o.insert("sub".into(), Value::String(joined.text));
+                    o.insert("sub_msg".into(), Value::String(joined.msg.as_ref().unwrap().msg.to_string()));
+                    o.insert("sub_args".into(), Value::Object(joined.msg.as_ref().unwrap().args.clone()));
                 }
             }
             moments.push(v);

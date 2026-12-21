@@ -1,8 +1,13 @@
 //! EDOPro network client (Rust): join a room (or create one) and play one seat as a bot.
 //!
 //! edopro-join --deck decks/pool/snake-eye.ydk --host 127.0.0.1 --port 7911 [--roomid N]
-//!             [--create --rule 3 --room-notes TEXT] [--agent stream|random] [--agent-seed S]
-//!             [--packet-log FILE.jsonl.gz] [--list-rooms http://host:7922] [--list-lan]
+//!             [--create --rule 3 --best-of 3 --lflist HASH --room-notes TEXT] [--expect-duels N]
+//!             [--agent stream|random] [--agent-seed S] [--packet-log FILE.jsonl.gz]
+//!             [--list-rooms http://host:7922] [--list-lan]
+//!
+//! `--best-of` and `--lflist` only shape a room this process creates (`--create`); the client then stays in the
+//! match across `STOC_CHANGE_SIDE` (re-sending its deck unchanged) and records one `games[]` entry per duel.
+//! `--expect-duels N` exits 5 when the recorded duel count differs (plan §13 G4, B2-2).
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -41,7 +46,7 @@ fn resolve_deck(s: &str) -> PathBuf {
     die(&format!("deck not found: {s}"))
 }
 
-fn main() {
+fn main() -> std::process::ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let mut cfg = ClientConfig::default();
     let mut deck: Option<String> = None;
@@ -52,6 +57,9 @@ fn main() {
     let mut agent_seed: u64 = 0;
     let mut create = false;
     let mut rule: u8 = 3;
+    let mut best_of: Option<i32> = None;
+    let mut lflist: Option<u32> = None;
+    let mut expect_duels: Option<u32> = None;
     let mut start_lp: u32 = 8000;
     let mut list_rooms: Option<String> = None;
     let mut list_lan = false;
@@ -91,6 +99,27 @@ fn main() {
             "--agent-seed" | "--seed" => agent_seed = need().parse().unwrap_or_else(|_| die("--agent-seed")),
             "--create" => create = true,
             "--rule" => rule = need().parse().unwrap_or_else(|_| die("--rule")),
+            "--best-of" => {
+                let n: i32 = need().parse().unwrap_or_else(|_| die("--best-of"));
+                if n < 1 {
+                    die("--best-of must be at least 1");
+                }
+                best_of = Some(n);
+            }
+            "--lflist" => {
+                let n = parse_int_auto(&need());
+                if !(0..=u32::MAX as i64).contains(&n) {
+                    die("--lflist must be a 32-bit hash (decimal or 0x hex)");
+                }
+                lflist = Some(n as u32);
+            }
+            "--expect-duels" => {
+                let n: u32 = need().parse().unwrap_or_else(|_| die("--expect-duels"));
+                if n == 0 {
+                    die("--expect-duels must be at least 1");
+                }
+                expect_duels = Some(n);
+            }
             "--start-lp" => start_lp = need().parse().unwrap_or_else(|_| die("--start-lp")),
             "--version" => windbot_version = Some(need().parse().unwrap_or_else(|_| die("--version"))),
             "--pro-version" => pro_version = Some(parse_int_auto(&need()) as u16),
@@ -104,7 +133,7 @@ fn main() {
             "--list-lan" => list_lan = true,
             "--help" | "-h" => {
                 println!("{DEFAULT_ROOM_NOTES}");
-                return;
+                return std::process::ExitCode::SUCCESS;
             }
             s => die(&format!("unknown argument {s}")),
         }
@@ -121,7 +150,7 @@ fn main() {
             }
             Err(e) => die(&e),
         }
-        return;
+        return std::process::ExitCode::SUCCESS;
     }
     if list_lan {
         match discovery::discover_lan(Duration::from_secs(2)) {
@@ -136,8 +165,19 @@ fn main() {
             }
             Err(e) => die(&e),
         }
-        return;
+        return std::process::ExitCode::SUCCESS;
     }
+
+    // These shape the room we open; a joined room's rules are the host's (the server sends them in STOC_JOIN_GAME).
+    if !create {
+        if best_of.is_some() {
+            die("--best-of needs --create");
+        }
+        if lflist.is_some() {
+            die("--lflist needs --create");
+        }
+    }
+    cfg.expect_duels = expect_duels;
 
     let Some(dref) = deck else { die("--deck is required") };
     let dpath = resolve_deck(&dref);
@@ -185,6 +225,8 @@ fn main() {
         cfg.create = Some(HostInfo {
             rule,
             start_lp,
+            best_of: best_of.unwrap_or(1),
+            lflist: lflist.unwrap_or(0),
             duel_flag_low: (flags & 0xFFFF_FFFF) as u32,
             duel_flag_high: (flags >> 32) as u32,
             ..HostInfo::default()
@@ -207,8 +249,10 @@ fn main() {
     let code = session.run();
     let w = session.record.winner.map(|(a, b)| format!("{a}:{b}")).unwrap_or_else(|| "-".into());
     println!(
-        "client exit {code} (winner {w}, {} responses, {} retries)",
-        session.record.n_responses, session.record.retries
+        "client exit {code} (winner {w}, {} games, {} responses, {} retries)",
+        session.record.games.len(),
+        session.record.n_responses,
+        session.record.retries
     );
-    std::process::exit(code);
+    std::process::ExitCode::from(code as u8)
 }

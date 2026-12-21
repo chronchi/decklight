@@ -1593,7 +1593,11 @@ impl<'e> DuelHost<'e> {
         }
         let second = 1 - first;
         let root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-        let mut renv = record::RecordEnv::new(&root, &self.config.record_root);
+        let direct = if self.config.record_sink.is_none() {
+            Some(decklight_record::lock_root(&self.config.record_root)?)
+        } else { None };
+        let records_root = direct.as_ref().map_or(self.config.record_root.as_path(), |(root, _)| root.as_path());
+        let mut renv = record::RecordEnv::new(&root, records_root);
         renv.app = format!("decklight-edopro-host/{}", env!("CARGO_PKG_VERSION"));
         let g = record::RecordGame {
             seed,

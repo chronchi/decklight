@@ -13,11 +13,15 @@
 import {esc} from "../../render/card.js";
 import {deckState} from "../../render/decks.js";
 import {deckTilesHTML} from "../../render/deck-tiles.js";
+import {t} from "../../lib/i18n.js";
 
 export const MAX_TILES = 12;   // two rows of six at 360 px, the mock's default; View all expands
 const MAX_DIFF = 4;            // a swap reads in one line; a bigger edit is summarised
 const COMPACT_DIFF = 6;
 const SECTIONS = [["main", "Main"], ["extra", "Extra"], ["side", "Side"]];
+const sectionWord = (key) => t("render.deck.section_" + key);
+const stateWord = (state) => t(state === "ready" ? "decks.state.ready" : "decks.state.draft");
+const countsText = (c) => t("decks.counts", {main: c.main, extra: c.extra, side: c.side});
 
 const whole = (v) => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null);
 
@@ -83,7 +87,7 @@ export function deckCard(result) {
     player: tournament ? text(src.player) : null,
     eventDate: tournament ? text(src.event_date) : null,
     url: tournament ? text(src.url) : null,
-    name: text(src.name) || text(summary.name) || (tournament ? "Tournament deck" : "Saved deck"),
+    name: text(src.name) || text(summary.name) || t(tournament ? "askui.deck.tournament" : "askui.deck.saved"),
     rev: whole(src.rev != null ? src.rev : summary.rev),
     state: deckState({state: src.state != null ? src.state : summary.state}),
     counts,
@@ -95,7 +99,7 @@ export function deckCard(result) {
 // The source label under the deck name: "Top 4 · Zenica WCQ Regional". A missing part is left out, never invented; a
 // list with no provenance still says what it is.
 export function sourceLabel(card) {
-  return [card.placement, card.event].filter(Boolean).join(" · ") || "Tournament list";
+  return [card.placement, card.event].filter(Boolean).join(" · ") || t("askui.deck.tournament_list");
 }
 
 // The net diff in words: "+ Book of Moon ×1", "− Toon Mask ×1", "Ash Blossom ×3 → ×2". A removed card that no
@@ -104,15 +108,15 @@ export function diffHTML(diff, names) {
   const cards = (diff && Array.isArray(diff.cards) ? diff.cards : []).filter((c) => c && Number.isInteger(c.code));
   const total = diff && Number.isInteger(diff.total) ? diff.total : cards.length;
   if (!total) return "";
-  if (total > COMPACT_DIFF) return '<p class="ab-ddiff"><span class="chg">' + total + " cards changed</span></p>";
+  if (total > COMPACT_DIFF) return '<p class="ab-ddiff"><span class="chg">' + esc(t("askui.deck.cards_changed", {n: total})) + "</span></p>";
   const rows = cards.slice(0, MAX_DIFF).map((c) => {
-    const name = (typeof c.name === "string" && c.name) || (names && names.get(c.code)) || "Card " + c.code;
+    const name = (typeof c.name === "string" && c.name) || (names && names.get(c.code)) || t("askui.deck.card_n", {code: c.code});
     const from = Number.isInteger(c.from) ? c.from : 0, to = Number.isInteger(c.to) ? c.to : 0;
-    if (!from) return '<span class="add">+ ' + esc(name) + " ×" + to + "</span>";
-    if (!to) return '<span class="del">− ' + esc(name) + " ×" + from + "</span>";
-    return '<span class="chg">' + esc(name) + " ×" + from + " → ×" + to + "</span>";
+    if (!from) return '<span class="add">' + esc(t("askui.deck.diff_add", {name, n: to})) + "</span>";
+    if (!to) return '<span class="del">' + esc(t("askui.deck.diff_del", {name, n: from})) + "</span>";
+    return '<span class="chg">' + esc(t("askui.deck.diff_change", {name, from, to})) + "</span>";
   });
-  if (cards.length > MAX_DIFF) rows.push('<span class="chg">+' + (cards.length - MAX_DIFF) + " more</span>");
+  if (cards.length > MAX_DIFF) rows.push('<span class="chg">' + esc(t("askui.deck.diff_more", {n: cards.length - MAX_DIFF})) + "</span>");
   return '<p class="ab-ddiff">' + rows.join("") + "</p>";
 }
 
@@ -128,36 +132,36 @@ export function deckBlockHTML(result, ui, edit, names) {
   const rev = whole(u.rev != null ? u.rev : card.rev);
   const first = SECTIONS.map(([k]) => k).find((k) => card.counts[k] > 0) || "main";
   const sec = SECTIONS.some(([k]) => k === u.sec) ? u.sec : first;
-  const title = SECTIONS.find(([k]) => k === sec)[1];
+  const title = sectionWord(SECTIONS.find(([k]) => k === sec)[0]);
   const items = card.sections[sec];
   const expanded = !!(u.all && u.all[sec]);
   const shown = expanded ? items : items.slice(0, MAX_TILES);
-  const countText = "Main " + card.counts.main + " · Extra " + card.counts.extra + " · Side " + card.counts.side;
+  const countText = countsText(card.counts);
   const source = live ? sourceLabel(card) : "";
-  const label = live ? "Tournament deck " + card.name + ", " + source + ", " + countText
-    : "Saved deck " + card.name + ", " + (state === "ready" ? "Ready" : "Draft") + ", " + countText;
+  const label = live ? t("askui.deck.aria_tournament", {name: card.name, source, counts: countText})
+    : t("askui.deck.aria_saved", {name: card.name, state: state === "ready" ? "ready" : "draft", counts: countText});
   const key = esc((live ? "td:" : "deck:") + card.id);
 
   // A tournament list puts its source on its own line under the name: the name is never shortened for a long event.
   let h = '<div class="ab-rb ab-deck" role="group" aria-label="' + esc(label) + '">' +
     '<div class="ab-dh"><span class="ab-dname">' + esc(card.name) + "</span>" +
-    (live ? "" : '<span class="dbstate" data-state="' + state + '">' + (state === "ready" ? "Ready" : "Draft") + "</span>") +
+    (live ? "" : '<span class="dbstate" data-state="' + state + '">' + stateWord(state) + "</span>") +
     "</div>" +
     (live ? '<p class="ab-dcounts"><span class="dbstate">' + esc(source) + "</span></p>" : "") +
     '<p class="ab-dcounts">' + esc(countText) + "</p>" +
-    '<div class="dbseg dblibseg ab-dseg" role="tablist" aria-label="Deck sections">' +
-    SECTIONS.map(([k, t]) => '<button role="tab" aria-selected="' + (sec === k) + '"' + (sec === k ? ' class="sel"' : "") +
-      ' data-act="ask:decksec" data-key="' + key + '" data-sec="' + k + '">' + t +
+    '<div class="dbseg dblibseg ab-dseg" role="tablist" aria-label="' + t("askui.deck.sections") + '">' +
+    SECTIONS.map(([k]) => '<button role="tab" aria-selected="' + (sec === k) + '"' + (sec === k ? ' class="sel"' : "") +
+      ' data-act="ask:decksec" data-key="' + key + '" data-sec="' + k + '">' + esc(sectionWord(k)) +
       ' <span class="dbn2">' + card.counts[k] + "</span></button>").join("") + "</div>";
 
-  if (!items.length) h += '<p class="ab-dempty">No cards in the ' + title + " Deck.</p>";
+  if (!items.length) h += '<p class="ab-dempty">' + esc(t("askui.deck.empty", {section: title})) + "</p>";
   else h += deckTilesHTML(shown, {act: "ask:card", haspopup: true, cls: "ab-dgrid"});
 
   if (items.length > MAX_TILES) {
     const total = card.counts[sec] || items.length;
     h += '<button class="ab-dmore" data-act="ask:deckmore" data-key="' + key + '" data-sec="' + sec +
-      '" aria-expanded="' + expanded + '">' + (expanded ? "Show fewer"
-        : "View all " + total + " " + title + " Deck " + (total === 1 ? "card" : "cards") + " ›") + "</button>";
+      '" aria-expanded="' + expanded + '">' + (expanded ? esc(t("askui.deck.show_fewer"))
+        : esc(t("askui.deck.view_all", {n: total, section: title}))) + "</button>";
   }
 
   const net = edit || (result.summary && result.summary.edit && result.summary.edit.diff) || null;
@@ -168,8 +172,7 @@ export function deckBlockHTML(result, ui, edit, names) {
   })());
 
   if (u.stale) {
-    h += '<p class="ab-dnote" role="status">Edited in Decks · now revision ' + esc(u.stale.rev != null ? u.stale.rev : "?") +
-      ". Open it to review; nothing here was changed.</p>";
+    h += '<p class="ab-dnote" role="status">' + esc(t("askui.deck.stale", {rev: u.stale.rev != null ? u.stale.rev : "?"})) + "</p>";
   }
   if (u.err) h += '<p class="ab-fail" role="alert">' + esc(u.err) + "</p>";
 
@@ -178,19 +181,19 @@ export function deckBlockHTML(result, ui, edit, names) {
     // (the live-import message: id + list_sha256, never a client-sent card list). After the save the card offers the
     // deck that now exists. A list that changed upstream cannot be re-sent with the stale hash, so it offers nothing.
     if (u.savedId) {
-      h += '<p class="ab-dnote" role="status">Saved as a Draft.</p>' +
-        '<div class="ab-dacts"><button class="ak-btn pri" data-act="ask:opendeck" data-id="' + esc(u.savedId) + '">Open in Decks</button></div>';
+      h += '<p class="ab-dnote" role="status">' + t("askui.deck.saved_draft") + "</p>" +
+        '<div class="ab-dacts"><button class="ak-btn pri" data-act="ask:opendeck" data-id="' + esc(u.savedId) + '">' + t("askui.deck.open") + "</button></div>";
     } else if (card.sha && !u.noRetry) {
       h += '<div class="ab-dacts"><button class="ak-btn pri" data-act="ask:decksave" data-key="' + key + '" data-id="' + esc(card.id) +
         '" data-sha="' + esc(card.sha) + '" data-name="' + esc(card.name) + '"' + (u.pending ? " disabled" : "") + ">" +
-        (u.pending ? "Saving…" : "Save as Draft") + "</button></div>";
+        (u.pending ? t("askui.deck.saving") : t("askui.deck.save_draft")) + "</button></div>";
     }
     return h + "</div>";
   }
 
   const ready = state === "draft" && rev != null && !u.stale;
-  h += '<div class="ab-dacts"><button class="ak-btn pri" data-act="ask:opendeck" data-id="' + esc(card.id) + '">Open in Decks</button>' +
+  h += '<div class="ab-dacts"><button class="ak-btn pri" data-act="ask:opendeck" data-id="' + esc(card.id) + '">' + t("askui.deck.open") + "</button>" +
     (ready ? '<button class="ak-btn" data-act="ask:ready" data-key="' + key + '" data-id="' + esc(card.id) + '" data-rev="' + rev +
-      '"' + (u.pending ? " disabled" : "") + ">" + (u.pending ? "Marking Ready…" : "Mark Ready") + "</button>" : "") + "</div></div>";
+      '"' + (u.pending ? " disabled" : "") + ">" + (u.pending ? t("askui.deck.marking_ready") : t("askui.deck.mark_ready")) + "</button>" : "") + "</div></div>";
   return h;
 }

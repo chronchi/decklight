@@ -2,18 +2,25 @@ import {connectWS} from "./ws.js";
 import {deckBuilder} from "./features/deckbuilder/index.js";
 import {askFeature} from "./features/ask/index.js";
 import {gamesFeature} from "./features/games/index.js";
+import {storageFeature} from "./features/storage/index.js";
+import {createAssetFlow} from "./features/storage/asset-flow.js";
+import {reportCardHTML} from "./features/storage/sheet.js";
 import {describeModel} from "./features/describe/index.js";
 import {onStill} from "./lib/stills.js";
 import {barHTML, sideHTML, midHTML, phaseBtnsHTML, chainHTML, winchanceHTML, passChipHTML, passTurnMsg} from "./render/board.js";
 import {handHTML, sheetHTML, pileSheetHTML, infoHTML, actionableMap, statsLine, pileTitle} from "./render/hand.js";
 import {logHTML, negTag} from "./render/log.js";
-import {LOG_TABS, tabStripHTML, tabPanelOpen, statsPanelHTML, cardsPanelHTML, reviewPanelHTML} from "./render/stats.js";
-import {artImg, esc, isHidden, isMonster, phHTML, setCardArt} from "./render/card.js";
+import {LOG_TABS, tabStripHTML, tabPanelOpen, statsPanelHTML, cardsPanelHTML, reviewPanelHTML, markInfo, markWord} from "./render/stats.js";
+import {artImg, cardBody, cardTextHTML, enMarkHTML, esc, isFallback, isHidden, isMonster, phHTML, setCardArt} from "./render/card.js";
 import {morph} from "./render/morph.js";
 import {deckSheetHTML} from "./render/decks.js";
-import {peopleHTML, roomHTML, roomOverHTML, HANDS, HAND_ICON} from "./render/room.js";
+import {peopleHTML, roomHTML, roomOverHTML, disconnectHTML, sideDeck, sideSwap, sidePush, sideUndo, sideGame, sideAvailable, clock, HANDS, HAND_ICON} from "./render/room.js";
+import {onlineFeature} from "./features/online/index.js";
 import {createCuePlayer, recapItem, chainTracker, planSteps, stepText} from "./cues.js";
 import {kwHTML, glossaryEntry} from "./glossary.js";
+import {asText, fieldHTML, fieldText, languageOptions, loadLocale, loadRegistry, locale, msgText, nativeName, normalizeTag, resolveTag, setCardNameResolver, t} from "./lib/i18n.js";
+import {zonePicks} from "./lib/prompt.js";
+import {installSheetSwipe} from "./lib/sheetgesture.js";
 
 const MOCKS = [
   "mock/01-lobby.json",
@@ -55,6 +62,10 @@ const MOCKS = [
   "mock/90-cue-then-prompt.json",
   "mock/91-reveal-over-sheet.json",
   "mock/92-lobby-loading-bot.json",
+  "mock/93-online-fit.json",
+  "mock/94-disconnect.json",
+  "mock/95-siding.json",
+  "mock/96-join-refused.json",
 ];
 
 const qs = new URLSearchParams(location.search);
@@ -111,8 +122,9 @@ function showNotice(text) {
   banner.dataset.notice = "1";
   banner.hidden = false;
   banner.setAttribute("role", "alert");
-  banner.innerHTML = '<span class="banner-text"></span><button type="button" class="banner-x" aria-label="Dismiss">×</button>';
-  banner.querySelector(".banner-text").textContent = text || "Something went wrong. Try again.";
+  banner.innerHTML = '<span class="banner-text"></span><button type="button" class="banner-x" aria-label="' +
+    esc(t("app.common.dismiss")) + '">×</button>';
+  banner.querySelector(".banner-text").textContent = text || t("app.notice.generic");
   noticeTimer = setTimeout(hideNotice, NOTICE_MS);
 }
 banner.addEventListener("click", (ev) => {
@@ -156,10 +168,10 @@ try {
   const savedTab = localStorage.getItem("ygo-logtab");
   if (savedTab === "log" || savedTab === "stats" || savedTab === "cards" || savedTab === "review") logTab = savedTab;
 } catch (e) { /* private mode: stay on log */ }
-function setLogTab(t) {
-  if (t !== "log" && t !== "stats" && t !== "cards" && t !== "review") return;
-  logTab = t;
-  try { localStorage.setItem("ygo-logtab", t); } catch (e) { /* ignore */ }
+function setLogTab(which) {
+  if (which !== "log" && which !== "stats" && which !== "cards" && which !== "review") return;
+  logTab = which;
+  try { localStorage.setItem("ygo-logtab", which); } catch (e) { /* ignore */ }
 }
 let detail = null;       // card for the full-screen detail view
 // Wide screens read a tapped card in the card reader (#readside from 1100 px, the side column's card from 900 px)
@@ -191,12 +203,17 @@ let pileOpen = null;     // "gy:you" | "banished:bot" | "extra:you" ...
 let ws = null;
 let lpShown = {you: null, bot: null};
 let events = [];         // accumulated log (the server sends only new events; dedupe by n)
-const texts = new Map(); // code -> {text, type_str} | "pending" | "failed"
+// Card text, keyed by card-text language and code (`"<lang>|<code>"`; "" is the old English payload): the cache is
+// cleared when the app language or the Card text setting changes, so a name never comes from the other language.
+const texts = new Map(); // "<lang>|<code>" -> {name, text, desc?, pend_desc?, lang?, type_str} | "pending" | "failed"
+let mockTexts = null;      // mock/card-text.json, re-seeded after a language change (mocks have no server)
 
 // In-game menu + surrender confirm.
 let gameMenu = false;
 // App-wide Settings screen (lobby gear + "All settings…" in the game menu).
 let settingsOpen = false;
+let storageOpen = false;   // Settings > Storage, in the same full-screen view (mock docs/ui/mocks/storage)
+let licencesOpen = false;   // the About sheet, inside Settings
 let surrenderArm = false;
 let surrenderTimer = 0;
 let chainMode = "auto";
@@ -269,9 +286,10 @@ const artParam = qs.get("cardart");
 if (artParam === "0" || artParam === "1") { cardArt = artParam === "1"; cardArtChosen = true; }
 setCardArt(cardArt);
 // Background art sync (Rust server only): null until its first `art_sync` frame, so the
-// Python server's client hides the whole section. `artDeleteArm` is the two-tap delete.
+// Python server's client hides the whole section. In mock mode the delete keeps its two-tap arm.
 let artSync = null;
 let artDeleteArm = false;
+let artReport = null;
 function saveSetting(k, v) {
   try { localStorage.setItem(k, v); } catch (e) { /* ignore */ }
 }
@@ -284,10 +302,10 @@ function saveSetting(k, v) {
 const themeBridge = window.DecklightTheme || null;
 let themeMode = "dark";
 {
-  let t = null;
-  try { t = localStorage.getItem("ygo-theme"); } catch (e) { /* private mode: the app's saved choice below */ }
-  if (!t && themeBridge) { try { t = themeBridge.mode(); } catch (e) { /* older app build */ } }
-  if (t === "light" || t === "system") themeMode = t;
+  let savedTheme = null;
+  try { savedTheme = localStorage.getItem("ygo-theme"); } catch (e) { /* private mode: the app's saved choice below */ }
+  if (!savedTheme && themeBridge) { try { savedTheme = themeBridge.mode(); } catch (e) { /* older app build */ } }
+  if (savedTheme === "light" || savedTheme === "system") themeMode = savedTheme;
 }
 const themeMedia = window.matchMedia ? matchMedia("(prefers-color-scheme: light)") : null;
 function systemTheme() {
@@ -295,19 +313,111 @@ function systemTheme() {
   return themeMedia && themeMedia.matches ? "light" : "dark";
 }
 function applyTheme() {
-  const t = themeMode === "system" ? systemTheme() : themeMode;
+  const mode = themeMode === "system" ? systemTheme() : themeMode;
   const root = document.documentElement;
-  if (t === "light") root.dataset.theme = "light"; else delete root.dataset.theme;
+  if (mode === "light") root.dataset.theme = "light"; else delete root.dataset.theme;
   root.style.background = getComputedStyle(root).getPropertyValue("--bg").trim();
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.content = root.style.background;
   const cs = document.querySelector('meta[name="color-scheme"]');
-  if (cs) cs.content = t;
-  if (themeBridge) { try { themeBridge.apply(themeMode, t); } catch (e) { /* older app build */ } }
+  if (cs) cs.content = mode;
+  if (themeBridge) { try { themeBridge.apply(themeMode, mode); } catch (e) { /* older app build */ } }
 }
 window.__decklightUiMode = () => { if (themeMode === "system") applyTheme(); };
 if (themeMedia && themeMedia.addEventListener) themeMedia.addEventListener("change", window.__decklightUiMode);
 applyTheme();
+
+// ---------------------------------------------------------------- language (docs/plans/i18n.md §2, §4)
+// The stored choice (`ygo-lang`) is "system" or a listed tag; the resolved tag also honours `?lang=`, Android's
+// per-app locale and the browser's languages. loadLocale owns the catalog, the `lang` attribute and `i18n-change`.
+const localeBridge = window.DecklightLocale || null;
+// The Android foreground service that keeps a room duel alive with the screen off (plan §6.9); absent on the
+// desktop and in tests, so every call is guarded.
+const roomDuelBridge = window.DecklightRoomDuel || null;
+const DEBUG = MOCK || qs.get("debug") === "1";   // the pseudo-locale (en-XA) exists in debug builds only
+let i18nRegistry = [{tag: "en", native_name: "English"}];
+let appLang = "system";       // what the user chose: "system" or a listed tag
+let langPickerOpen = false;   // the App-language picker's panel
+let cardLang = "app";         // ygo-card-lang: "app" | "en" (used once a card-text pack exists)
+try { const c = localStorage.getItem("ygo-card-lang"); if (c === "app" || c === "en") cardLang = c; } catch (e) { /* ignore */ }
+
+function storedLang() {
+  try { return localStorage.getItem("ygo-lang") || ""; } catch (e) { return ""; }
+}
+function androidLang() {
+  if (!localeBridge) return "";
+  try { return localeBridge.get() || ""; } catch (e) { return ""; }
+}
+// The phone's own language, ignoring the per-app choice (an older app build has no system(): "" = unknown).
+function androidSystemLang() {
+  if (!localeBridge || typeof localeBridge.system !== "function") return "";
+  try { return localeBridge.system() || ""; } catch (e) { return ""; }
+}
+function browserLanguages() {
+  const out = [];
+  try { if (navigator.languages) out.push(...navigator.languages); } catch (e) { /* ignore */ }
+  try { if (navigator.language) out.push(navigator.language); } catch (e) { /* ignore */ }
+  return out;
+}
+function resolvedTag() {
+  return resolveTag({query: qs.get("lang"), stored: appLang, android: androidLang(),
+    languages: browserLanguages(), registry: i18nRegistry, debug: DEBUG});
+}
+// The static shell's labels (web/index.html): the first-paint fallback is overridden here, and again on a change.
+function applyStaticLabels() {
+  const boot = document.getElementById("boot");
+  if (boot) boot.setAttribute("aria-label", t("app.boot.loading"));
+  if (readside) readside.setAttribute("aria-label", t("app.side.card"));
+  if (logside) logside.setAttribute("aria-label", t("app.side.log"));
+}
+async function applyLocale(tag, opts) {
+  let applied;
+  try {
+    applied = await loadLocale(tag, {registry: i18nRegistry, pseudo: DEBUG});
+  } catch (e) {
+    console.error("i18n: could not load", tag, e);
+    applied = await loadLocale("en", {registry: i18nRegistry});
+  }
+  clearCardTexts();       // names and text are in the card-text language, not the old one
+  applyStaticLabels();
+  if (!opts || !opts.silent) render();   // in place: the state above survives, only the text changes
+  return applied;
+}
+async function initLocale() {
+  try { i18nRegistry = await loadRegistry(); } catch (e) { console.error("i18n: locales.json unavailable", e); }
+  appLang = storedLang() || "system";
+  await applyLocale(resolvedTag(), {silent: true});
+}
+// Settings › App language. On Android the per-app locale changes too ("" = follow the system), so the picker and
+// Android Settings › Apps › decklight › Language stay in sync.
+async function setLanguage(value) {
+  appLang = value;
+  saveSetting("ygo-lang", value);
+  const wanted = value === "system" ? "" : value;
+  let applied = wanted;
+  if (localeBridge) {
+    try { applied = localeBridge.set(wanted) || wanted; } catch (e) { /* older app build */ }
+  }
+  // A platform that refuses the tag returns the one still in effect: show and store that, so the picker never claims a
+  // language the app is not rendering ("system" stays "system": the override was cleared, not pinned).
+  if (value !== "system" && applied && applied !== wanted) {
+    appLang = normalizeTag(applied, i18nRegistry) || value;
+    saveSetting("ygo-lang", appLang);
+  }
+  langPickerOpen = false;
+  const next = resolveTag({stored: value === "system" ? "system" : (applied || value),
+    android: applied || androidLang(), languages: browserLanguages(), registry: i18nRegistry, debug: DEBUG});
+  await applyLocale(next);
+  if (!MOCK && ws) sendSettings();   // the server renders its frames and the Ask prompt in this language
+}
+// Android announces its per-app locale on a change and on every resume; the in-app choice stays in charge, so follow
+// the event only while that choice is "system" and no `?lang=` pins this page.
+if (localeBridge) window.addEventListener("decklight-locale", (ev) => {
+  if (appLang !== "system" || qs.get("lang")) return;
+  const tag = resolveTag({stored: "system", android: (ev && ev.detail) || androidLang(),
+    languages: browserLanguages(), registry: i18nRegistry, debug: DEBUG});
+  if (tag !== locale()) applyLocale(tag);
+});
 
 // Pause vs the bot: hold incoming frames and freeze the cue player. Prompts are
 // not shown (or answerable) until Resume; card details, the log and the menu stay live.
@@ -319,9 +429,9 @@ function setPaused(on) {
   stage.hold(paused);
   if (paused) {
     clearTimeout(revealTimer);   // Pause holds the narration's clock too
-    say("Paused. Tap Resume to continue.");
+    say(t("app.pause.say"));
   } else {
-    say("Resumed.");
+    say(t("app.pause.resumed"));
     const q = pauseQueue;
     pauseQueue = [];
     for (const m of q) {
@@ -366,31 +476,35 @@ let solvedIds = {};        // id -> true (localStorage ygo-puzzles-solved)
 // a first visit opens Bot, the one that works with nobody else around. Since 2026-11-14 (user: "Yes let's go with bottom
 // bar") they sit in a bottom bar, Play · Puzzles · Decks · Ask, and Play holds Multiplayer | Bot as sub-tabs.
 const LOBBY_TABS = ["people", "play", "games", "puzzles", "decks", "ask"];
-const BAR_TABS = [["play", "Play"], ["puzzles", "Puzzles"], ["decks", "Decks"], ["ask", "Ask"]];
+const BAR_TABS = [["play", "app.lobby.tab.play"], ["puzzles", "app.puzzles.title"], ["decks", "app.lobby.decks_tab"], ["ask", "app.lobby.ask_tab"]];
 const barIcons = {};   // web/assets/icons/<tab>.svg, inlined so the selected tab can colour its node
-Promise.all(BAR_TABS.map(([k]) => fetch("assets/icons/" + k + ".svg").then((r) => (r.ok ? r.text() : "")).then((t) => {
-  barIcons[k] = t.replace(/<\?xml[^>]*>/, "").replace(/<!--[\s\S]*?-->/g, "").replace(/<title>[^<]*<\/title>/, "").replace("<svg", '<svg focusable="false"');
+Promise.all(BAR_TABS.map(([k]) => fetch("assets/icons/" + k + ".svg").then((r) => (r.ok ? r.text() : "")).then((svg) => {
+  barIcons[k] = svg.replace(/<\?xml[^>]*>/, "").replace(/<!--[\s\S]*?-->/g, "").replace(/<title>[^<]*<\/title>/, "").replace("<svg", '<svg focusable="false"');
 }).catch(() => {}))).then(() => { if (typeof render === "function" && !inGameView()) render(); });
 let lobbyTab = "play";
-try { const t = localStorage.getItem("ygo-lobbytab"); if (LOBBY_TABS.includes(t)) lobbyTab = t; } catch (e) { /* ignore */ }
+try { const savedTab = localStorage.getItem("ygo-lobbytab"); if (LOBBY_TABS.includes(savedTab)) lobbyTab = savedTab; } catch (e) { /* ignore */ }
 if (LOBBY_TABS.includes(qs.get("ltab"))) lobbyTab = qs.get("ltab");   // screenshot hook
 let playSub = lobbyTab === "people" || lobbyTab === "games" ? lobbyTab : "play";   // the Play tab's last sub-tab
+// Language transport (i18n §5, Revision 1): Ask questions and exports carry the UI language, so the server renders its
+// answers and files in it. Servers ignore the field today; ask_send is the question, ask_data carries an export.
+const withLang = (m) => (m && (m.t === "ask_send" || m.t === "ask_data"))
+  ? Object.assign({}, m, {lang: locale()}) : m;
 // Deck builder (docs/design/deck-builder.md): a self-contained feature; app.js only routes tabs, actions, messages, the
 // stage and the back button to it.
 const db = deckBuilder({
   send: (m) => { if (ws) ws.send(m); },
   render: () => render(),
-  say: (t) => say(t),
+  say: (line) => say(line),
   mock: MOCK,
   openSettings: () => openSettingsAt("set-describe"),
 });
 // Ask (docs/plans/ask-tab.md): chats with the user's own AI provider over the ask_* messages.
-const ask = askFeature({send: (m) => { if (ws) ws.send(m); }, render: () => render(), say: (t) => say(t), mock: MOCK,
+const ask = askFeature({send: (m) => { if (ws) ws.send(withLang(m)); }, render: () => render(), say: (line) => say(line), mock: MOCK,
   openCard: (code, name) => openCodeDetail(code, name), watch: (id, choice) => { games.watch(id, {choice}); render(); },
   // A chat deck card's "Open in Decks": activate the tab; the editor then fetches the record by id (latest revision).
   openDeck: (id) => { lobbyTab = "decks"; saveSetting("ygo-lobbytab", lobbyTab); db.open(id); render(); }});
 // Games (Play > Games): saved games, stats and the bot's view of each decision, the same data Ask's tools read.
-const games = gamesFeature({send: (m) => { if (ws) ws.send(m); }, render: () => render(), mock: MOCK,
+const games = gamesFeature({send: (m) => { if (ws) ws.send(withLang(m)); }, render: () => render(), mock: MOCK,
   play: () => { lobbyTab = playSub = "play"; saveSetting("ygo-lobbytab", lobbyTab); render(); },
   ask: (text, game) => { lobbyTab = "ask"; saveSetting("ygo-lobbytab", lobbyTab); ask.compose(text, game); ask.enter(); render(); },
   // Watch says when card art is on but the background sync is waiting for Wi-Fi (bug 4, 2026-12-09).
@@ -399,6 +513,38 @@ const games = gamesFeature({send: (m) => { if (ws) ws.send(m); }, render: () => 
   // has already opened the page; no hidden control in #app, no second router).
   openCard: (code, name) => openCodeDetail(code, name),
   openAnalysis: () => { lobbyTab = playSub = "games"; saveSetting("ygo-lobbytab", lobbyTab); games.enter(); render(); }});
+// Settings > Storage: one screen for every owned kind and the reviewed preview/confirm flow, shared with Games.
+const stg = storageFeature({
+  send: (m) => { if (ws) ws.send(m); },
+  render: () => render(),
+  mock: MOCK,
+  artState: () => artSync,
+  onChanged: () => games.refresh(),
+  watch: (id) => { games.watch(id, {turn: 1}); render(); },
+  close: () => { storageOpen = false; render(); },
+});
+// Card art deletes through the same reviewed sheet as Storage (plan rev 7 §4): one flow, the sheet markup it shares.
+const artFlow = createAssetFlow({
+  send: (m) => { if (ws) ws.send(m); },
+  render: () => render(),
+  prefix: "art",
+  onDone(report) { artReport = report; },
+});
+// Online rooms (Play > Multiplayer > Online): the public servers' room lists, on the same socket as the LAN scan.
+// Its deck selection is its own (`user:<id>`, remembered), separate from the Bot tab's deck (plan ux5 item 9).
+const online = onlineFeature({send: (m) => { if (ws) ws.send(m); }, render: () => render(), mock: MOCK,
+  // The open deck builder's "Fix in the deck builder": that deck, with the room's list as a preview.
+  decks: () => ((lobby && lobby.decks) || []).filter((d) => d.user),
+  deckPick: () => { try { return localStorage.getItem("ygo-online-deck"); } catch (e) { return null; } },
+  rememberDeck: (id) => saveSetting("ygo-online-deck", id),
+  openDeck: (id, list) => {
+    lobbyTab = "decks";
+    saveSetting("ygo-lobbytab", lobbyTab);
+    db.open(id, list ? {previewList: list} : undefined);
+    render();
+  },
+  cardName: (code) => nameOf(code),
+  name: () => duelist});
 // The chat's and the Games screen's stills of the play screen redraw their block when ready.
 onStill(() => render());
 // "Describe a card" model download (Settings > Cards); the deck builder's describe mode waits for it.
@@ -413,6 +559,7 @@ const dm = describeModel({
 // else in the app"). One rule for the whole app: when it is open, what counts as inside, how to close. The tap still
 // does what it does. Sheets and the keyword popup close through their scrims; the card action menu in onClick.
 const POPOVERS = [
+  {open: () => langPickerOpen, inside: '[data-act="langopen"], #settings .pickpanel', close: () => { langPickerOpen = false; }},
   {open: () => pickerOpen === "model", inside: ".pickpanel, [data-pickopen]", close: () => { pickerOpen = null; }},
   {open: () => db.menuOpen(), inside: ".csch-menu, .csch-mode", close: () => db.closeMenu(false)},
 ];
@@ -421,11 +568,19 @@ document.addEventListener("click", (ev) => {
   for (const p of POPOVERS) {
     if (p.open() && !ev.target.closest(p.inside)) { p.close(); closed = true; }
   }
+  // An owning screen's reviewed asset sheet closes on a tap outside it (its scrim passes the tap through, so the
+  // control that was tapped still does its work; see storage/sheet.js).
+  if (!ev.target.closest(".st-sheet")) {
+    if (artFlow.isOpen) { artFlow.close(); closed = true; }
+    if (dm.assetOpen()) { dm.closeAssetFlow(); closed = true; }
+    if (ask.assetOpen()) { ask.closeAssetFlow(); closed = true; }
+  }
   if (closed) setTimeout(() => render(), 0);
 }, true);
 // Opens Settings scrolled to one panel (the deck builder's "Download in Settings").
 function openSettingsAt(id) {
   settingsOpen = true;
+  licencesOpen = false;
   render();
   // Like Android's settings search: scroll the panel into view and highlight it briefly so it is clear where to look.
   requestAnimationFrame(() => {
@@ -452,11 +607,33 @@ function openSettingsAt(id) {
 }
 let room = null;           // the last {"t":"room"} frame while in a room, else null
 let rooms = null;          // nearby rooms from the last scan (null = never scanned)
+let mpTab = "online";      // Multiplayer's Online | Local segment ("local" = the LAN screen as before)
 let scanning = false;
 let scanErr = null;
 let roomForm = {address: "", password: "", showPw: false, err: null, busy: null};  // busy: "host" | "join" | null
 let roomUi = {closeArm: false, copied: null, note: null, deckLabel: null};
 let roomCloseTimer = 0;
+let disconnectDismissed = false;   // the terminal disconnect sheet was answered (Review this game / Back to rooms)
+let roomOrder = null;              // "first" | "second": the confirmed turn order of this room duel, announced once
+// The siding sheet's own state (plan §7.2): the local deck while the user swaps, the selection, the countdown's
+// deadline. `after` names the duel the step follows, so a new step resets it.
+let sideTimer = 0;
+function clearSide() {
+  roomUi.side = null;
+  if (sideTimer) { clearInterval(sideTimer); sideTimer = 0; }
+}
+function sideClock() {
+  const s = roomUi.side;
+  const el = document.getElementById("sidestate");
+  const hm = document.getElementById("sidetime");
+  if (!s || (!el && !hm) || s.locked || s.accepted || s.pending) {
+    if (sideTimer) { clearInterval(sideTimer); sideTimer = 0; }
+    return;
+  }
+  const left = clock((s.until - Date.now()) / 1000);
+  if (hm) hm.textContent = t("match.side.time_left", {time: left});
+  if (el) el.textContent = t("match.side.left", {time: left});
+}
 let duelist = "Duelist";   // the name others see (localStorage ygo-duelist)
 try { duelist = localStorage.getItem("ygo-duelist") || "Duelist"; } catch (e) { /* ignore */ }
 try {
@@ -668,6 +845,7 @@ function openOvNames() {
   if (detail) o.push("detail");
   if (kwPop) o.push("kw");
   if (revealCur) o.push("reveal");
+  if (licencesOpen) o.push("licences");
   if (settingsOpen) o.push("settings");
   if (deckBrowser) o.push("deck");
   if (pickerOpen) o.push("picker");
@@ -701,13 +879,17 @@ function closeState(name) {
   else if (name === "detail") { detail = null; kwPop = null; }
   else if (name === "kw") kwPop = null;
   else if (name === "reveal") dismissReveal();
-  else if (name === "settings") settingsOpen = false;
+  else if (name === "settings") {
+    settingsOpen = false; storageOpen = false; licencesOpen = false; langPickerOpen = false;
+    stg.close(); artFlow.close(); dm.closeAssetFlow();
+  }
   else if (name === "dbsheet" || name === "dbedit") db.back(name);
 }
 // Kept for the X/scrim close paths: the next render's syncOv() disarms the entry when nothing is left to close.
 function closeOv(_name) {}
 // One back step: the top layer, then the deck editor, then game -> game menu, room -> leave, other tab -> home tab.
 function goBack() {
+  if (settingsOpen && storageOpen && closeTop()) return;
   if (db.closeMenu()) return;
   if (db.sheetOpen()) { db.back("dbsheet"); render(); return; }
   if (games.watching && games.back()) { render(); return; }
@@ -838,7 +1020,7 @@ function markInfoOverflow() {
   if (over) {
     el.setAttribute("tabindex", "0");
     el.setAttribute("role", "region");
-    el.setAttribute("aria-label", "Card text");
+    el.setAttribute("aria-label", t("app.card.text_region"));
   } else {
     el.removeAttribute("tabindex");
     el.removeAttribute("role");
@@ -889,20 +1071,60 @@ function detailCardForOpt(index) {
   return c && !isHidden(c) ? c : null;
 }
 
-// Card text from the server's /card/{code} endpoint, cached by code.
+// The tag the card text is requested in: null = the old English payload without `lang` (English, or "Same as app"
+// when the app language has no card-text table in this install; `lobby.card_locales` says which it has).
+function cardTextLang() {
+  if (cardLang === "en") return null;
+  const app = locale();
+  if (app === "en") return null;   // English: the old payload, byte for byte
+  const locales = Array.isArray(lobby && lobby.card_locales) ? lobby.card_locales : [];
+  return locales.includes(app) ? app : null;
+}
+function seedMockTexts() {
+  if (!mockTexts) return;
+  const key = (cardTextLang() || "") + "|";
+  for (const [code, value] of Object.entries(mockTexts)) texts.set(key + Number(code), value);
+}
+function clearCardTexts() { texts.clear(); seedMockTexts(); }
+
+// Card text from the server's /card/{code} endpoint, cached by card-text language and code.
 function cardText(code) {
   // A replay file played offline (game_video.py) has no server; Watch's player (?replay=embed) has the app's.
   if (!code || (IS_REPLAY && REPLAY_URL !== "embed")) return null;
-  const t = texts.get(code);
-  if (t) return typeof t === "object" ? t : null;
+  const lang = cardTextLang();
+  const key = (lang || "") + "|" + code;
+  const ct = texts.get(key);
+  if (ct) return typeof ct === "object" ? ct : null;
   if (MOCK) return null;   // mock text (if any) is preloaded from mock/card-text.json
-  texts.set(code, "pending");
-  fetch("/card/" + code + (TOKEN ? "?t=" + encodeURIComponent(TOKEN) : ""))
+  texts.set(key, "pending");
+  const params = new URLSearchParams();
+  if (TOKEN) params.set("t", TOKEN);
+  if (lang) params.set("lang", lang);
+  const q = params.toString();
+  fetch("/card/" + code + (q ? "?" + q : ""))
     .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
-    .then((j) => { texts.set(code, {text: j.text || "", type_str: j.type_str || ""}); render(); })
-    .catch(() => { texts.set(code, "failed"); });
+    .then((j) => {
+      // The localized shape carries `desc` (the monster part of a Pendulum card, whose Pendulum text is `pend_desc`)
+      // and `lang` per field; the old payload carries only `text`.
+      const text = typeof j.desc === "string" ? j.desc : (j.text || "");
+      texts.set(key, {name: j.name || "", text, desc: typeof j.desc === "string" ? j.desc : undefined,
+        pend_desc: typeof j.pend_desc === "string" ? j.pend_desc : "", lang: j.lang || null,
+        type_str: j.type_str || ""});
+      render();
+    })
+    .catch(() => { texts.set(key, "failed"); });
   return null;
 }
+
+// A passcode → card name from the same cache (schema §5.4), in the card-text language. `0` is a hidden card: never looked up.
+function nameOf(code) {
+  if (!code) return "";
+  const ct = texts.get((cardTextLang() || "") + "|" + code);
+  if (ct && typeof ct === "object" && ct.name) return ct.name;
+  cardText(code);   // warms the cache; the name arrives with the next render
+  return "#" + code;
+}
+setCardNameResolver(nameOf);
 
 function addEvents(list, reset, notices) {
   const wasEmpty = events.length === 0;
@@ -932,8 +1154,9 @@ function queueNotices(added) {
       revealQueue.push(e);
       if (revealQueue.length > 2) revealQueue.shift();  // a long combo: show the latest, never a wall of reveals
     } else if (["summon", "spsummon", "attack", "mset", "sset"].includes(e.kind)) {
-      const t = e.text || "";
-      showBanner(oppName() + " " + t.charAt(0).toLowerCase() + t.slice(1));
+      const action = e.text || "";
+      const shown = locale() === "en" ? action.charAt(0).toLowerCase() + action.slice(1) : action;
+      showBanner(t("app.reveal.banner", {name: oppName(), action: shown}));
     }
   }
   pumpReveal();
@@ -950,7 +1173,7 @@ function showBanner(text) {
 function pumpReveal() {
   if (revealCur || revealLeaving || !revealQueue.length) return;
   revealCur = revealQueue.shift();
-  say(oppName() + " activates " + ((revealCur.card && revealCur.card.name) || "a card"));
+  say(t("app.reveal.say", {name: oppName(), card: (revealCur.card && revealCur.card.name) || t("app.reveal.a_card")}));
   stage.request("reveal");
   render();
 }
@@ -990,13 +1213,13 @@ function dismissReveal() {
 
 function revealHTML(ev) {
   const c = ev.card || {};
-  const t = c.code ? cardText(c.code) : null;
+  const ct = c.code ? cardText(c.code) : null;
   const face = (!MOCK && c.code)
     ? '<div class="rface">' + phHTML(c) + artImg(c.code, "small", 'alt=""') + "</div>"
     : '<div class="rface">' + phHTML(c) + "</div>";
-  const txt = (t && t.text) || (MOCK ? "Card text loads from the server in a live game." : "");
+  const txt = (ct && ct.text) || (MOCK ? t("render.card.text_mock") : "");
   return '<div id="reveal" data-key="reveal" data-act="closereveal" aria-hidden="true">' +
-    face + '<div class="rkicker">' + esc(oppName()) + " activates</div>" +
+    face + '<div class="rkicker">' + esc(t("app.reveal.activates", {name: oppName()})) + "</div>" +
     "<h2>" + esc(c.name || "") + "</h2>" +
     '<div class="rtext">' + esc(txt) + "</div></div>";
 }
@@ -1029,7 +1252,7 @@ function onOption(index) {
 // log and cues from the rewound position (see web/server.py `on_undo`).
 function doUndo() {
   if (!msg || msg.result || !practiceMode || !canUndo || locked || paused || msg.thinking) return;
-  if (MOCK) { say("Undid your last decision"); return; }
+  if (MOCK) { say(t("app.undo.say")); return; }
   if (!ws) return;
   undoPending = true;
   events = [];
@@ -1074,8 +1297,8 @@ function pileCards(which) {
   const [kind, who] = which.split(":");
   if (kind === "chain") {
     // Chain links as cards, labelled "n · name" (and whose), so the sheet reads like the strip.
-    return (cueChain || msg.view.chain || []).map((l, i) => l.card && Object.assign({}, l.card, {name: (i + 1) + " · " +
-      (l.card.name || "a card") + (l.controller === "bot" ? " · " + oppName() : " · you")}));
+    return (cueChain || msg.view.chain || []).map((l, i) => l.card && Object.assign({}, l.card, {name: t("app.chain.card", {
+      n: i + 1, card: l.card.name || t("app.reveal.a_card"), owner: l.controller === "bot" ? "bot" : "you", name: oppName()})}));
   }
   const side = who === "bot" ? msg.view.bot : msg.view.you;
   const cards = (side && side[kind === "gy" ? "gy" : kind]) || [];
@@ -1088,9 +1311,9 @@ function hintFor(p) {
   if (IS_REPLAY) return "";   // the caption bar carries the narration instead
   if (msg.result) return "";
   if (msg.thinking) return "";   // the bot bar already shows it
-  if (!p) return "Waiting for " + oppName() + "…";
-  if (p.kind === "idle") return "Your move · tap a glowing card";
-  if (p.kind === "battle") return "Battle · tap a glowing monster to attack";
+  if (!p) return t("app.board.waiting", {name: oppName()});
+  if (p.kind === "idle") return t("app.board.your_move");
+  if (p.kind === "battle") return t("app.board.battle_move");
   return "";
 }
 
@@ -1145,13 +1368,13 @@ function recapHTML(hint) {
       '<span class="rtx"><span>' + esc(it.text) + "</span>" + (it.sub ? '<span class="rsub">' + esc(it.sub) + "</span>" : "") +
       "</span></" + tag + ">";
   }).join("");
-  return '<div class="recap" data-key="recap" role="region" aria-label="What happened">' +
-    '<div class="rhead"><span class="kicker">While you waited</span><span class="rt">' + esc(recap.who) +
-    " · turn " + recap.turn + "</span>" +
+  return '<div class="recap" data-key="recap" role="region" aria-label="' + esc(t("app.recap.region")) + '">' +
+    '<div class="rhead"><span class="kicker">' + esc(t("app.recap.head")) + '</span><span class="rt">' +
+    esc(t("app.recap.turn", {who: recap.who, turn: recap.turn})) + "</span>" +
     // A short info panel (phones) has no room for the rows: the count opens the log instead.
-    '<button class="rmore" data-act="log">' + recap.items.length + (recap.items.length === 1 ? " play" : " plays") +
+    '<button class="rmore" data-act="log">' + esc(t("app.recap.count", {n: recap.items.length})) +
     ' <span aria-hidden="true">›</span></button>' +
-    '<button class="iconbtn sm" data-act="closerecap" aria-label="Close recap">' +
+    '<button class="iconbtn sm" data-act="closerecap" aria-label="' + esc(t("app.recap.close_aria")) + '">' +
     '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg></button></div>' +
     '<div class="rlist">' + rows + "</div>" + (hint ? '<div class="hint">' + esc(hint) + "</div>" : "") + "</div>";
 }
@@ -1161,8 +1384,9 @@ function kwPopHTML() {
   if (!kwPop) return "";
   return '<div id="kwscrim" data-key="kwscrim" data-act="closekw"></div>' +
     '<div id="kwpop" data-key="kwpop" role="dialog" aria-modal="true" tabindex="-1" aria-label="' +
-    esc("Rule: " + kwPop.term) + '">' +
-    '<div class="mhead">' + esc(kwPop.term) + '<button class="iconbtn" data-act="closekw" aria-label="Close rule">' +
+    esc(t("app.rule.aria", {term: kwPop.term})) + '">' +
+    '<div class="mhead">' + esc(kwPop.term) + '<button class="iconbtn" data-act="closekw" aria-label="' +
+    esc(t("app.rule.close")) + '">' +
     '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg></button></div>' +
     '<div class="mbody"><p>' + esc(kwPop.long) + '</p></div></div>';
 }
@@ -1226,17 +1450,17 @@ function artMB(bytes) {
 }
 function artStateWord(a) {
   if (!a) return "";
-  if (a.state === "running") return "Downloading";
-  if (a.state === "paused") return "Paused";
-  if (a.state === "waiting_wifi") return "Waiting for Wi-Fi";
-  if (a.state === "low_space") return "Low storage: stopped";
+  if (a.state === "running") return t("app.art.state.running");
+  if (a.state === "paused") return t("app.art.state.paused");
+  if (a.state === "waiting_wifi") return t("app.art.state.wifi");
+  if (a.state === "low_space") return t("app.art.state.low_space");
   if (a.state === "rate_limited") {
     const min = Math.max(1, Math.ceil((a.resume_in_s || 0) / 60));
-    return "YGOPRODeck asked us to slow down: resumes in " + min + " min";
+    return t("app.art.state.rate", {min});
   }
-  if (a.state === "done") return "All saved";
-  if (a.state === "error") return "Some cards could not be fetched: retrying";
-  return "Ready";
+  if (a.state === "done") return t("app.art.state.done");
+  if (a.state === "error") return t("app.art.state.error");
+  return t("app.art.state.ready");
 }
 // One line, a thin bar and the actions, under the Card art switch in both Settings panels.
 function artSyncHTML() {
@@ -1244,59 +1468,165 @@ function artSyncHTML() {
   if (!a) return "";
   const have = a.have || 0;
   const total = a.total || 0;
-  const saved = "Card art: " + fmtNum(have) + " of " + fmtNum(total) + " saved · " + artMB(a.bytes);
-  const unavailable = (a.unavailable || 0) > 0 ? " · " + fmtNum(a.unavailable) + " unavailable" : "";
+  const saved = t("app.art.line", {have: fmtNum(have), total: fmtNum(total), size: artMB(a.bytes),
+    unavailable: (a.unavailable || 0) > 0 ? "yes" : "no", n: fmtNum(a.unavailable || 0)});
   const pct = total > 0 ? Math.min(100, Math.round((have / total) * 1000) / 10) : 0;
   const running = a.state === "running" || a.state === "waiting_wifi" || a.state === "error";
   // Card art is the master switch: with it off there is nothing to resume (the server was told to pause).
   const pauseBtn = !cardArt
-    ? '<span class="artoff">Turn on Card art to download the rest.</span>'
+    ? '<span class="artoff">' + esc(t("app.art.off")) + '</span>'
     : running
-      ? '<button class="artbtn" data-act="artpause">Pause</button>'
-      : '<button class="artbtn" data-act="artresume">Resume</button>';
+      ? '<button class="artbtn" data-act="artpause">' + esc(t("render.board.pause")) + '</button>'
+      : '<button class="artbtn" data-act="artresume">' + esc(t("render.board.resume")) + '</button>';
   const dataBtn = cardArt && a.state === "waiting_wifi"
-    ? '<button class="artbtn" data-act="artdata">Download on mobile data</button>'
+    ? '<button class="artbtn" data-act="artdata">' + esc(t("app.art.data")) + '</button>'
     : "";
-  const delText = artDeleteArm
-    ? "Delete " + artMB(a.bytes) + " of saved card art? It downloads again while Card art is on."
-    : "Delete saved art";
+  const delText = MOCK && artDeleteArm
+    ? t("app.art.delete_arm", {size: artMB(a.bytes)})
+    : t("app.art.delete");
   const delBtn = (have > 0 || a.bytes > 0)
-    ? '<button class="artbtn danger' + (artDeleteArm ? " confirm" : "") + '" data-act="artdelete">' +
+    ? '<button class="artbtn danger' + (MOCK && artDeleteArm ? " confirm" : "") + '" data-act="artdelete">' +
       esc(delText) + "</button>"
     : "";
-  return '<div class="artsync" role="group" aria-label="Card art download">' +
-    '<div class="artsync-line" role="status" aria-live="polite">' + esc(saved + unavailable) +
+  const report = artReport ? reportCardHTML(artReport, "delete",
+    [["artreportclose", t("storage.expired.close")]]) : "";
+  return report + '<div class="artsync" role="group" aria-label="' + esc(t("app.art.aria")) + '">' +
+    '<div class="artsync-line" role="status" aria-live="polite">' + esc(saved) +
     '<span class="artstate">' + esc(artStateWord(a)) + "</span></div>" +
     '<div class="artbar" aria-hidden="true"><i style="width:' + pct + '%"></i></div>' +
     '<div class="artbtns">' + pauseBtn + dataBtn + delBtn + "</div></div>";
 }
 
+// The bot strength's display name (data: product | fast | random).
+function modeName(mode) {
+  return mode === "fast" ? t("app.lobby.strength.fast")
+    : mode === "random" ? t("app.lobby.strength.random") : t("app.lobby.strength.full");
+}
 function gameMenuHTML() {
   const wcNote = (gameMode === "random" || gameMode === "fast")
-    ? '<div class="mhint">Win chance needs the full bot.</div>'
+    ? '<div class="mhint">' + esc(t("app.menu.win_needs_full")) + '</div>'
     : "";
   return '<div id="gscrim" data-key="gscrim" data-act="closegamemenu"></div>' +
-    '<div id="gamemenu" data-key="gamemenu" role="dialog" aria-modal="true" aria-label="Game menu" tabindex="-1" data-close="closegamemenu">' +
-    '<div class="grab" aria-hidden="true"></div><div class="mhead">Game menu<button class="iconbtn" data-act="closegamemenu" aria-label="Close game menu">' +
+    '<div id="gamemenu" data-key="gamemenu" role="dialog" aria-modal="true" aria-label="' + esc(t("render.board.game_menu")) +
+    '" tabindex="-1" data-close="closegamemenu">' +
+    '<div class="grab" aria-hidden="true"></div><div class="mhead">' +
+    esc(t("render.board.game_menu")) + '<button class="iconbtn" data-act="closegamemenu" aria-label="' +
+    esc(t("app.menu.close")) + '">' +
     '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg></button></div>' +
     '<div class="mbody">' + (msg && msg.room ? roomMenuHTML() :
-    '<div class="mrow disabled" aria-disabled="true"><span class="muted">Bot: ' +
-    esc((msg && msg.model_label) || gameModel || "Base model") + " · " +
-    esc({product: "Full", fast: "Fast", random: "Random"}[gameMode] || "Full") + "</span></div>" +
+    '<div class="mrow disabled" aria-disabled="true"><span class="muted">' +
+    esc(t("app.menu.bot", {model: (msg && msg.model_label) || gameModel || t("app.model.base"), mode: gameMode || "product"})) +
+    "</span></div>" +
     '<button class="mrow danger' + (surrenderArm ? " confirm" : "") + '" data-act="surrender">' +
-    (surrenderArm ? "Tap again to surrender" : "Surrender") + "</button>" +
-    '<button class="mrow" data-act="backlobby">Back to lobby</button>' +
-    "<button class=\"mrow\" data-act=\"primer\">Opponent's deck</button>" +
+    esc(surrenderArm ? t("app.menu.surrender_arm") : t("app.menu.surrender")) + "</button>" +
+    '<button class="mrow" data-act="backlobby">' + esc(t("app.menu.back_lobby")) + "</button>" +
+    '<button class="mrow" data-act="primer">' + esc(t("app.primer.title")) + "</button>" +
     '<div class="msep"></div>' +
-    '<div class="mrow" style="pointer-events:none" id="gm-pace">Pacing</div>' +
-    '<div class="seg" role="radiogroup" aria-labelledby="gm-pace">' + speedSeg("1", "1×") + speedSeg("2", "2×") + speedSeg("instant", "Instant") + "</div>" +
-    toggleRow("winchanceset", winChance, "Show win chance",
-      "The bot's estimate of your chance to win, calibrated on ~3,000 games. Off by default so it doesn't steer your play.") +
+    '<div class="mrow" style="pointer-events:none" id="gm-pace">' + esc(t("app.menu.pacing")) + '</div>' +
+    '<div class="seg" role="radiogroup" aria-labelledby="gm-pace">' + speedSeg("1", "1×") + speedSeg("2", "2×") +
+      speedSeg("instant", t("app.common.instant")) + "</div>" +
+    toggleRow("winchanceset", winChance, t("app.menu.show_win"), t("app.menu.show_win_hint")) +
     wcNote +
-    toggleRow("cardart", cardArt, "Card art", "Card images from YGOPRODeck, saved on this device once downloaded. Not bundled.")) +
+    toggleRow("cardart", cardArt, t("app.menu.card_art"), t("app.menu.card_art_hint"))) +
     '<div class="msep"></div>' +
-    '<button class="mrow" data-act="opensettings">All settings…</button>' +
+    '<button class="mrow" data-act="opensettings">' + esc(t("app.menu.all_settings")) + "</button>" +
     "</div></div>";
+}
+
+// The app version, shown in Settings > About. The server puts its crate version in the lobby frame (the Android app
+// and decklight-serve share it); mocks and the Python dev server have none, so the web build carries the same value.
+const APP_VERSION = "0.4.0";
+
+// External links leave the WebView (it holds the local token): Android's checked ACTION_VIEW bridge (DecklightLink,
+// the same path Ask's links use), a new tab elsewhere.
+function openExternalLink(raw) {
+  let url = null;
+  try {
+    const u = new URL(raw, location.href);
+    if (u.protocol === "http:" || u.protocol === "https:") url = u.href;
+  } catch (e) { /* not a URL */ }
+  if (!url) { say(t("app.link.bad_url")); return; }
+  if (window.DecklightLink && typeof window.DecklightLink.open === "function") {
+    let opened = false;
+    try { opened = window.DecklightLink.open(url); } catch (e) { opened = false; }
+    if (!opened) say(t("app.link.open_failed"));
+    return;
+  }
+  try { window.open(url, "_blank", "noopener,noreferrer"); }
+  catch (e) { say(t("app.link.open_failed")); }
+}
+document.addEventListener("click", (ev) => {
+  const a = ev.target && ev.target.closest && ev.target.closest('#settings a[data-ext]');
+  if (!a) return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  openExternalLink(a.getAttribute("href"));
+}, true);
+
+// The licence/notice summary, in the app's sheet (grab bar, header, scrolling body): the same component as the
+// game menu, so swipe down, tap outside, Escape and Android back all close it.
+function licencesHTML() {
+  const close = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg>';
+  return '<div class="setscrim" data-act="closelicences"></div>' +
+    '<div id="licencesheet" role="dialog" aria-modal="true" aria-label="' + esc(t("app.settings.licences")) +
+    '" tabindex="-1" data-close="closelicences">' +
+    '<div class="grab" aria-hidden="true"></div>' +
+    '<div class="mhead">' + esc(t("app.settings.licences")) +
+    '<button class="iconbtn" data-act="closelicences" aria-label="' + esc(t("app.common.close")) + '">' + close + "</button></div>" +
+    '<div class="mbody">' +
+    '<p class="setnote">' + esc(t("app.licences.body1")) + "</p>" +
+    '<p class="setnote">' + esc(t("app.licences.body2")) + "</p>" +
+    "</div></div>";
+}
+
+// Language rows (Settings › General, top; docs/plans/i18n.md §4): the app-language picker and the card-text choice.
+// The picker reuses the lobby model picker's markup and classes (.pickbtn/.pickpanel/.deckrow), so one control looks
+// like the rest of the app; its rows come from web/i18n/locales.json.
+function languageRowsHTML() {
+  const chev = '<svg class="chev" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg>';
+  const check = '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const active = locale();
+  const chosen = appLang !== "system" && i18nRegistry.some((l) => l.tag === appLang) ? appLang : "system";
+  // The "System default" row names the language choosing it would give: the platform's, not the tag currently picked.
+  // On Android the WebView's languages and get() follow the per-app choice, so only system() names the phone's.
+  const phone = androidSystemLang();
+  const systemResolved = chosen === "system" ? active : resolveTag({stored: "system", android: phone || androidLang(),
+    languages: phone ? [] : browserLanguages(), registry: i18nRegistry, debug: DEBUG});
+  const options = languageOptions(i18nRegistry, systemResolved);
+  const systemNative = nativeName(active, i18nRegistry);
+  const name = chosen === "system" ? t("app.settings.language.system_short") : nativeName(chosen, i18nRegistry);
+  const value = chosen === "system" ? systemNative : chosen;
+  let panel = "";
+  if (langPickerOpen) {
+    panel = '<div class="pickpanel"><div class="decklist" role="listbox" aria-labelledby="set-lang">' +
+      options.map((o) => '<button role="option" aria-selected="' + (o.value === chosen) + '" class="deckrow' +
+        (o.value === chosen ? " sel" : "") + '" data-act="langset" data-v="' + esc(o.value) + '"' +
+        (o.lang ? ' lang="' + esc(o.lang) + '"' : "") + '><span class="nm">' + esc(o.label) + "</span>" +
+        (o.value === chosen ? check : "") + "</button>").join("") +
+      "</div></div>";
+  }
+  // A card-text pack exists for the active language only when the lobby frame says so; until then the row is a
+  // disabled "English" statement plus the one-line note (the server field does not exist yet).
+  const cardLocales = Array.isArray(lobby && lobby.card_locales) ? lobby.card_locales : [];
+  let card;
+  if (cardLocales.includes(active)) {
+    const seg = (v, label) => '<button role="radio" aria-checked="' + (cardLang === v) + '" class="' +
+      (cardLang === v ? "sel" : "") + '" data-act="cardset" data-v="' + v + '">' + label + "</button>";
+    card = '<div class="setlbl" id="set-cardlang">' + t("app.settings.language.card") + "</div>" +
+      '<div class="seg" role="radiogroup" aria-labelledby="set-cardlang">' +
+      seg("app", t("app.settings.language.same")) + seg("en", t("app.settings.language.english")) + "</div>";
+  } else if (active.split("-")[0] === "en") {
+    card = "";   // English app, English cards: nothing to choose or explain
+  } else {
+    card = '<div class="mrow disabled" aria-disabled="true">' + t("app.settings.language.card") +
+      '<span class="sub">' + t("app.settings.language.english") + "</span></div>" +
+      '<div class="mhint">' + t("app.settings.language.card_note") + "</div>";
+  }
+  return '<div class="setlbl" id="set-lang">' + t("app.settings.language.app") + "</div>" +
+    '<button class="pickbtn' + (langPickerOpen ? " open" : "") + '" aria-expanded="' + langPickerOpen +
+    '" aria-haspopup="listbox" data-act="langopen"><span class="nm">' + esc(name) +
+    '</span><span class="g">' + esc(value) + "</span>" + chev + "</button>" + panel +
+    '<div class="mhint">' + t("app.settings.language.hint") + "</div>" + card;
 }
 
 // App-wide Settings screen (lobby gear + "All settings…" in the game menu). One
@@ -1304,6 +1634,7 @@ function gameMenuHTML() {
 // lobby and the game menu, so a change anywhere shows everywhere at once.
 function settingsHTML() {
   if (!settingsOpen) return "";
+  if (storageOpen) return stg.html();
   const chainSeg = (v, label) =>
     '<button role="radio" aria-checked="' + (chainMode === v) + '" class="' + (chainMode === v ? "sel" : "") +
     '" data-act="chainset" data-v="' + v + '">' + label + "</button>";
@@ -1311,64 +1642,77 @@ function settingsHTML() {
     '<button role="radio" aria-checked="' + (themeMode === v) + '" class="' + (themeMode === v ? "sel" : "") +
     '" data-act="themeset" data-v="' + v + '">' + label + "</button>";
   const back = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 4.5 7 10l5.5 5.5"/></svg>';
+  const ext = '<svg class="extlink" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5h7v7M15 5l-9 9"/></svg>';
+  const next = '<svg class="chev" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5l5 5-5 5"/></svg>';
+  const art = artSyncHTML();   // "" until the server has reported the art sync
+  const version = (lobby && typeof lobby.version === "string" && lobby.version) || APP_VERSION;
   return '<div id="settings" role="dialog" aria-modal="true" aria-labelledby="settings-title" tabindex="-1">' +
-    '<header class="shead"><button class="iconbtn" data-act="closesettings" aria-label="Back">' + back + "</button>" +
-    '<h1 id="settings-title" tabindex="-1" data-autofocus>Settings</h1></header>' +
+    '<header class="shead"><button class="iconbtn" data-act="closesettings" aria-label="' + esc(t("app.common.back")) +
+    '">' + back + "</button>" +
+    '<h1 id="settings-title" tabindex="-1" data-autofocus>' + esc(t("app.settings.title")) + "</h1></header>" +
     '<div class="sbody">' +
-    '<section id="set-appearance" aria-labelledby="set-appearance-h"><h2 id="set-appearance-h">Appearance</h2>' +
-    '<div class="setlbl" id="set-theme">Theme</div>' +
+    '<section id="set-general" aria-labelledby="set-general-h"><h2 id="set-general-h">' + esc(t("app.settings.general")) + "</h2>" +
+    languageRowsHTML() +
+    '<div class="setlbl" id="set-theme">' + esc(t("app.settings.theme.label")) + "</div>" +
     '<div class="seg" role="radiogroup" aria-labelledby="set-theme">' +
-    themeSeg("dark", "Dark") + themeSeg("light", "Light") + themeSeg("system", "System") + "</div>" +
-    '<div class="mhint">System follows your phone\'s dark mode.</div>' +
+    themeSeg("dark", t("app.settings.theme.dark")) + themeSeg("light", t("app.settings.theme.light")) +
+    themeSeg("system", t("app.settings.theme.system")) + "</div>" +
+    '<div class="mhint">' + esc(t("app.settings.theme.hint")) + "</div>" +
+    '<label class="setlbl" for="sname">' + esc(t("app.settings.duelist")) + "</label>" +
+    '<input id="sname" class="rinput" maxlength="20" autocomplete="nickname" spellcheck="false" value="' + esc(duelist) + '">' +
     "</section>" +
-    '<section id="set-gameplay" aria-labelledby="set-gameplay-h"><h2 id="set-gameplay-h">Gameplay</h2>' +
-    '<div class="setlbl" id="set-chain">Chain responses</div>' +
+    '<section id="set-gameplay" aria-labelledby="set-gameplay-h"><h2 id="set-gameplay-h">' + esc(t("app.settings.gameplay")) + "</h2>" +
+    '<div class="setlbl" id="set-chain">' + esc(t("app.settings.chain.label")) + "</div>" +
     '<div class="seg" role="radiogroup" aria-labelledby="set-chain">' +
-    chainSeg("auto", "Auto") + chainSeg("all", "All") + "</div>" +
-    '<div class="mhint">Auto skips empty windows with nothing to respond to.</div>' +
-    '<div class="setlbl" id="set-pace">Pacing</div>' +
+    chainSeg("auto", t("app.settings.chain.auto")) + chainSeg("all", t("app.settings.chain.all")) + "</div>" +
+    '<div class="mhint">' + esc(t("app.settings.chain.hint")) + "</div>" +
+    '<div class="setlbl" id="set-pace">' + esc(t("app.settings.pacing")) + "</div>" +
     '<div class="seg" role="radiogroup" aria-labelledby="set-pace">' +
-    speedSeg("1", "1×") + speedSeg("2", "2×") + speedSeg("instant", "Instant") + "</div>" +
-    toggleRow("cuepause", cuePause, "Pause after each bot action", "Tap anywhere or press Enter to continue.") +
+    speedSeg("1", "1×") + speedSeg("2", "2×") + speedSeg("instant", t("app.common.instant")) + "</div>" +
+    toggleRow("cuepause", cuePause, t("app.settings.pause_each"), t("app.settings.pause_each_hint")) +
     "</section>" +
-    '<section id="set-learning" aria-labelledby="set-learning-h"><h2 id="set-learning-h">Learning aids</h2>' +
-    toggleRow("winchanceset", winChance, "Show win chance",
-      "The bot's estimate of your chance to win, calibrated on ~3,000 games. Off by default so it doesn't steer your play.") +
-    toggleRow("cuerecap", cueRecap, "Turn recap", "What the bot did, at the start of your turn.") +
-    toggleRow("rulenotes", ruleNotesOn, "Rule notes", "A one-line rule tip on the first of each kind of play.") +
+    '<section id="set-learning" aria-labelledby="set-learning-h"><h2 id="set-learning-h">' + esc(t("app.settings.learning")) + "</h2>" +
+    toggleRow("winchanceset", winChance, t("app.menu.show_win"), t("app.menu.show_win_hint")) +
+    toggleRow("cuerecap", cueRecap, t("app.settings.recap"), t("app.settings.recap_hint")) +
+    toggleRow("rulenotes", ruleNotesOn, t("app.settings.rulenotes"), t("app.settings.rulenotes_hint")) +
     "</section>" +
-    '<section id="set-cards" aria-labelledby="set-cards-h"><h2 id="set-cards-h">Cards</h2>' +
-    toggleRow("cardart", cardArt, "Card art", "Card images from YGOPRODeck, saved on this device once downloaded. Not bundled.") +
-    artSyncHTML() + packPanelHTML() + dm.html() +
+    '<section id="set-cards" aria-labelledby="set-cards-h"><h2 id="set-cards-h">' + esc(t("app.settings.cards")) + "</h2>" +
+    toggleRow("cardart", cardArt, t("app.menu.card_art"), t("app.settings.card_art_hint")) +
     "</section>" +
-    '<section id="set-profile" aria-labelledby="set-profile-h"><h2 id="set-profile-h">Profile</h2>' +
-    '<div class="field-group"><label class="flabel" for="sname">Duelist name</label>' +
-    '<input id="sname" class="rinput" maxlength="20" autocomplete="nickname" spellcheck="false" value="' + esc(duelist) + '"></div>' +
+    '<section id="set-downloads" aria-labelledby="set-downloads-h"><h2 id="set-downloads-h">' +
+    esc(t("app.settings.downloads")) + "</h2>" +
+    '<button class="mrow" data-act="storageopen">' + esc(t("app.settings.storage")) + '<span class="sub">' +
+    esc(t("app.settings.storage_sub")) + "</span>" + next + "</button>" +
+    (art ? '<section class="field-group" aria-labelledby="lb-art"><h3 class="flabel" id="lb-art">' +
+      esc(t("app.menu.card_art")) + '</h3>' + art + "</section>" : "") + packPanelHTML() + dm.html() +
     "</section>" +
-    '<section id="set-sound" aria-labelledby="set-sound-h"><h2 id="set-sound-h">Sound</h2>' +
-    '<div class="mrow disabled" aria-disabled="true">Sound<span class="sub">Off</span></div>' +
+    '<section id="set-about" aria-labelledby="set-about-h"><h2 id="set-about-h">' + esc(t("app.settings.about")) + "</h2>" +
+    '<div class="mrow">decklight<span class="sub">v' + esc(version) + "</span></div>" +
+    '<a class="mrow" href="https://github.com/chronchi/decklight" target="_blank" rel="noopener noreferrer" data-ext>' +
+    esc(t("app.settings.source")) + ext + "</a>" +
+    '<a class="mrow" href="https://ygoprodeck.com/" target="_blank" rel="noopener noreferrer" data-ext>' +
+    esc(t("app.settings.card_data")) + ext + "</a>" +
+    '<button class="mrow" data-act="licences">' + esc(t("app.settings.licences")) + '<span class="sub">' +
+    esc(t("app.settings.licences_sub")) + "</span>" + next + "</button>" +
+    '<p class="setnote">' + esc(t("app.settings.engine")) + "</p>" +
     "</section>" +
-    '<section id="set-about" aria-labelledby="set-about-h"><h2 id="set-about-h">About</h2>' +
-    '<p class="setnote">Tournament deck data from YGOPRODeck (https://ygoprodeck.com/).</p>' +
-    '<p class="setnote">Card images from YGOPRODeck, saved on this device once downloaded. Not bundled.</p>' +
-    '<p class="setnote">decklight is free software under the GNU AGPL-3.0; source and full notices: ' +
-    'https://github.com/chronchi/decklight (LICENSE, NOTICE). Engine: EDOPro\'s ygopro-core; card data and scripts: ' +
-    'Project Ignis (BabelCDB, CardScripts); Rust core: tsoj.</p>' +
-    "</section>" +
-    "</div></div>";
+    (licencesOpen ? licencesHTML() : "") +
+    "</div>" + artFlow.html() + "</div>";
 }
 
 // The game menu's top rows in a room duel (P5): the opponent, Surrender, Leave room, and the learning
 // features greyed with their reason (fair play: they stay off against people).
 function roomMenuHTML() {
-  const off = (label) => '<div class="mrow disabled" aria-disabled="true">' + label + '<span class="sub">Off in rooms</span></div>';
-  return '<div class="mrow disabled" aria-disabled="true"><span class="muted">Playing ' +
-    esc(msg.room.opponent || "a person") + "</span></div>" +
+  const off = (label) => '<div class="mrow disabled" aria-disabled="true">' + esc(label) +
+    '<span class="sub">' + esc(t("app.menu.off_in_rooms")) + "</span></div>";
+  return '<div class="mrow disabled" aria-disabled="true"><span class="muted">' +
+    esc(t("app.menu.playing", {name: msg.room.opponent || t("app.menu.a_person")})) + "</span></div>" +
     '<button class="mrow danger' + (surrenderArm ? " confirm" : "") + '" data-act="surrender">' +
-    (surrenderArm ? "Tap again to surrender" : "Surrender") + "</button>" +
-    '<button class="mrow" data-act="roomleave">Leave room</button>' +
-    '<div class="msep"></div>' + off("Hint") + off("Undo") + off("What-if") + off("Win chance") +
-    '<div class="msep"></div><button class="mrow" data-act="opensettings">All settings…</button>';
+    esc(surrenderArm ? t("app.menu.surrender_arm") : t("app.menu.surrender")) + "</button>" +
+    '<button class="mrow" data-act="roomleave">' + esc(t("app.menu.leave_room")) + "</button>" +
+    '<div class="msep"></div>' + off(t("render.board.hint")) + off(t("render.board.undo")) +
+    off(t("app.menu.what_if")) + off(t("app.menu.win_chance")) +
+    '<div class="msep"></div><button class="mrow" data-act="opensettings">' + esc(t("app.menu.all_settings")) + "</button>";
 }
 
 function replayName(who) {
@@ -1380,7 +1724,7 @@ function replayName(who) {
 function captionHTML(m) {
   const c = m.caption || {};
   return '<div class="grab"></div><div class="stitle"><div class="tt"><span class="t">' +
-    esc(c.actor ? c.actor + " — " + (c.text || "") : (c.text || "")) + "</span></div></div>";
+    (c.actor ? esc(c.actor + " — ") : "") + fieldHTML(c) + "</span></div></div>";
 }
 
 // "Ask the bot" hint maps for the current prompt: by option index (sheets,
@@ -1402,50 +1746,19 @@ function hintMaps(p) {  const byIndex = {}, byUid = {};
 // Hint bar: the returned top picks in words (badges on the options carry them
 // visually). Sheet prompts keep Hint/Undo in the sheet header; idle/battle
 // prompts get them in this row under your bar, which is always visible.
-// "Choose a zone": the options as board slots you tap, from their labels (both servers word
-// them the same: "Your Monster Zone 3", "Opponent's Spell & Trap Zone 1", "Extra Monster Zone
-// (left)", "Your Field Zone", "Your Pendulum Zone (right)"). Columns count from your left; the
-// bot's rows are mirrored. Any label that does not parse keeps the whole prompt a list.
-function zonePicks(p, hintByIndex) {
-  if (!p || p.kind !== "place") return null;
-  const zp = {you: {m: {}, s: {}}, bot: {m: {}, s: {}}, emz: {}};
-  let n = 0;
-  for (const o of p.options || []) {
-    if (o.verb === "cancel" || o.verb === "pass") continue;
-    const z = {index: o.index, label: o.label, hint: (hintByIndex || {})[o.index] || null};
-    const L = o.label || "";
-    let r;
-    if ((r = /^(Your|Opponent's) (Monster|Spell & Trap) Zone ([1-5])$/.exec(L))) {
-      const mine = r[1] === "Your", col = +r[3];
-      zp[mine ? "you" : "bot"][r[2] === "Monster" ? "m" : "s"][mine ? col - 1 : 5 - col] = z;
-    } else if ((r = /^(Your|Opponent's) Field Zone$/.exec(L))) {
-      zp[r[1] === "Your" ? "you" : "bot"].f = z;
-    } else if ((r = /^(Your|Opponent's) Pendulum Zone \((left|right)\)$/.exec(L))) {
-      const mine = r[1] === "Your", left = r[2] === "left";
-      zp[mine ? "you" : "bot"].s[mine ? (left ? 0 : 4) : (left ? 4 : 0)] = z;
-    } else if ((r = /^Extra Monster Zone \((left|right)\)$/.exec(L))) {
-      zp.emz[r[1]] = z;
-    } else {
-      return null;
-    }
-    n++;
-  }
-  return n ? zp : null;
-}
-
 function hintBarHTML(p, withButton, idle, undo, info) {
   if (!practiceMode || !p || msg.result || IS_REPLAY) return "";
   let inner = "";
   if (hintLoading) {
-    inner = '<span class="hintwait" role="status">Asking the bot…</span>';
+    inner = '<span class="hintwait" role="status">' + esc(t("app.hint.asking")) + "</span>";
   } else if (hint && hintPrompt === p.id && (hint.options || []).length) {
     inner = '<ol class="hintlist">' + hint.options.map((ho, i) => {
       const pct = Math.round((ho.p || 0) * 100);
       return '<li><span class="hintbadge" aria-hidden="true">' + (i + 1) + '</span> <span class="hintlab">' +
-        esc(ho.label || ("Option " + ho.index)) + "</span>" +
-        ' <span class="hintconf">' + pct + "%</span><span class=\"sr-only\">, bot's confidence " +
-        pct + " percent" + (ho.est != null ? ", win chance " + Math.round(ho.est * 100) + " percent" : "") + "</span>" +
-        (ho.est != null ? '<span class="hintest"> · win ' + Math.round(ho.est * 100) + "%</span>" : "") + "</li>";
+        esc(fieldText(ho, "label") || t("app.hint.option", {n: ho.index})) + "</span>" +
+        ' <span class="hintconf">' + pct + '%</span><span class="sr-only">' +
+        esc(t("app.hint.sr", {pct, est: ho.est != null ? "yes" : "no", estPct: Math.round((ho.est || 0) * 100)})) + "</span>" +
+        (ho.est != null ? '<span class="hintest">' + esc(t("app.hint.est", {pct: Math.round(ho.est * 100)})) + "</span>" : "") + "</li>";
     }).join("") + "</ol>";
   } else if (info && info.card && !isHidden(info.card)) {
     // A short info panel (phones) has no room for the focused card under this row: its name
@@ -1453,22 +1766,25 @@ function hintBarHTML(p, withButton, idle, undo, info) {
     const c = info.card;
     const meta = [info.typeStr, statsLine(c)].filter(Boolean).join(" · ");
     inner = '<button class="hintfocus" data-act="detail" data-uid="' + esc(c.uid || "") + '" aria-label="' +
-      esc("Card details: " + (c.name || "card")) + '"><span class="hfname">' + esc(c.name || "") + "</span>" +
+      esc(t("render.opt.info_named", {name: c.name || t("render.prompt.card")})) + '"><span class="hfname">' +
+      esc(c.name || "") + "</span>" +
       (meta ? '<span class="hfmeta">' + esc(meta) + "</span>" : "") + "</button>";
   } else if (withButton && !puzzle) {
-    inner = '<span class="hintsub">bot\u2019s top picks</span>';
+    inner = '<span class="hintsub">' + esc(t("app.hint.top")) + "</span>";
   } else {
     return "";   // a sheet with no picks yet: nothing to show under its options
   }
   // Idle/battle prompts: Hint + Undo sit in this row under your bar (the bar
   // itself has no room for them next to the phase buttons at phone width).
   const undoBtn = undo && undo.show
-    ? '<button class="hintbtn" data-act="undo" aria-label="Undo your last decision"' +
-      (undo.enabled ? "" : ' disabled aria-disabled="true"') + ">Undo</button>" : "";
+    ? '<button class="hintbtn" data-act="undo" aria-label="' + esc(t("render.board.undo_aria")) + '"' +
+      (undo.enabled ? "" : ' disabled aria-disabled="true"') + ">" + esc(t("render.board.undo")) + "</button>" : "";
   const hasList = inner.startsWith('<ol');
   return '<div class="hintbar' + (hasList ? " haslist" : "") + '" data-key="hintbar">' +
     (withButton && !puzzle ? '<button class="hintbtn" data-act="hint"' +
-      ' aria-label="Ask the bot for a hint"' + (hintLoading || locked || paused || msg.thinking ? " disabled" : "") + ">Hint</button>" : "") +
+      ' aria-label="' + esc(t("render.board.hint_aria")) + '"' +
+      (hintLoading || locked || paused || msg.thinking ? " disabled" : "") + ">" +
+      esc(t("render.board.hint")) + "</button>" : "") +
     undoBtn + inner + "</div>";
 }
 
@@ -1487,7 +1803,7 @@ function lastMoveHTML(kind) {
     : e.actor === "bot" ? oppName() : "";
   return '<div class="ctxlast" data-key="ctxlast" role="status" aria-live="polite">' +
     (who ? '<span class="ctxwho ' + esc(e.actor || "system") + '">' + esc(who) + "</span>" : "") +
-    '<span class="ctxt">' + esc(e.text || "") + (e.neg ? negTag(e.neg) : "") + "</span></div>";
+    '<span class="ctxt">' + esc(fieldText(e)) + (e.neg ? negTag(e.neg) : "") + "</span></div>";
 }
 
 // A Spell/Trap in hand that offers Set but no activation gets a disabled Activate
@@ -1508,15 +1824,17 @@ function actionsHTML() {
   if (!selected) return "";
   const c = findCard(selected);
   const opts = optionsForUid(selected);
-  const name = c ? (isHidden(c) ? "Face-down card" : (c.name || "Card")) : "Selected card";
+  const name = c ? (isHidden(c) ? t("render.card.face_down") : (c.name || t("app.card.label")))
+    : t("app.actions.selected");
   const primary = ["activate", "normal", "special", "attack", "direct", "yes", "set", "set_spell", "position"];
   const btns = opts.map((o, i) => {
     return '<button class="ctxbtn' + (primary.includes(o.verb) ? " primary" : "") + '" data-opt="' + o.index + '"' +
-      (i === 0 ? " data-autofocus" : "") + ">" + esc(o.label || o.verb) + "</button>";
+      (i === 0 ? " data-autofocus" : "") + ">" + esc(fieldText(o, "label") || o.verb) + "</button>";
   });
   const needActivate = setOnlySpellTrap(c, opts);
   if (needActivate) {
-    btns.push('<button class="ctxbtn" disabled aria-disabled="true" aria-describedby="menunote">Activate</button>');
+    btns.push('<button class="ctxbtn" disabled aria-disabled="true" aria-describedby="menunote">' +
+      esc(t("app.actions.activate")) + "</button>");
   }
   // Doing nothing is legal when the prompt itself offers pass/cancel: its own
   // button says what that means instead of a generic Cancel.
@@ -1524,18 +1842,19 @@ function actionsHTML() {
   const pass = ((msg && msg.prompt && msg.prompt.options) || [])
     .filter((o) => (o.verb === "pass" || o.verb === "cancel") && !own.has(o.index));
   const foot = pass.length
-    ? pass.map((o) => '<button class="ctxbtn ghost" data-opt="' + o.index + '">' + esc(o.label || o.verb) + "</button>").join("")
-    : '<button class="ctxbtn ghost" data-act="closemenu">Cancel</button>';
+    ? pass.map((o) => '<button class="ctxbtn ghost" data-opt="' + o.index + '">' + esc(fieldText(o, "label") || o.verb) + "</button>").join("")
+    : '<button class="ctxbtn ghost" data-act="closemenu">' + esc(t("render.prompt.cancel")) + "</button>";
   const aside = stage.active() !== "menu";
   return (aside ? "" : '<div id="mscrim" data-key="mscrim" data-act="closemenu"></div>') +
     '<div id="menu" data-key="menu" class="' + (aside ? "stage-aside" : "") + '" role="dialog"' +
     (aside ? "" : ' aria-modal="true"') + ' aria-labelledby="menu-title" tabindex="-1"' +
     (aside ? ' inert aria-hidden="true"' : "") + ">" +
     '<div class="mhead2"><h2 id="menu-title" title="' + esc(name) + '">' + esc(name) + "</h2>" +
-    '<button class="ctxdetail" data-act="detail" data-uid="' + esc(selected) + '">Details</button></div>' +
+    '<button class="ctxdetail" data-act="detail" data-uid="' + esc(selected) + '">' +
+    esc(t("app.actions.details")) + "</button></div>" +
     '<div class="mactions" data-key="mactions">' + btns.join("") + "</div>" +
     (needActivate ? '<p class="ctxnote" id="menunote" data-key="menunote">' +
-      "Can't activate right now: its activation requirements aren't met.</p>" : "") +
+      esc(t("app.actions.disabled_note")) + "</p>" : "") +
     '<div class="mfoot" data-key="mfoot">' + foot + "</div></div>";
 }
 
@@ -1545,7 +1864,7 @@ function contextBarHTML(p, zp) {
   let line = "";
   let last = "";
   if (zp) {
-    line = "Tap a highlighted zone";
+    line = t("app.board.tap_zone");
     last = lastMoveHTML("");
   } else if (p && (p.kind === "idle" || p.kind === "battle")) {
     line = hintFor(p);
@@ -1561,13 +1880,15 @@ function contextBarHTML(p, zp) {
   const canCancel = !!(p && msg.can_cancel && !msg.result);
   const cancelDisabled = locked || paused || !!msg.thinking;
   const cancel = canCancel
-    ? '<button class="ctxcancel" data-act="cancel" aria-label="Cancel this action"' +
-      (cancelDisabled ? ' disabled aria-disabled="true"' : "") + ">Cancel</button>" : "";
+    ? '<button class="ctxcancel" data-act="cancel" aria-label="' + esc(t("render.prompt.cancel_aria")) + '"' +
+      (cancelDisabled ? ' disabled aria-disabled="true"' : "") + ">" + esc(t("render.prompt.cancel")) + "</button>" : "";
   const head = line || cancel
     ? '<div class="ctxhead" data-key="ctxhead">' +
       (line ? '<div class="ctxline" data-key="ctxline" title="' + esc(line) + '">' + esc(line) + "</div>" : '<div class="ctxline"></div>') +
-      cancel + '<button class="ctxlog" data-act="log" aria-label="Open duel log">Log</button></div>'
-    : '<div class="ctxhead only" data-key="ctxhead"><button class="ctxlog" data-act="log" aria-label="Open duel log">Log</button></div>';
+      cancel + '<button class="ctxlog" data-act="log" aria-label="' + esc(t("app.log.open_aria")) + '">' +
+      esc(t("render.stats.tab_log")) + "</button></div>"
+    : '<div class="ctxhead only" data-key="ctxhead"><button class="ctxlog" data-act="log" aria-label="' +
+      esc(t("app.log.open_aria")) + '">' + esc(t("render.stats.tab_log")) + "</button></div>";
   return '<div class="ctxbar" data-key="ctxbar">' + head + last + "</div>";
 }
 
@@ -1592,9 +1913,11 @@ function renderGame() {
     thinking: msg.thinking, active: !yourTurn, name: replayName("bot"),
     pauseShow: !msg.room && !IS_REPLAY && !inSolution && !msg.result, paused, noMenu: EMBED,
   });
-  if (paused) h += '<div id="pausebanner" data-key="pausebanner" role="status">Paused · tap Resume to continue</div>';
-  if (whatIf) h += '<div id="whatifbanner" data-key="whatifbanner">What if · from turn ' + esc(String(whatIf.turn != null ? whatIf.turn : "?")) + "</div>";
-  if (puzzle && puzzle.status === "playing") h += '<div id="puzzlebanner" data-key="puzzlebanner">Puzzle · ' + esc(String(puzzle.goal || "Win this turn")) + "</div>";
+  if (paused) h += '<div id="pausebanner" data-key="pausebanner" role="status">' + esc(t("app.pause.banner")) + "</div>";
+  if (whatIf) h += '<div id="whatifbanner" data-key="whatifbanner">' +
+    esc(t("app.board.what_if", {turn: String(whatIf.turn != null ? whatIf.turn : "?")})) + "</div>";
+  if (puzzle && puzzle.status === "playing") h += '<div id="puzzlebanner" data-key="puzzlebanner">' +
+    esc(t("app.board.puzzle", {goal: String(puzzle.goal || t("app.board.puzzle_goal"))})) + "</div>";
   if (IS_REPLAY) {
     // Spectator: seat 1's hand face-up under the top header (frames are reveal_all).
     h += '<div id="thand" data-key="thand">' + handHTML(v.bot.hand, {}, MOCK, null) + "</div>";
@@ -1614,8 +1937,8 @@ function renderGame() {
     const n = links.length;
     // Older links show a sliver each; long chains tighten it so the newest always fits whole.
     const peek = n <= 1 ? 0 : Math.max(3, Math.min(9, Math.floor(36 / (n - 1))));
-    h += '<div id="chain" style="--chain-peek:' + peek + 'px" role="button" tabindex="0" data-pile="chain:all" aria-label="' + esc("Chain, " + n +
-      (n === 1 ? " link" : " links") + ". Show all") + '">' + chain + "</div>";
+    h += '<div id="chain" style="--chain-peek:' + peek + 'px" role="button" tabindex="0" data-pile="chain:all" aria-label="' +
+      esc(t("app.board.chain_show", {n})) + '">' + chain + "</div>";
   }
   h += "</div>";
   h += '<div class="field you">' + sideHTML(v.you, {mirror: false, mock: MOCK, actionable: act, focus: focusUid, hint: hm.byUid, zpick: zpick && zpick.you}) + "</div>";
@@ -1630,14 +1953,15 @@ function renderGame() {
     // The caption is a static block (see #app.replay #sheet): it never overlaps the hand.
     h += '<div id="hand" data-key="hand">' + handHTML(v.you.hand, {}, MOCK, null) + "</div>";
     h += '<div id="info" data-key="info">' +
-      (inSolution ? '<div class="solbar" data-key="solbar"><button class="hintbtn" data-act="exitsolution">Exit solution</button></div>' : "") +
+      (inSolution ? '<div class="solbar" data-key="solbar"><button class="hintbtn" data-act="exitsolution">' +
+        esc(t("app.board.exit_solution")) + "</button></div>" : "") +
       infoHTML(null, shownEvents().slice(-5), MOCK, "", msg.names || null) + "</div>";
     sheet = msg.caption && !msg.result ? captionHTML(msg) : "";
   } else {
     if (focusUid) {
       const c = findCard(focusUid);
-      const t = c && !isHidden(c) ? cardText(c.code) : null;
-      info = {card: c, text: t && t.text, typeStr: t && t.type_str};
+      const ct = c && !isHidden(c) ? cardText(c.code) : null;
+      info = {card: c, text: cardBody(ct), typeStr: ct && ct.type_str};
     }
     const isSheet = p && p.kind !== "idle" && p.kind !== "battle" && !zp;
     const practiceBar = !menuUid && p && (p.kind === "idle" || p.kind === "battle")
@@ -1685,9 +2009,9 @@ function renderGame() {
     }
     if (target < prev) el.classList.add("flash");
     const t0 = performance.now();
-    const step = (t) => {
+    const step = (now) => {
       if (cue.lpOverride(who) != null) return;   // a damage cue owns the counter now
-      const k = Math.min(1, (t - t0) / 400);
+      const k = Math.min(1, (now - t0) / 400);
       el.textContent = String(Math.round(prev + (target - prev) * (1 - Math.pow(1 - k, 3))));
       if (k < 1) requestAnimationFrame(step);
       else setTimeout(() => el.classList.remove("flash"), 300);
@@ -1706,9 +2030,10 @@ function renderGame() {
   const showRecap = recap && active === "recap" && !IS_REPLAY;
   morph(logside,
     '<div class="sidecard" data-key="side">' + (showRecap ? recapHTML("") : rinfo && rinfo.card ? infoHTML(rinfo, null, MOCK, "")
-    : '<p class="emptytx">Tap any card to read it here.</p>') + "</div>" +
+    : '<p class="emptytx">' + esc(t("app.card.tap_empty")) + "</p>") + "</div>" +
     sideTabs + sideBody);
-  morph(readside, '<p class="rlabel">' + (showRecap ? "This turn" : "Card") + "</p>" + (showRecap ? recapHTML("") : readerHTML(rc, rt)));
+  morph(readside, '<p class="rlabel">' + esc(showRecap ? t("app.card.this_turn") : t("app.card.label")) + "</p>" +
+    (showRecap ? recapHTML("") : readerHTML(rc, rt)));
   // Keep the desktop log list pinned to the bottom only while on the Log tab.
   if (logTab === "log") {
     const sc = logside.querySelector("#spanel-log .loglist");
@@ -1720,7 +2045,7 @@ function renderGame() {
 
 function logAllBtn() {
   return '<button class="logall" data-act="logall" aria-pressed="' + logAll + '">' +
-    (logAll ? "Key moves" : "Show all") + "</button>";
+    esc(logAll ? t("app.log.key_moves") : t("app.log.show_all")) + "</button>";
 }
 
 // Inner HTML of one duel-log tab panel (the tab strip lives outside).
@@ -1730,13 +2055,16 @@ function sidePanelInner(which, logh) {
   if (which === "cards") return cardsPanelHTML(st, MOCK);
   if (which === "review") {
     if (reviewLoading) {
-      const p = reviewProgress ? "Reviewing… " + reviewProgress.done + "/" + reviewProgress.total : "Reviewing…";
+      const p = reviewProgress
+        ? t("app.review.progress_ui", {done: reviewProgress.done, total: reviewProgress.total})
+        : t("app.review.progress_wait");
       return '<p class="emptytx" role="status">' + esc(p) + "</p>";
     }
     return reviewPanelHTML(review, {winChance, filter: reviewFilter, mock: MOCK,
       showResult: !!(msg && msg.result && overDismissed)});
   }
-  return '<div class="loghead" data-key="lhead">Duel log' + logAllBtn() + '</div><div class="loglist" data-key="llist">' + logh + "</div>";
+  return '<div class="loghead" data-key="lhead">' + esc(t("app.log.title")) + logAllBtn() +
+    '</div><div class="loglist" data-key="llist">' + logh + "</div>";
 }
 
 // The card for the reader: the one you tapped while it is still in the game, else the card of the last play, else
@@ -1753,31 +2081,39 @@ function readerCard() {
 }
 
 // The card reader column (wide screens): the card large, its name, type line and text.
-function readerHTML(c, t) {
-  if (!c) return '<p class="emptytx">Cards you tap show here.</p>';
-  const meta = [t && t.type_str, statsLine(c)].filter(Boolean).join(" · ");
+function readerHTML(c, ct) {
+  if (!c) return '<p class="emptytx">' + esc(t("app.card.tap_reader")) + "</p>";
+  const meta = [ct && ct.type_str, statsLine(c)].filter(Boolean).join(" · ");
+  const active = cardTextLang();
+  const name = (ct && ct.name) || c.name || t("app.card.label");
+  const fallback = MOCK ? t("render.card.text_mock")
+    : texts.get((active || "") + "|" + c.code) === "failed" ? t("app.card.text_failed") : t("render.card.text_loading");
   return '<div class="rface">' + phHTML(c) + (!MOCK && c.code ? artImg(c.code, "full", 'alt=""') : "") + "</div>" +
-    "<h2>" + esc(c.name || "Card") + "</h2>" + (meta ? '<div class="typeline">' + esc(meta) + "</div>" : "") +
-    '<div class="rtext">' + kwHTML(esc((t && t.text) || (MOCK ? "Card text loads from the server in a live game."
-      : texts.get(c.code) === "failed" ? "The card text did not load: reopen the duel to try again." : "Loading card text…"))) + "</div>";
+    "<h2>" + (isFallback(ct, "name", active) ? '<span lang="en">' + esc(name) + "</span>" + enMarkHTML() : esc(name)) +
+    "</h2>" +
+    (meta ? '<div class="typeline">' + esc(meta) + "</div>" : "") +
+    '<div class="rtext">' + cardTextHTML(ct, active, fallback, kwHTML) + "</div>";
 }
 
 function detailHTML() {
   if (!detail) return "";
   const c = detail;
-  const t = cardText(c.code);
+  const ct = cardText(c.code);
+  const active = cardTextLang();
+  const name = (ct && ct.name) || c.name || t("app.card.hidden");
   const face = !MOCK && c.code
     ? '<div class="dface">' + phHTML(c) + artImg(c.code, "full", 'alt=""') + "</div>"
     : '<div class="dface">' + phHTML(c) + "</div>";
-  const meta = [t && t.type_str, statsLine(c)].filter(Boolean).join(" · ");
+  const meta = [ct && ct.type_str, statsLine(c)].filter(Boolean).join(" · ");
   return '<div id="detail" data-key="detail" data-act="closedetail" role="dialog" aria-modal="true" tabindex="-1" aria-label="' +
-    esc("Card details: " + (c.name || "hidden card")) + '">' +
-    '<button class="dx" data-act="closedetail" aria-label="Close card details">' +
+    esc(t("app.card.details_aria", {name: c.name || t("app.card.hidden_lower")})) + '">' +
+    '<button class="dx" data-act="closedetail" aria-label="' + esc(t("app.card.close_details")) + '">' +
     '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg></button>' + face +
-    "<h2>" + esc(c.name || "Hidden card") + "</h2>" +
+    "<h2>" + (isFallback(ct, "name", active) ? '<span lang="en">' + esc(name) + "</span>" + enMarkHTML() : esc(name)) +
+    "</h2>" +
     (meta ? '<div class="typeline">' + esc(meta) + "</div>" : "") +
-    '<div class="dtext">' + kwHTML(esc((t && t.text) || (MOCK ? "Card text loads from the server in a live game." : ""))) + "</div>" +
-    '<div class="dclose" aria-hidden="true">Tap anywhere to close</div></div>';
+    '<div class="dtext">' + cardTextHTML(ct, active, MOCK ? t("render.card.text_mock") : "", kwHTML) + "</div>" +
+    '<div class="dclose" aria-hidden="true">' + esc(t("app.card.tap_close")) + "</div></div>";
 }
 
 function renderOverlays(logh) {
@@ -1786,8 +2122,10 @@ function renderOverlays(logh) {
   if (logOpen && (active === "log" || active === "review")) {
     const body = tabPanelOpen("d", logTab) + sidePanelInner(logTab, logh) + "</div>";
     lh = '<div id="scrim" data-key="scrim" data-act="closelog"></div>' +
-      '<div id="logdrawer" data-key="logdrawer" role="dialog" aria-modal="true" aria-label="This duel" tabindex="-1">' +
-      '<div class="dhead">This duel<button class="iconbtn" data-act="closelog" aria-label="Close duel log">' +
+      '<div id="logdrawer" data-key="logdrawer" role="dialog" aria-modal="true" aria-label="' +
+      esc(t("app.log.this_duel")) + '" tabindex="-1">' +
+      '<div class="dhead">' + esc(t("app.log.this_duel")) + '<button class="iconbtn" data-act="closelog" aria-label="' +
+      esc(t("app.log.close")) + '">' +
       '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg></button></div>' +
       tabStripHTML(logTab, "d") + body + "</div>";
   }
@@ -1810,63 +2148,81 @@ function renderOverlays(logh) {
 
   let oh = "";
   if (IS_REPLAY && msg && msg.title && replayIdx === 0) {
-    oh += '<div id="retitle" data-key="retitle"><div class="box"><div class="kicker">decklight replay</div>' +
-      "<h2>" + esc(msg.title) + "</h2></div></div>";
+    oh += '<div id="retitle" data-key="retitle"><div class="box"><div class="kicker">' + esc(t("app.replay.kicker")) + "</div>" +
+      "<h2>" + fieldHTML(msg.title) + "</h2></div></div>";
   }
   const pz = puzzle || (msg && msg.puzzle) || null;
   if (pz && (pz.status === "solved" || pz.status === "failed") && msg && msg.view && !hidePuzzleResult && !inSolution) {
     const n = pz.n_plays != null ? pz.n_plays : (pz.nPlays || "");
     if (pz.status === "solved") {
-      oh += '<div id="puzzleresult" data-key="puzzleresult" role="alertdialog" aria-modal="true" tabindex="-1" aria-label="Puzzle solved"><div class="box">' +
-        '<div class="kicker">Puzzle · turn ' + msg.view.turn + "</div>" +
-        "<h2>Solved</h2>" +
-        '<p class="reason">Solved in ' + esc(String(n)) + " plays</p>" +
-        '<div class="row"><button class="bigbtn primary" data-act="puzzlenext">Next puzzle</button>' +
-        '<button class="bigbtn" data-act="puzzlesback">Back to puzzles</button></div></div></div>';
+      oh += '<div id="puzzleresult" data-key="puzzleresult" role="alertdialog" aria-modal="true" tabindex="-1" aria-label="' +
+        esc(t("app.puzzles.result.solved_aria")) + '"><div class="box">' +
+        '<div class="kicker">' + esc(t("app.puzzles.result.kicker", {turn: msg.view.turn})) + "</div>" +
+        "<h2>" + esc(t("app.puzzles.result.solved")) + "</h2>" +
+        '<p class="reason">' + esc(t("app.puzzles.result.plays", {n: String(n)})) + "</p>" +
+        '<div class="row"><button class="bigbtn primary" data-act="puzzlenext">' + esc(t("app.puzzles.next")) + '</button>' +
+        '<button class="bigbtn" data-act="puzzlesback">' + esc(t("app.puzzles.back")) + "</button></div></div></div>";
     } else {
-      oh += '<div id="puzzleresult" data-key="puzzleresult" role="alertdialog" aria-modal="true" tabindex="-1" aria-label="Puzzle not solved"><div class="box">' +
-        '<div class="kicker">Puzzle · turn ' + msg.view.turn + "</div>" +
-        "<h2>Not solved</h2>" +
+      oh += '<div id="puzzleresult" data-key="puzzleresult" role="alertdialog" aria-modal="true" tabindex="-1" aria-label="' +
+        esc(t("app.puzzles.result.failed_aria")) + '"><div class="box">' +
+        '<div class="kicker">' + esc(t("app.puzzles.result.kicker", {turn: msg.view.turn})) + "</div>" +
+        "<h2>" + esc(t("app.puzzles.result.failed")) + "</h2>" +
         '<p class="reason">' + esc(String(pz.goal || "")) + "</p>" +
-        '<div class="row"><button class="bigbtn primary" data-act="puzzleretry">Retry</button>' +
-        '<button class="bigbtn" data-act="puzzlesolution">Show solution</button></div>' +
-        '<div class="row"><button class="bigbtn" data-act="puzzlesback">Back to puzzles</button></div></div></div>';
+        '<div class="row"><button class="bigbtn primary" data-act="puzzleretry">' + esc(t("app.puzzles.retry")) + '</button>' +
+        '<button class="bigbtn" data-act="puzzlesolution">' + esc(t("app.puzzles.solution")) + "</button></div>" +
+        '<div class="row"><button class="bigbtn" data-act="puzzlesback">' + esc(t("app.puzzles.back")) + "</button></div></div></div>";
     }
-  } else if (msg && msg.room && msg.view && msg.result) {
-    oh = roomOverHTML(msg, room && room.ask);   // a room duel: rematch / back to the room / leave; no review
+  } else if (msg && msg.view && ((msg.room && (msg.disconnect || (room && room.disconnect))) ||
+      (msg.room && msg.result && matchIsOver(msg.match)))) {
+    const dc = (msg && msg.disconnect) || (room && room.disconnect) || null;
+    if (dc && !disconnectDismissed) {
+      // The terminal socket close (plan D, mock ux/4): the seat cannot be resumed, the result only if one was sent.
+      oh = disconnectHTML({disconnect: dc, server: (room && room.server) || (msg.room && msg.room.server), turn: msg.view.turn,
+        duel: (msg.match && msg.match.duel) || 1, error: room && room.error,
+        opp: (msg.room && msg.room.opponent) || "", clock: msg.clock || (room && room.clock)});
+    } else if (msg.result && matchIsOver(msg.match)) {
+      // A room duel: the box is reachable only at the match's end, never between duels (plan §7.1, B2).
+      oh = roomOverHTML(msg, room && room.ask, msg.match);   // rematch / back to the room / leave
+    }
   } else if (msg && msg.view && msg.result && !overDismissed) {
     const missed = review ? (review.missed || 0) : 0;
     const overTuned = isTunedLabel(msg.model_label) ? " · " + tunedSuffix(msg.model_label) : "";
     const reviewLabel = reviewLoading
-      ? ("Reviewing… " + (reviewProgress ? reviewProgress.done + "/" + reviewProgress.total : ""))
-      : (review ? ("Review game" + overTuned + (missed ? " · " + missed + " missed response" + (missed === 1 ? "" : "s") : ""))
-        : "Review game" + overTuned);
+      ? (reviewProgress ? t("app.over.review_progress", {done: reviewProgress.done, total: reviewProgress.total})
+        : t("app.over.review_wait"))
+      : (review ? (missed ? t("app.over.review_missed", {tuned: overTuned, n: missed})
+        : t("app.over.review", {tuned: overTuned}))
+        : t("app.over.review", {tuned: overTuned}));
     const reviewBtn = '<button class="bigbtn" data-act="review" aria-label="' + esc(reviewLabel) + '"' +
       (reviewLoading ? " disabled" : "") + ">" + esc(reviewLabel) + "</button>";
     if (msg.names) {
       const win = msg.result.winner;
       const loser = msg.names[0] === win ? msg.names[1] : msg.names[0];
-      const reason = msg.result.reason === "surrender" && loser ? loser + " surrenders" : "";
-      oh += '<div id="gameover" data-key="gameover" role="alertdialog" aria-label="Game over"><div class="box">' +
-        '<div class="kicker">Duel over · turn ' + msg.view.turn + "</div>" +
-        "<h2>" + esc(win) + " wins</h2>" +
+      const reason = msg.result.reason === "surrender" && loser ? t("app.over.surrenders", {name: loser}) : "";
+      oh += '<div id="gameover" data-key="gameover" role="alertdialog" aria-label="' + esc(t("app.over.game_over")) +
+        '"><div class="box">' +
+        '<div class="kicker">' + esc(t("app.over.kicker", {turn: msg.view.turn})) + "</div>" +
+        "<h2>" + esc(t("app.over.wins", {name: win})) + "</h2>" +
         '<p class="reason">' + esc(reason) + "</p>" +
         '<div class="score"><span class="you">' + esc(msg.names[0]) + "<b>" + msg.view.you.lp + "</b></span>" +
         '<span class="bot">' + esc(msg.names[1]) + "<b>" + msg.view.bot.lp + "</b></span></div>" +
         (EMBED ? "" : '<div class="row"><button class="bigbtn primary" data-act="rematch"' +
-        (starting ? ' disabled aria-busy="true">Starting…' : ">Rematch") + "</button>" + reviewBtn + "</div>") + "</div></div>";
+        (starting ? ' disabled aria-busy="true">' + esc(t("app.over.starting")) : ">" + esc(t("app.over.rematch"))) +
+        "</button>" + reviewBtn + "</div>") + "</div></div>";
     } else {
       const win = msg.result.winner === "you";
       const dis = starting ? " disabled aria-busy=\"true\"" : "";
-      const rematchLabel = starting ? "Starting…" : "Rematch";
-      oh = '<div id="gameover" data-key="gameover" role="alertdialog" aria-modal="true" tabindex="-1" aria-label="' + (win ? "Victory" : "Defeat") + '"><div class="box ' + (win ? "win" : "loss") + '">' +
-        '<div class="kicker">Duel over · turn ' + msg.view.turn + "</div>" +
-        "<h2>" + (win ? "Victory" : "Defeat") + "</h2>" +
+      const rematchLabel = starting ? t("app.over.starting") : t("app.over.rematch");
+      const outcome = win ? t("app.over.victory") : t("app.over.defeat");
+      oh = '<div id="gameover" data-key="gameover" role="alertdialog" aria-modal="true" tabindex="-1" aria-label="' +
+        esc(outcome) + '"><div class="box ' + (win ? "win" : "loss") + '">' +
+        '<div class="kicker">' + esc(t("app.over.kicker", {turn: msg.view.turn})) + "</div>" +
+        "<h2>" + esc(outcome) + "</h2>" +
         '<p class="reason">' + esc(msg.result.reason === "win" ? "" : msg.result.reason || "") + "</p>" +
-        '<div class="score"><span class="you">You<b>' + msg.view.you.lp + "</b></span>" +
+        '<div class="score"><span class="you">' + esc(t("render.board.you")) + "<b>" + msg.view.you.lp + "</b></span>" +
         '<span class="bot">decklight<b>' + msg.view.bot.lp + "</b></span></div>" +
-        '<div class="row"><button class="bigbtn" data-act="newgame"' + dis + ">New game</button>" +
-        '<button class="bigbtn primary" data-act="rematch"' + dis + ">" + rematchLabel + "</button></div>" +
+        '<div class="row"><button class="bigbtn" data-act="newgame"' + dis + ">" + esc(t("app.over.new_game")) + "</button>" +
+        '<button class="bigbtn primary" data-act="rematch"' + dis + ">" + esc(rematchLabel) + "</button></div>" +
         '<div class="row">' + reviewBtn + "</div></div></div>";
     }
   }
@@ -1874,26 +2230,29 @@ function renderOverlays(logh) {
   let rh = "";
   if (reviewFrame && reviewFrame.entry && active === "review") {
     const e = reviewFrame.entry;
+    const lbl = (x) => fieldText(x, "label");
+    const mark = markWord(e.mark);
     const opts = (reviewFrame.options || []).map((o) =>
-      '<div class="opt' + (o.label === (e.your && e.your.label) ? " you" : "") +
-      (o.label === (e.agent && e.agent.label) ? " agent" : "") + '">' +
-      '<span class="tx"><span class="lb">' + esc(o.label || "") + "</span></span>" +
-      (o.label === (e.your && e.your.label) ? '<span class="tag">You</span>' : "") +
-      (o.label === (e.agent && e.agent.label) ? '<span class="tag">decklight’s pick</span>' : "") + "</div>").join("");
+      '<div class="opt' + (lbl(o) === lbl(e.your) ? " you" : "") +
+      (lbl(o) === lbl(e.agent) ? " agent" : "") + '">' +
+      '<span class="tx"><span class="lb">' + esc(lbl(o)) + "</span></span>" +
+      (lbl(o) === lbl(e.your) ? '<span class="tag">' + esc(t("render.board.you")) + "</span>" : "") +
+      (lbl(o) === lbl(e.agent) ? '<span class="tag">' + esc(t("app.over.decklight_pick")) + "</span>" : "") + "</div>").join("");
     const whatif = (reviewFrame.options || []).map((o) =>
       '<div role="listitem"><button class="wopt" data-act="whatif" data-k="' + reviewFrame.k + '" data-option="' + o.index + '"' +
-      ' aria-label="Try another move: ' + esc(o.label || ("option " + o.index)) + '">' +
-      esc(o.label || ("Option " + o.index)) + "</button></div>").join("");
+      ' aria-label="' + esc(t("app.over.try_move_aria", {label: lbl(o) || t("app.over.option_lower", {n: o.index})})) + '">' +
+      esc(lbl(o) || t("app.over.option", {n: o.index})) + "</button></div>").join("");
     rh = '<div id="rscrim" data-key="rscrim" data-act="closereviewframe"></div>' +
       '<div id="reviewframe" data-key="reviewframe" role="dialog" aria-modal="true" tabindex="-1" aria-label="' +
-      esc("Decision " + reviewFrame.k + ": " + (e.mark || "")) + '">' +
-      '<div class="mhead">Turn ' + esc(String(e.turn)) + " · " + esc(e.mark || "") +
-      "<button class=\"iconbtn\" data-act=\"closereviewframe\" aria-label=\"Close decision board\">" +
+      esc(t("app.over.decision", {k: reviewFrame.k, mark})) + '">' +
+      '<div class="mhead">' + esc(t("app.over.turn_mark", {turn: String(e.turn), mark})) +
+      "<button class=\"iconbtn\" data-act=\"closereviewframe\" aria-label=\"" + esc(t("app.over.close_board")) + "\">" +
       '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg></button></div>' +
-      '<div class="mbody"><div class="rduo"><span>You: ' + esc((e.your && e.your.label) || "") + "</span>" +
-      "<span>decklight would play: " + esc((e.agent && e.agent.label) || "") + "</span></div>" +
+      '<div class="mbody"><div class="rduo"><span>' + esc(t("app.over.your_play", {label: lbl(e.your)})) + "</span>" +
+      "<span>" + esc(t("app.over.agent_play", {label: lbl(e.agent)})) + "</span></div>" +
       '<div class="sbody">' + opts + "</div>" +
-      '<div class="whead">Try another move</div><div class="wlist" role="list" aria-label="Try another move">' +
+      '<div class="whead">' + esc(t("app.over.try_move")) + '</div><div class="wlist" role="list" aria-label="' +
+      esc(t("app.over.try_move")) + '">' +
       whatif + "</div></div></div>";
   }
   let rEl = document.getElementById("ov-review");
@@ -1908,20 +2267,22 @@ function renderOverlays(logh) {
 // ---- lobby ----
 function deckName(decks, id) {
   const d = (decks || []).find((x) => x.id === id);
-  return d ? d.name : "Choose a deck";
+  return d ? d.name : t("app.lobby.choose_deck");
 }
 
 // Product (r1 + search) vs r0 on the Forge archetypes (runs/full-r1-20261030-1609/fz_r1): Sky Striker 0.93 pooled
 // (n 56, best of 11), Mitsurugi 0.86 (n 56; its gain held with search, Blitzclique's did not). Both lists are trained.
 const DEFAULT_DECKS = {you: "mitsurugi-meta2", bot: "sky-striker-meta1"};
-const GROUPS = {pool: "Pool", newcards: "New cards", tuned: "Fine-tuned", user: "Pasted", saved: "Yours", prebuilt: "Prebuilt"};
+const GROUPS = {pool: "app.lobby.group.pool", newcards: "app.lobby.group.newcards", tuned: "app.lobby.group.tuned",
+  user: "app.lobby.group.user", saved: "app.lobby.group.saved", prebuilt: "app.lobby.group.prebuilt"};
+const groupLabel = (group) => (GROUPS[group] ? t(GROUPS[group]) : group);
 
 // Forge coverage of a lobby deck (server: deck_coverage.json). The bot side shows it: decks the Forge trained on (or
 // that share most of their cards with one) play stronger than the rest.
-const FORGE_TAG = {trained: "Trained", related: "Related"};
+const FORGE_TAG = {trained: "render.deck.filter_trained", related: "render.deck.filter_related"};
 function forgeTagHTML(d, side) {
   if (side !== "bot" || !d || !d.forge) return "";
-  return '<span class="ftag ' + d.forge.level + '">' + FORGE_TAG[d.forge.level] + "</span>";
+  return '<span class="ftag ' + d.forge.level + '">' + esc(t(FORGE_TAG[d.forge.level])) + "</span>";
 }
 function archName(id) {
   return String(id || "").split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ")
@@ -1929,19 +2290,17 @@ function archName(id) {
 }
 function forgeNoteHTML(f) {
   if (!f) {
-    return '<p class="prnote fnote">Not trained on this archetype: decklight plays it with its general skill only.</p>';
+    return '<p class="prnote fnote">' + esc(t("app.lobby.forge.none")) + "</p>";
   }
-  const a = esc(archName(f.arch));
-  const ci = "+" + f.gain_ci[0].toFixed(0) + " to +" + f.gain_ci[1].toFixed(0);
-  const gain = "On " + a + " lists that training added " + f.gain_pp.toFixed(0) + " points of win rate (" + ci +
-    ", against the model before it).";
+  const a = archName(f.arch);
+  const ci = t("app.lobby.forge.ci", {low: f.gain_ci[0].toFixed(0), high: f.gain_ci[1].toFixed(0)});
+  const args = {arch: a, pp: f.gain_pp.toFixed(0), ci};
   if (f.level === "trained") {
-    return '<p class="prnote fnote"><span class="ftag trained">Trained</span> decklight was trained on this exact list. ' +
-      gain + "</p>";
+    return '<p class="prnote fnote"><span class="ftag trained">' + esc(t("render.deck.filter_trained")) + "</span> " +
+      esc(t("app.lobby.forge.trained_note", args)) + "</p>";
   }
-  return '<p class="prnote fnote"><span class="ftag related">Related</span> ' + Math.round(f.overlap * 100) +
-    "% of its distinctive cards are in the " + a + " lists decklight was trained on. " + gain +
-    " Not measured on this list.</p>";
+  return '<p class="prnote fnote"><span class="ftag related">' + esc(t("render.deck.filter_related")) + "</span> " +
+    esc(t("app.lobby.forge.related_note", Object.assign({pct: Math.round(f.overlap * 100)}, args))) + "</p>";
 }
 
 function pickerHTML(decks, side, label) {
@@ -1952,21 +2311,22 @@ function pickerHTML(decks, side, label) {
     '<button class="pickbtn" data-pickopen="' + side + '" aria-haspopup="dialog">' +
     '<span class="dot ' + (side === "you" ? "you" : "bot") + '"></span>' +
     '<span class="nm">' + esc(deckName(decks, cur)) + "</span>" +
-    forgeTagHTML(d, side) + (d ? '<span class="g">' + esc(GROUPS[d.group] || d.group) + "</span>" : "") +
+    forgeTagHTML(d, side) + (d ? '<span class="g">' + esc(groupLabel(d.group)) + "</span>" : "") +
     '<svg class="chev" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></button></section>';
 }
 
 function segHTML(label, key, items) {
   return '<section class="field-group"><div class="flabel" id="lb-' + key + '">' + esc(label) + '</div><div class="seg" role="radiogroup" aria-labelledby="lb-' + key + '">' +
-    items.map(([k, t]) => '<button role="radio" aria-checked="' + (lobbyPick[key] === k) + '" class="' +
-      (lobbyPick[key] === k ? "sel" : "") + (t.length > 10 ? " wide" : "") + '" data-' + key + '="' + k + '">' + t + "</button>").join("") +
+    items.map(([k, text]) => '<button role="radio" aria-checked="' + (lobbyPick[key] === k) + '" class="' +
+      (lobbyPick[key] === k ? "sel" : "") + (text.length > 10 ? " wide" : "") + '" data-' + key + '="' + k + '">' + text + "</button>").join("") +
     "</div></section>";
 }
 
 // decklight's model (lobby): base + per-deck fine-tunes from the server.
 // Hidden entirely when the lobby lists no non-base model.
 function lobbyModels() {
-  return (lobby && Array.isArray(lobby.models) && lobby.models.length) ? lobby.models : [{id: "base", label: "Base model", kind: "base"}];
+  return (lobby && Array.isArray(lobby.models) && lobby.models.length) ? lobby.models
+    : [{id: "base", label: t("app.model.base"), kind: "base"}];
 }
 function modelById(id) {
   return lobbyModels().find((m) => m.id === id) || null;
@@ -1980,13 +2340,13 @@ function ensureModelPick() {
   }
 }
 function modelTag(m) {
-  if (!m || m.kind === "base") return "all decks";
-  if (m.date && m.hours != null) return m.date + " · " + m.hours + " h";
-  return "custom";
+  if (!m || m.kind === "base") return t("app.model.all_decks");
+  if (m.date && m.hours != null) return t("app.model.date_hours", {date: m.date, hours: m.hours});
+  return t("app.model.custom_short");
 }
 function tunedSuffix(label) {
   // "Tuned for Branded" -> "tuned for Branded" for inline suffixes.
-  return label ? label.charAt(0).toLowerCase() + label.slice(1) : "tuned model";
+  return label ? label.charAt(0).toLowerCase() + label.slice(1) : t("app.model.tuned_fallback");
 }
 function isTunedLabel(label) {
   return !!label && label !== "Base model" && label !== "Custom model";
@@ -1994,8 +2354,9 @@ function isTunedLabel(label) {
 function modelRowHTML(m, botName) {
   const sel = lobbyPick.model === m.id;
   const sub = m.kind === "base"
-    ? "Plays every deck · the released model"
-    : (m.date && m.hours != null ? m.date + " · " + m.hours + " h of training · #" + (m.short || "?") : "Custom model");
+    ? t("app.model.base_sub")
+    : (m.date && m.hours != null ? t("app.model.tuned_sub", {date: m.date, hours: m.hours, short: m.short || "?"})
+      : t("app.model.custom"));
   void botName;
   return '<button role="option" aria-selected="' + sel + '" class="deckrow' + (sel ? " sel" : "") + '" data-model="' + esc(m.id) + '">' +
     '<span class="col"><span class="nm">' + esc(m.label) + '</span><span class="sub">' + esc(sub) + "</span></span></button>";
@@ -2009,27 +2370,30 @@ function modelPickerHTML() {
   const cur = modelById(lobbyPick.model) || models[0];
   const open = pickerOpen === "model";
   const randomMode = lobbyPick.mode === "random";
-  let h = '<section class="field-group"><div class="flabel">decklight\'s model</div>';
+  let h = '<section class="field-group"><div class="flabel">' + esc(t("app.model.title")) + "</div>";
   h += '<button class="pickbtn' + (open ? " open" : "") + (randomMode ? " dim" : "") + '" data-pickopen="model" aria-expanded="' + open + '"' +
     (randomMode ? ' aria-disabled="true"' : "") + ">" +
     '<span class="nm">' + esc(cur.label) + "</span>" +
-    '<span class="g">' + esc(randomMode ? "not used by Random" : modelTag(cur)) + "</span>" +
+    '<span class="g">' + esc(randomMode ? t("app.model.not_random") : modelTag(cur)) + "</span>" +
     '<svg class="chev" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></button>';
   if (open && !randomMode) {
     const mine = models.filter((m) => m.kind !== "base" && m.deck_id && m.deck_id === lobbyPick.bot);
     const rest = models.filter((m) => m.kind !== "base" && !(m.deck_id && m.deck_id === lobbyPick.bot));
-    h += '<div class="pickpanel"><div class="decklist" role="listbox" aria-label="decklight\'s model">';
+    h += '<div class="pickpanel"><div class="decklist" role="listbox" aria-label="' + esc(t("app.model.title")) + '">';
     if (mine.length) {
-      h += '<div role="group" aria-label="For ' + esc(botName) + '"><div class="grp">For ' + esc(botName) + "</div>" +
+      const forDeck = t("app.model.for_deck", {deck: botName});
+      h += '<div role="group" aria-label="' + esc(forDeck) + '"><div class="grp">' + esc(forDeck) + "</div>" +
         mine.map((m) => modelRowHTML(m, botName)).join("") + "</div>";
     }
-    h += '<div role="group" aria-label="General"><div class="grp">General</div>' +
+    h += '<div role="group" aria-label="' + esc(t("app.model.general")) + '"><div class="grp">' +
+      esc(t("app.model.general")) + "</div>" +
       modelRowHTML(models.find((m) => m.kind === "base") || models[0], botName) + "</div>";
     if (rest.length) {
-      h += '<div role="group" aria-label="Tuned for other decks"><div class="grp">Tuned for other decks</div>' +
+      h += '<div role="group" aria-label="' + esc(t("app.model.other")) + '"><div class="grp">' +
+        esc(t("app.model.other")) + "</div>" +
         rest.map((m) => modelRowHTML(m, botName)).join("") + "</div>";
     }
-    h += '</div><div class="modelsub">The bot, hints, win chance and review all use this model.</div></div>';
+    h += '</div><div class="modelsub">' + esc(t("app.model.note")) + "</div></div>";
   }
   h += modelNoteHTML();
   return h + "</section>";
@@ -2048,16 +2412,16 @@ function modelNoteHTML() {
     return '<div class="mnote warn" role="status"><svg viewBox="0 0 20 20" aria-hidden="true">' +
       '<path d="M10 3 L18 17 H2 Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>' +
       '<path d="M10 8v4M10 14.5v.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>' +
-      esc(cur.label + ". On " + onName + " it is untested and may play worse than the base model.") +
-      ' <button class="linkbtn" data-act="usebase">Use base model</button></div>';
+      esc(t("app.model.untested", {model: cur.label, deck: onName})) +
+      ' <button class="linkbtn" data-act="usebase">' + esc(t("app.model.use_base")) + "</button></div>";
   }
   if (cur.kind === "base") {
     const tune = models.filter((m) => m.kind !== "base" && m.deck_id && m.deck_id === lobbyPick.bot)
       .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")))[0]
       || models.find((m) => m.kind !== "base" && m.deck_id === lobbyPick.bot);
     if (tune) {
-      return '<div class="mnote">A model tuned for ' + esc(tune.deck_name || "this deck") + " is available. " +
-        '<button class="linkbtn" data-act="usetuned">Use it</button></div>';
+      return '<div class="mnote">' + esc(t("app.model.tuned_available", {deck: tune.deck_name || t("app.model.this_deck")})) +
+        " " + '<button class="linkbtn" data-act="usetuned">' + esc(t("app.model.use_it")) + "</button></div>";
     }
   }
   return "";
@@ -2068,9 +2432,11 @@ function modelNoteHTML() {
 // pill"). Filter chips per facet (OR inside a facet, AND across facets) with live counts, the decks as chips filtered
 // by the search text, and free text over everything.
 const PZ_FACETS = [
-  ["diff", "Difficulty", [["easy", "Easy"], ["medium", "Medium"], ["hard", "Hard"]], (p) => p.difficulty || "medium"],
-  ["prog", "Progress", [["todo", "Unsolved"], ["done", "Solved"]], (p) => (isSolved(p.id) ? "done" : "todo")],
-  ["len", "Length", [["s", "1–4 plays"], ["m", "5–8 plays"], ["l", "9+ plays"]],
+  ["diff", "app.puzzles.facet.difficulty", [["easy", "app.puzzles.diff.easy"], ["medium", "app.puzzles.diff.medium"],
+    ["hard", "app.puzzles.diff.hard"]], (p) => p.difficulty || "medium"],
+  ["prog", "app.puzzles.facet.progress", [["todo", "app.puzzles.prog.todo"], ["done", "app.puzzles.prog.done"]],
+    (p) => (isSolved(p.id) ? "done" : "todo")],
+  ["len", "app.puzzles.facet.length", [["s", "app.puzzles.len.s"], ["m", "app.puzzles.len.m"], ["l", "app.puzzles.len.l"]],
     (p) => ((p.n_plays || 0) <= 4 ? "s" : (p.n_plays || 0) <= 8 ? "m" : "l")],
 ];
 const PZ_DECKS_SHOWN = 8;
@@ -2087,7 +2453,7 @@ function pzMatch(list, skip) {
       if (k !== skip && puzzleF[k].size && !puzzleF[k].has(val(p))) return false;
     }
     if (skip !== "deck" && puzzleF.deck.size && !puzzleF.deck.has(pzMine(p)) && !puzzleF.deck.has(pzTheirs(p))) return false;
-    if (skip !== "q" && words.length) { const t = pzText(p); if (!words.every((w) => t.includes(w))) return false; }
+    if (skip !== "q" && words.length) { const hay = pzText(p); if (!words.every((w) => hay.includes(w))) return false; }
     return true;
   });
 }
@@ -2097,7 +2463,7 @@ function pzActive() {
 function chipHTML(facet, key, label, n) {
   const on = facet === "deck" ? puzzleF.deck.has(key) : puzzleF[facet].has(key);
   return '<button class="chip' + (on ? " on" : "") + '" data-act="pzchip" data-f="' + facet + '" data-k="' + esc(key) +
-    '" aria-pressed="' + on + '" aria-label="' + esc(label + ", " + n + (n === 1 ? " puzzle" : " puzzles")) + '"' +
+    '" aria-pressed="' + on + '" aria-label="' + esc(t("app.puzzles.chip_aria", {label, n})) + '"' +
     (!on && !n ? " disabled" : "") + ">" +
     (on ? '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10.5l3.2 3L15 6.5"/></svg>' : "") +
     "<span>" + esc(label) + '</span><span class="n">' + n + "</span></button>";
@@ -2105,10 +2471,12 @@ function chipHTML(facet, key, label, n) {
 function puzzlesPanelHTML() {
   const list = Array.isArray(puzzles) ? puzzles : [];
   const shown = pzMatch(list, null);
-  let h = '<h2 class="sr-only">Puzzles</h2><p class="tabintro">Find the winning line from a position in a real bot game.</p>';
-  h += '<section class="field-group pzfind"><label class="flabel" for="psearch">Search puzzles</label>' +
+  let h = '<h2 class="sr-only">' + esc(t("app.puzzles.title")) + '</h2><p class="tabintro">' +
+    esc(t("app.puzzles.intro")) + "</p>";
+  h += '<section class="field-group pzfind"><label class="flabel" for="psearch">' + esc(t("app.puzzles.search")) +
+    '</label>' +
     '<input id="psearch" class="rinput" type="search" autocomplete="off" spellcheck="false" enterkeyhint="search" ' +
-    'placeholder="A deck or a turn, e.g. Branded" aria-controls="pzresults" value="' + esc(puzzleQ) + '"></section>';
+    'placeholder="' + esc(t("app.puzzles.search_ph")) + '" aria-controls="pzresults" value="' + esc(puzzleQ) + '"></section>';
   // Facet chips: counts are what that chip would show given every other filter. Difficulty and Progress always show;
   // Length and the deck list fold under "More filters" so the puzzles stay near the top on a phone, except that
   // decks matching the search text always show (typing "snake" offers the Snake decks as pills).
@@ -2119,8 +2487,8 @@ function puzzlesPanelHTML() {
     if (k === "len" && !puzzleMore) continue;
     const base = pzMatch(list, k);
     h += '<div class="pzfacet" role="group" aria-labelledby="pzf-' + k + '"><span class="pzflabel" id="pzf-' + k + '">' +
-      label + '</span><div class="chips">' +
-      opts.map(([key, l]) => chipHTML(k, key, l, base.filter((p) => val(p) === key).length)).join("") + "</div></div>";
+      esc(t(label)) + '</span><div class="chips">' +
+      opts.map(([key, l]) => chipHTML(k, key, t(l), base.filter((p) => val(p) === key).length)).join("") + "</div></div>";
   }
   // Decks: every deck in the puzzles, most puzzles first, narrowed by the search text; selected decks always show.
   const dbase = pzMatch(list, "deck");
@@ -2133,36 +2501,41 @@ function puzzlesPanelHTML() {
   if (!puzzleAllDecks && more > 0) decks = decks.slice(0, Math.max(PZ_DECKS_SHOWN, puzzleF.deck.size));
   if (all.length && (puzzleMore || q || puzzleF.deck.size)) {
     h += '<div class="pzfacet" role="group" aria-labelledby="pzf-deck"><span class="pzflabel" id="pzf-deck">' +
-      (q && !puzzleMore ? "Matching decks" : "Decks") + "</span>" +
+      esc(q && !puzzleMore ? t("app.puzzles.matching_decks") : t("app.puzzles.decks")) + "</span>" +
       '<div class="chips">' + (decks.length ? decks.map((d) => chipHTML("deck", d, d, counts.get(d) || 0)).join("")
-        : '<span class="pznone">No deck matches the search.</span>') +
+        : '<span class="pznone">' + esc(t("app.puzzles.no_deck")) + '</span>') +
       (more > 0 ? '<button class="chip more" data-act="pzdecks" aria-expanded="' + puzzleAllDecks + '">' +
-        (puzzleAllDecks ? "Fewer decks" : "All " + (decks.length + more) + " decks") + "</button>" : "") +
+        esc(puzzleAllDecks ? t("app.puzzles.fewer_decks") : t("app.puzzles.all_decks", {n: decks.length + more})) + "</button>" : "") +
       "</div></div>";
   }
   h += '<button class="morebtn" data-act="pzmore" aria-expanded="' + puzzleMore + '">' +
-    (puzzleMore ? "Fewer filters" : "More filters: length, decks" + (hidden ? " · " + hidden + " on" : "")) +
+    esc(puzzleMore ? t("app.puzzles.fewer_filters")
+      : (hidden ? t("app.puzzles.more_filters_on", {n: hidden}) : t("app.puzzles.more_filters"))) +
     '<svg class="chev" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></button>';
   h += "</div>";
   h += '<div class="pzcount"><p role="status" aria-live="polite">' +
-    (puzzles === null ? "Loading puzzles…" : pzActive() ? shown.length + " of " + list.length + " puzzles"
-      : list.length + " puzzles · " + list.filter((p) => isSolved(p.id)).length + " solved") + "</p>" +
-    (pzActive() ? '<button class="linkbtn" data-act="pzclear">Clear filters</button>' : "") + "</div>";
+    esc(puzzles === null ? t("app.puzzles.loading") : pzActive()
+      ? t("app.puzzles.count_active", {shown: shown.length, total: list.length})
+      : t("app.puzzles.count", {total: list.length, solved: list.filter((p) => isSolved(p.id)).length})) + "</p>" +
+    (pzActive() ? '<button class="linkbtn" data-act="pzclear">' + esc(t("render.deck.clear_filters")) + "</button>" : "") + "</div>";
   h += '<div id="pzresults">';
   if (puzzles !== null && !shown.length) {
-    h += '<p class="emptytx">' + (list.length ? "No puzzle matches these filters." : "No puzzles yet.") + "</p>";
+    h += '<p class="emptytx">' + esc(list.length ? t("app.puzzles.none_match") : t("app.puzzles.none")) + "</p>";
   }
   for (const [key, label] of PZ_FACETS[0][2]) {
     const rows = shown.filter((p) => (p.difficulty || "medium") === key);
     if (!rows.length) continue;
     h += '<section class="field-group" aria-labelledby="pz-' + key + '"><h3 class="flabel" id="pz-' + key + '">' +
-      esc(label) + ' <span class="g">' + rows.length + "</span></h3>" +
+      esc(t(label)) + ' <span class="g">' + rows.length + "</span></h3>" +
       '<div class="plist" role="list">' + rows.map((p) => {
+        const sub = p.goal
+          ? t("app.puzzles.row_sub_goal", {turn: p.turn, plays: p.n_plays || "?", goal: p.goal})
+          : t("app.puzzles.row_sub", {turn: p.turn, plays: p.n_plays || "?"});
         return '<div role="listitem"><button class="prow" data-act="puzzlestart" data-id="' + esc(p.id) + '">' +
-          '<span class="pt"><span class="ptitle">' + esc(pzMine(p)) + ' <span class="pvs">vs</span> ' + esc(pzTheirs(p)) +
-          "</span>" + '<span class="psub">' + esc("Turn " + p.turn + " · " + (p.n_plays || "?") + " plays" +
-            (p.goal ? " · " + p.goal : "")) + "</span></span>" +
-          (isSolved(p.id) ? '<span class="psolved">Solved</span>' : "") +
+          '<span class="pt"><span class="ptitle">' + esc(pzMine(p)) + ' <span class="pvs">' + esc(t("render.stats.vs")) +
+          "</span> " + esc(pzTheirs(p)) +
+          "</span>" + '<span class="psub">' + esc(sub) + "</span></span>" +
+          (isSolved(p.id) ? '<span class="psolved">' + esc(t("app.puzzles.prog.done")) + "</span>" : "") +
           "</button></div>";
       }).join("") + "</div></section>";
   }
@@ -2181,69 +2554,67 @@ function primerSheetHTML() {
   if (!primerOpen) return "";
   let body = primerForge === undefined ? "" : forgeNoteHTML(primerForge);
   if (primerLoading) {
-    body = '<p class="emptytx">Loading the primer…</p>';
+    body = '<p class="emptytx">' + esc(t("app.primer.loading")) + "</p>";
   } else if (!primer) {
-    body = '<p class="emptytx">Not enough bot games with this deck yet.</p>';
+    body = '<p class="emptytx">' + esc(t("app.primer.empty")) + "</p>";
     if (canStudy) body += studyButtonHTML();
   } else {
     const p = primer;
-    body += '<p class="prsub">' + esc(p.archetype || "Unknown") + " · from " + esc(String(p.games || 0)) +
-      " bot games</p>";
+    body += '<p class="prsub">' + esc(t("app.primer.sub", {archetype: p.archetype || t("app.primer.unknown"),
+      games: String(p.games || 0)})) + "</p>";
     if (p.similar) {
-      body += '<p class="prnote">Based on a similar ' + esc(p.similar.archetype || "") + " list (" +
-        esc(String(p.similar.match || 0)) + " of " + esc(String(p.similar.of || 0)) +
-        " main-deck cards match).</p>";
+      body += '<p class="prnote">' + esc(t("app.primer.similar", {archetype: p.similar.archetype || "",
+        match: String(p.similar.match || 0), of: String(p.similar.of || 0)})) + "</p>";
       body += studyButtonHTML();
     }
     if (p.study && p.study.phase === "games") {
-      body += '<p class="prnote">First version: ranked by how often cards are played. ' +
-        "The win-chance ranking is still being computed.</p>";
+      body += '<p class="prnote">' + esc(t("app.primer.phase_games")) + "</p>";
     }
     const scored = (p.key_cards || []).some((c) => c.impact != null);
-    if (scored) body += '<p class="prnote">Ranked by how much the bot\'s win-chance estimate moves.</p>';
+    if (scored) body += '<p class="prnote">' + esc(t("app.primer.scored")) + "</p>";
     if ((p.key_cards || []).length) {
-      body += "<h3>Key cards</h3><ul class=\"prlist\">" + p.key_cards.map((c) => {
+      body += "<h3>" + esc(t("app.primer.key_cards")) + '</h3><ul class="prlist">' + p.key_cards.map((c) => {
         const n = Math.round((c.per_game || 0) * 10);
+        const meta = '<span class="prmeta">' + esc(t("app.primer.key_meta", {n})) + "</span>";
         if (c.impact == null) {
-          return "<li>" + primerCardHTML(c.code, c.name) + ' <span class="prmeta">in ' + n + " of 10 games</span></li>";
+          return "<li>" + primerCardHTML(c.code, c.name) + " " + meta + "</li>";
         }
         const s = (c.impact >= 0 ? "+" : "") + Number(c.impact).toFixed(1);
-        return "<li>" + primerCardHTML(c.code, c.name) + " " + esc(s) + " pp a game<br>" +
-          ' <span class="prmeta">in ' + n + " of 10 games</span></li>";
+        return "<li>" + primerCardHTML(c.code, c.name) + " " + esc(s) + " pp a game<br>" + " " + meta + "</li>";
       }).join("") + "</ul>";
     }
     if ((p.first_plays || []).length) {
-      body += '<h3>How it opens</h3><p class="prnote">Going first, the card it plays first</p>' +
+      body += "<h3>" + esc(t("app.primer.open")) + '</h3><p class="prnote">' + esc(t("app.primer.open_note")) + "</p>" +
         '<ul class="prlist">' + p.first_plays.map((c) => {
           const n = Math.round((c.share || 0) * 10);
-          const meta = n <= 0 ? "first in under 1 of 10 games" : "first in " + n + " of 10 games";
-          return "<li>" + primerCardHTML(c.code, c.name) + ' <span class="prmeta">' + meta + "</span></li>";
+          const meta = n <= 0 ? t("app.primer.first_under") : t("app.primer.first_n", {n});
+          return "<li>" + primerCardHTML(c.code, c.name) + ' <span class="prmeta">' + esc(meta) + "</span></li>";
         }).join("") + "</ul>";
     }
     // "Where it gets stopped" is hidden (user, 2026-10-18): neither the frequency nor the value-head chokepoint
     // ranking predicted anything on held-out games (NOTEBOOK 2026-10-18 primer comparison).
-    body += "<h3>Your answers</h3>" +
-      '<p class="prnote">Hand traps and negates in your deck, and what they were used on against this deck in bot games.</p>';
+    body += "<h3>" + esc(t("app.primer.answers")) + "</h3>" +
+      '<p class="prnote">' + esc(t("app.primer.answers_note")) + "</p>";
     const answers = p.your_answers || [];
     if (!answers.length) {
-      body += '<p class="prnote">No hand traps or negates in your deck were seen against this deck.</p>';
+      body += '<p class="prnote">' + esc(t("app.primer.answers_none")) + "</p>";
     } else {
       body += '<ul class="prlist">' + answers.map((a) => {
         const hits = a.hits || [];
         if (hits.length) {
-          return "<li>" + primerCardHTML(a.code, a.name) + " — used on " +
+          return "<li>" + primerCardHTML(a.code, a.name) + esc(t("app.primer.used_on")) + " " +
             hits.map((h) => primerCardHTML(h.code, h.name)).join(", ") + "</li>";
         }
-        return "<li>" + primerCardHTML(a.code, a.name) + " — not used against this deck in bot games</li>";
+        return "<li>" + primerCardHTML(a.code, a.name) + esc(t("app.primer.not_used")) + "</li>";
       }).join("") + "</ul>";
     }
   }
-  const title = primerDeck || "Opponent's deck";
+  const title = primerDeck || t("app.primer.title");
   return '<div id="prscrim" data-key="prscrim" data-act="closeprimer"></div>' +
     '<div id="primersheet" data-key="primersheet" role="dialog" aria-modal="true" tabindex="-1" data-close="closeprimer" aria-label="' +
-    esc("Deck primer: " + title) + '">' + '<div class="grab" aria-hidden="true"></div>' +
+    esc(t("app.primer.aria", {title})) + '">' + '<div class="grab" aria-hidden="true"></div>' +
     '<div class="mhead"><span class="mtitle">' + esc(title) + "</span>" +
-    '<button class="iconbtn" data-act="closeprimer" aria-label="Close deck primer">' +
+    '<button class="iconbtn" data-act="closeprimer" aria-label="' + esc(t("app.primer.close")) + '">' +
     '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg></button></div>' +
     '<div class="mbody primer">' + body + "</div></div>";
 }
@@ -2258,22 +2629,21 @@ function studyButtonHTML() {
   const st = studyForSheet();
   if (st) {
     if (st.phase === "failed") {
-      return '<p class="prnote" role="status">Study failed. Try again.</p>' +
-        '<button class="bigbtn" data-act="study">Study this deck</button>';
+      return '<p class="prnote" role="status">' + esc(t("app.primer.study_failed")) + "</p>" +
+        '<button class="bigbtn" data-act="study">' + esc(t("app.primer.study")) + "</button>";
     }
     if (st.phase === "scoring" || st.phase === "games" || st.phase === "done") {
       const done = st.done || 0, total = st.total || 32;
       const line = st.phase === "scoring"
-        ? "Ranking cards… " + done + " of " + total + " games"
-        : "Studying… " + done + " of " + total + " games";
+        ? t("app.primer.study_ranking", {done, total})
+        : t("app.primer.studying", {done, total});
       return '<div class="sline" aria-hidden="true"></div>' +
         '<p class="prstudy" role="status" aria-live="polite">' + esc(line) + "</p>";
     }
     return "";
   }
-  return '<button class="bigbtn" data-act="study">Study this deck</button>' +
-    '<p class="prnote">Plays about 32 bot games with this list on this computer. ' +
-    "A first version is ready in about a minute; the full ranking takes about 10 minutes.</p>";
+  return '<button class="bigbtn" data-act="study">' + esc(t("app.primer.study")) + "</button>" +
+    '<p class="prnote">' + esc(t("app.primer.study_note")) + "</p>";
 }
 
 function sendPrimerRequest() {
@@ -2303,16 +2673,16 @@ function startingHTML() {
   const decks = (lobby && lobby.decks) || [];
   const youN = deckName(decks, lobbyPick.you);
   const botN = deckName(decks, lobbyPick.bot);
-  const modeN = {product: "Full", fast: "Fast", random: "Random"}[lobbyPick.mode] || "Full";
   const sm = modelById(lobbyPick.model);
   const modeTuned = (sm && sm.kind !== "base" && lobbyPick.mode !== "random") ? " · " + tunedSuffix(sm.label) : "";
   const think = msg && msg.t === "state" && msg.thinking && typeof msg.thinking.seconds === "number"
-    ? '<div class="sthink">The bot is thinking… ' + Math.round(msg.thinking.seconds) + " s</div>"
-    : '<div class="sthink dim">Waiting for the bot…</div>';
+    ? '<div class="sthink">' + esc(t("app.starting.thinking", {s: Math.round(msg.thinking.seconds)})) + "</div>"
+    : '<div class="sthink dim">' + esc(t("app.starting.waiting")) + "</div>";
   return '<div id="starting" role="status" aria-live="polite">' +
     '<div class="sline" aria-hidden="true"></div>' +
-    '<div class="kicker">Setting up the duel</div>' +
-    '<div class="sdesc">decklight (' + esc(modeN + modeTuned) + ") · " + esc(botN) + " vs your " + esc(youN) + "</div>" +
+    '<div class="kicker">' + esc(t("app.starting.setup")) + "</div>" +
+    '<div class="sdesc">' + esc(t("app.starting.line", {mode: lobbyPick.mode || "product", tuned: modeTuned,
+      bot: botN, you: youN})) + "</div>" +
     think + "</div>";
 }
 
@@ -2324,59 +2694,88 @@ function packBytes(n) {
   return Math.round(v) + " B";
 }
 
+// A pack date for the status line and the rollback label; an unknown or invalid value falls back to the raw id.
+// Date-only ids (cards-2026-10-26) are formatted in UTC so the day never shifts by one with the device's timezone.
+function packDate(value, utc) {
+  if (!value) return "";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  try {
+    return new Intl.DateTimeFormat(undefined, utc ? {dateStyle: "medium", timeZone: "UTC"} : {dateStyle: "medium"}).format(d);
+  } catch (e) { return ""; }
+}
+function packRef(id) {
+  const s = String(id || "");
+  const m = /(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  if (!m) return s;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return packDate(d, true) || s;
+}
+
 // Card packs (A5): the active pack, its counts, and the manual update/rollback actions. The update source
 // is the server's --pack-url; with no source the panel explains that updates are not configured yet.
 function packPanelHTML() {
   const p = (lobby && lobby.packs) || null;
   const url = (lobby && lobby.pack_update_url) || null;
   const state = p && p.state ? p.state : "stock";
+  const stock = state === "stock";
   const inDuel = !!(msg && msg.t === "state" && !msg.result);
-  const count = (n, one, many) => n ? n + " " + (n === 1 ? one : many) : "";
-  let body;
-  if (state === "stock") {
-    body = '<p class="packnote">Using the built-in cards.</p>';
-  } else {
-    const bits = [count(p.cards, "card", "cards"), count(p.scripts, "script", "scripts"),
-      count(p.embeddings, "embedding", "embeddings")].filter(Boolean).join(" · ");
-    body = '<p class="packid">' + esc(p.id || "card pack") + "</p>" +
-      (bits ? '<p class="packnote">' + esc(bits) + "</p>" : "") +
-      (p.created ? '<p class="packnote">Installed ' + esc(p.created) + "</p>" : "") +
-      (state === "rolled_back" ? '<p class="packnote warn">The newest pack was rejected; using the previous one.</p>' : "") +
-      (p.restart_required ? '<p class="packnote warn">Restart the server to use this pack.</p>' : "");
-  }
+  const installed = stock ? "" : packDate(p.created);
+  const status = p && p.message
+    ? '<p class="packnote">' + fieldHTML(p.message) + "</p>"
+    : stock
+      ? '<p class="packnote">' + esc(t("app.pack.using_stock")) + "</p>"
+      : '<p class="packnote">' + esc(installed ? t("app.pack.up_to_date_installed", {date: installed})
+        : t("app.pack.up_to_date")) + "</p>";
+  const warnings = stock ? "" :
+    (state === "rolled_back" && !(p && p.message) ? '<p class="packnote warn">' + esc(t("app.pack.rolled_back")) + "</p>" : "") +
+    (p.restart_required ? '<p class="packnote warn">' + esc(t("app.pack.restart")) + "</p>" : "");
   // A download reports bytes/total; before that the same panel says it is checking. Either way the screen
   // never looks frozen (R19).
   let progress = "";
   if (packBusy && packProgress && packProgress.total > 0) {
     const bytes = Math.max(0, Math.min(packProgress.bytes || 0, packProgress.total));
     const pct = Math.min(100, Math.round((bytes / packProgress.total) * 100));
-    progress = '<div class="packprog" role="progressbar" aria-label="Card pack download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' +
+    progress = '<div class="packprog" role="progressbar" aria-label="' + esc(t("app.pack.progress_aria")) +
+      '" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' +
       pct + '"><i style="width:' + pct + '%"></i></div>' +
-      '<p class="packnote">' + esc(packBytes(bytes) + " of " + packBytes(packProgress.total) + " · " + pct + "%") + "</p>";
+      '<p class="packnote">' + esc(t("app.pack.progress", {size: packBytes(bytes), total: packBytes(packProgress.total), pct})) + "</p>";
   }
   const blocked = packBusy || inDuel;
   const update = url
     ? '<button class="pickbtn packrow" data-act="packupdate"' + (blocked ? ' disabled aria-disabled="true"' : "") +
       (packBusy ? ' aria-busy="true"' : "") +
-      '><span class="nm">Check for updates</span><span class="g">' +
-      (packBusy ? (packProgress && packProgress.total ? "Downloading…" : "Checking…") :
-        inDuel ? "Finish the duel first" : "Online") + "</span></button>" +
-      (inDuel && !packBusy ? '<p class="packnote">A card pack can be updated when the duel is over.</p>' : "")
-    : '<p class="packnote">No update source is configured yet.</p>';
+      '><span class="nm">' + esc(t("app.pack.check")) + '</span><span class="g">' +
+      esc(packBusy ? (packProgress && packProgress.total ? t("app.pack.downloading") : t("app.pack.checking")) :
+        inDuel ? t("app.pack.finish_duel") : t("app.pack.online")) + "</span></button>" +
+      (inDuel && !packBusy ? '<p class="packnote">' + esc(t("app.pack.note_after_duel")) + "</p>" : "")
+    : '<p class="packnote">' + esc(t("app.pack.no_source")) + "</p>";
   const rollback = p && p.previous_id
     ? '<button class="linkbtn packrollback" data-act="packrollback"' + (blocked ? ' disabled aria-disabled="true"' : "") +
-      ">Roll back to " + esc(p.previous_id) + "</button>"
+      ">" + esc(t("app.pack.rollback", {pack: packRef(p.previous_id)})) + "</button>"
     : "";
+  // The counts and the rollback live behind "Version details"; the pack id is the visible line.
+  const bits = stock ? "" :
+    [p.cards ? t("app.pack.cards", {n: p.cards}) : "", p.scripts ? t("app.pack.scripts", {n: p.scripts}) : ""]
+      .filter(Boolean).join(" · ");
+  const details = stock ? "" :
+    '<details class="setmore"><summary>' + esc(t("app.pack.version_details")) +
+    '<svg class="chev" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></summary>' +
+    '<div class="setmorebody"><p class="packid">' + esc(p.id || t("app.pack.fallback_id")) + "</p>" +
+    (bits ? '<p class="packnote">' + esc(bits) + "</p>" : "") + rollback + "</div></details>";
   return '<section class="field-group packpanel" aria-labelledby="lb-pack">' +
-    '<h3 class="flabel" id="lb-pack">Card pack</h3>' +
-    '<div role="status" aria-live="polite">' + body + progress + "</div>" + update + rollback +
-    '<div class="modelsub">New cards arrive as a versioned pack; images are fetched separately.</div></section>';
+    '<h3 class="flabel" id="lb-pack">' + esc(t("app.pack.title")) + "</h3>" +
+    '<div role="status" aria-live="polite">' + status + warnings + progress + "</div>" + update + details + "</section>";
 }
 
 // Rock-paper-scissors against the bot, shown over the lobby after Start duel
 // (user 2026-11-12: the "Rock-paper-scissors" first-player choice was ignored).
+// A room match is over when its own phase says so (plan §7.1): a duel that ended inside a live Bo3 shows no box.
+function matchIsOver(m) {
+  return !!m && (m.phase === "match_over" || m.phase === "ended");
+}
 // Same markup/words as the multiplayer room's RPS (render/room.js HANDS).
-const RPS_NAME = {1: "Scissors", 2: "Rock", 3: "Paper"};
+const RPS_NAME = {1: "render.room.hand_scissors", 2: "render.room.hand_rock", 3: "render.room.hand_paper"};
 function rpsOutcome(mine, theirs) {
   if (!mine || !theirs || mine === theirs) return "draw";
   return (mine === 2 && theirs === 1) || (mine === 3 && theirs === 2) || (mine === 1 && theirs === 3) ? "you" : "bot";
@@ -2390,38 +2789,41 @@ function rpsBotHand() {
     if (b[0] < 252) return (b[0] % 3) + 1;
   }
 }
-function rpsHandHTML(hand, label) {
+function rpsHandHTML(hand, who) {
+  const name = RPS_NAME[hand] ? t(RPS_NAME[hand]) : "";
   return '<span class="rpshand">' + HAND_ICON[hand] + "<span>" +
-    label + ": " + esc(RPS_NAME[hand] || "") + "</span></span>";
+    esc(t("app.rps.hand_line", {who, hand: name})) + "</span></span>";
 }
 function rpsHTML() {
   if (!rpsGame) return "";
   let body = "";
   if (rpsGame.phase === "pick") {
-    body = '<p class="rnote">The winner chooses who goes first.</p>' +
+    body = '<p class="rnote">' + esc(t("render.room.rps_note")) + "</p>" +
       '<div class="hands" role="group" aria-labelledby="rps-title">' +
       HANDS.map(([v, n]) => '<button class="rbtn quiet" data-act="rpspick" data-hand="' + v + '"' +
-        (v === 2 ? " data-autofocus" : "") + '>' + HAND_ICON[v] + "<span>" + n + "</span></button>").join("") + "</div>";
+        (v === 2 ? " data-autofocus" : "") + '>' + HAND_ICON[v] + "<span>" + esc(n) + "</span></button>").join("") + "</div>";
   } else {
     const out = rpsOutcome(rpsGame.mine, rpsGame.theirs);
     let result, actions;
     if (out === "draw") {
-      result = "Draw — again";
-      actions = '<button class="rbtn" data-act="rpsagain" data-autofocus>Throw again</button>';
+      result = t("app.rps.draw");
+      actions = '<button class="rbtn" data-act="rpsagain" data-autofocus>' + esc(t("app.rps.again")) + "</button>";
     } else if (out === "you") {
-      result = "You win";
-      actions = '<div class="hands two"><button class="rbtn" data-act="rpsfirst" data-first="me" data-autofocus>Go first</button>' +
-        '<button class="rbtn quiet" data-act="rpsfirst" data-first="bot">Go second</button></div>';
+      result = t("app.rps.you_win");
+      actions = '<div class="hands two"><button class="rbtn" data-act="rpsfirst" data-first="me" data-autofocus>' +
+        esc(t("render.room.go_first")) + "</button>" +
+        '<button class="rbtn quiet" data-act="rpsfirst" data-first="bot">' + esc(t("render.room.go_second")) + "</button></div>";
     } else {
-      result = "Decklight wins";
-      actions = '<p class="rnote">Decklight goes first.</p>' +
-        '<button class="rbtn" data-act="rpsbotfirst" data-autofocus>Start duel</button>';
+      result = t("app.rps.decklight_wins");
+      actions = '<p class="rnote">' + esc(t("app.rps.decklight_first")) + "</p>" +
+        '<button class="rbtn" data-act="rpsbotfirst" data-autofocus>' + esc(t("render.room.start")) + "</button>";
     }
-    body = '<div class="rpshands">' + rpsHandHTML(rpsGame.mine, "You") + rpsHandHTML(rpsGame.theirs, "Decklight") + "</div>" +
+    body = '<div class="rpshands">' + rpsHandHTML(rpsGame.mine, "you") +
+      rpsHandHTML(rpsGame.theirs, "bot") + "</div>" +
       '<p class="rpsresult" role="status">' + esc(result) + "</p>" + actions;
   }
   return '<div id="rps" data-key="rps" role="dialog" aria-modal="true" aria-labelledby="rps-title" tabindex="-1">' +
-    '<div class="rpsbox"><h2 id="rps-title">Rock, paper, scissors</h2>' + body + "</div></div>";
+    '<div class="rpsbox"><h2 id="rps-title">' + esc(t("render.room.rps")) + "</h2>" + body + "</div></div>";
 }
 
 // ---- staged startup (client half) -------------------------------------------------------------------------------
@@ -2430,6 +2832,13 @@ function rpsHTML() {
 // `ready` true while the raw policy is still loading, so polling continues until it is done.
 const BOT_MODES = ["product", "fast", "random"];
 function botStatus() { return (startupInfo && startupInfo.bot) || {}; }
+// `/__ready` (§11.3): `msg` is the key (empty when the sentence has none), `msg_args` its arguments
+// and `text` the English. A legacy server's `msg` is already English: only a dotted key is rendered.
+function readyText(j) {
+  if (!j) return "";
+  if (typeof j.msg === "string" && /^[a-z]+(\.[A-Za-z0-9_]+)+$/.test(j.msg)) return t(j.msg, j.msg_args || {});
+  return (typeof j.msg === "string" && j.msg) || j.text || "";
+}
 function stagedStartup() { return !!(startupInfo && startupInfo.staged); }
 function modeReady(mode) {
   if (!startupKnown) return false;
@@ -2448,16 +2857,19 @@ function modeFailed(mode) { return mode !== "random" && startupKnown && stagedSt
 function startMode() { return BOT_MODES.includes(lobbyPick.mode) ? lobbyPick.mode : "product"; }
 function botErrorText() {
   const msg = String(botStatus().error || "").trim();
-  return (msg || "The bot could not start on this device.") + " Switch to Random in Options to play now.";
+  return t("app.starting.failed", {reason: msg || t("app.starting.failed_reason")});
 }
 // The note under Start: the selected mode's state only (the global shell line lives in the header until `lobby`).
 function startNoteHTML() {
   if (!lobby) return "";
   const mode = startMode();
-  if (modePending(mode)) return '<p class="lstatus startnote" id="startnote" role="status">Preparing the bot…</p>';
+  if (modePending(mode)) return '<p class="lstatus startnote" id="startnote" role="status">' +
+    esc(t("app.starting.preparing")) + "</p>";
   if (modeFailed(mode)) return '<p class="lstatus startnote fail" id="startnote" role="alert">' + esc(botErrorText()) + "</p>";
   return "";
 }
+
+const mockNav = () => MOCK ? '<div class="mocknav">' + esc(t("app.lobby.mock_nav", {i: mockIdx + 1, n: MOCKS.length})) + "</div>" : "";
 
 function renderLobby() {
   syncStage();
@@ -2473,16 +2885,19 @@ function renderLobby() {
     lobbyPick.bot = has(DEFAULT_DECKS.bot) ? DEFAULT_DECKS.bot : ok[Math.min(1, ok.length - 1)].id;
   }
   if (room) {
-    // In a room and no duel on screen: the waiting room, rock-paper-scissors, or the room's error.
+    // In a room and no duel on screen: the waiting room, rock-paper-scissors, the siding sheet, or the room's error.
+    roomUi.name = nameOf;
     finishLobby(roomHTML(room, roomUi));
     return;
   }
   if (starting) {
     const h = '<div id="lobby"><div class="lscroll">' + startingHTML() +
-      '</div><div id="startwrap"><button id="startbtn" data-act="start" disabled aria-busy="true">Starting…</button></div></div>';
+      '</div><div id="startwrap"><button id="startbtn" data-act="start" disabled aria-busy="true">' +
+      esc(t("app.over.starting")) + "</button></div></div>";
     app.innerHTML = h;
     app.classList.remove("busy");
-    logside.innerHTML = '<div class="loghead">Duel log</div><div class="loglist"><p class="emptytx">No duel yet.</p></div>';
+    logside.innerHTML = '<div class="loghead">' + esc(t("app.log.title")) + '</div><div class="loglist"><p class="emptytx">' +
+      esc(t("app.log.no_duel")) + "</p></div>";
     readside.innerHTML = "";
     morph(ovLog, "");
     morph(ovMenu, "");
@@ -2501,7 +2916,7 @@ function renderLobby() {
   // fold into Options; Puzzles is a tab; pasting a .ydk lives in the "Your deck" picker.
   let h = '<div id="lobby"><div class="lscroll">';
   h += '<header class="lhead"><div class="lmark" aria-hidden="true">' +
-    '<svg viewBox="70 145 370 255"><title>decklight mark</title>' +
+    '<svg viewBox="70 145 370 255"><title>' + esc(t("app.lobby.logo_title")) + "</title>" +
     '<defs><radialGradient id="dl-glow"><stop offset="0" stop-color="#b89a5e" stop-opacity="0.5"/>' +
     '<stop offset="1" stop-color="#b89a5e" stop-opacity="0"/></radialGradient>' +
     '<radialGradient id="dl-cardglow"><stop offset="0" stop-color="#b89a5e" stop-opacity="0.10"/>' +
@@ -2517,7 +2932,7 @@ function renderLobby() {
     '<circle class="st" cx="357.2" cy="221.4" r="13.8" fill="#b89a5e"/>' +
     "</svg></div>" +
     '<h1>decklight</h1>' +
-    '<button class="iconbtn lgear" data-act="opensettings" aria-label="Settings">' +
+    '<button class="iconbtn lgear" data-act="opensettings" aria-label="' + esc(t("app.settings.title")) + '">' +
     // Lucide "settings" (lucide.dev), ISC licence.
     '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">' +
     '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>' +
@@ -2526,13 +2941,14 @@ function renderLobby() {
   if (lobbyTab === "people" || lobbyTab === "play" || lobbyTab === "games") {
     const sub = (k, label) => '<button data-act="lobbytab" data-tab="' + k + '"' +
       (lobbyTab === k ? ' class="sel" aria-current="page"' : "") + ">" + label + "</button>";
-    h += '<nav class="lsub" aria-label="Play">' + sub("people", "Multiplayer") + sub("play", "Bot") + sub("games", "Games") + "</nav>";
+    h += '<nav class="lsub" aria-label="' + esc(t("app.lobby.tab.play")) + '">' + sub("people", t("render.room.multiplayer")) +
+      sub("play", t("app.lobby.bot_tab")) + sub("games", t("app.lobby.games")) + "</nav>";
   }
   // Pre-lobby only (the Shell -> Library interval): the calm shell line. Once `lobby` arrives the bot's own note
   // lives under Start, so the lobby never carries two bot messages.
   if (startupPending || startupFailed) {
     // The Shell -> Library interval is the app starting, not the bot: show the gate's own message when it has one.
-    const bootMsg = startupFailed || (startupInfo && startupInfo.msg) || "Starting…";
+    const bootMsg = startupFailed || (startupInfo && readyText(startupInfo)) || t("app.over.starting");
     h += '<p class="lstatus' + (startupFailed ? " fail" : "") + '" id="bootnote" role="' +
       (startupFailed ? "alert" : "status") + '">' + esc(bootMsg) + "</p>";
   }
@@ -2549,73 +2965,83 @@ function renderLobby() {
   }
   if (lobbyTab === "decks") {
     h += '<div data-feature="deckbuilder">' + db.panelHTML() + "</div>";
-    if (MOCK) h += '<div class="mocknav">mock ' + (mockIdx + 1) + "/" + MOCKS.length + " · ← → to step</div>";
+    h += mockNav();
     h += "</div></div>";
     finishLobby(h);
     return;
   }
   if (lobbyTab === "puzzles") {
     h += puzzlesPanelHTML();
-    if (MOCK) h += '<div class="mocknav">mock ' + (mockIdx + 1) + "/" + MOCKS.length + " · ← → to step</div>";
+    h += mockNav();
     h += "</div></div>";
     finishLobby(h);
     return;
   }
   const paste = pasteOpen
-    ? '<div class="pastebox"><label for="ydk">Deck list (.ydk), used instead of the deck above</label>' +
+    ? '<div class="pastebox"><label for="ydk">' + esc(t("app.lobby.paste_label")) + '</label>' +
       '<textarea id="ydk" placeholder="#main&#10;14558128&#10;…" spellcheck="false"></textarea>' +
-      '<button class="linkbtn" data-act="closepaste">Use the deck above instead</button></div>'
+      '<button class="linkbtn" data-act="closepaste">' + esc(t("app.lobby.paste_undo")) + "</button></div>"
     : "";
   if (lobbyTab === "people") {
-    h += peopleHTML({deck: pickerHTML(decks, "you", "Your deck"), paste, name: duelist, form: roomForm,
-      rooms, scanning, scanErr, note: roomUi.note});
-    if (MOCK) h += '<div class="mocknav">mock ' + (mockIdx + 1) + "/" + MOCKS.length + " · ← → to step</div>";
+    h += online.headHTML() + online.tabsHTML(mpTab);
+    h += mpTab === "online" ? online.panelHTML()
+      : peopleHTML({head: false, deck: pickerHTML(decks, "you", t("render.deck.your_deck_row")), paste, name: duelist,
+        form: roomForm, rooms, scanning, scanErr, note: roomUi.note});
+    h += mockNav();
     h += "</div></div>";
     finishLobby(h);
     return;
   }
-  h += '<h2 class="sr-only">Duel the bot</h2><p class="tabintro">Duel decklight, the bot, on this device.</p>';
-  h += pickerHTML(decks, "you", "Your deck");
+  h += '<h2 class="sr-only">' + esc(t("app.lobby.intro_title")) + '</h2><p class="tabintro">' +
+    esc(t("app.lobby.intro")) + "</p>";
+  h += pickerHTML(decks, "you", t("render.deck.your_deck_row"));
   h += paste;
-  h += pickerHTML(decks, "bot", "decklight plays");
-  h += '<div class="aboutrow"><button class="linkbtn" data-act="primer">About this deck</button></div>';
-  h += '<section class="field-group"><div class="flabel" id="lb-play">Mode</div>' +
+  h += pickerHTML(decks, "bot", t("app.lobby.bot_plays"));
+  h += '<div class="aboutrow"><button class="linkbtn" data-act="primer">' + esc(t("app.lobby.about_deck")) + "</button></div>";
+  h += '<section class="field-group"><div class="flabel" id="lb-play">' + esc(t("app.lobby.mode")) + "</div>" +
     '<div class="modecards" role="radiogroup" aria-labelledby="lb-play">' +
-    [["duel", "Duel", "A normal game. Counts in your stats; no hints or take-backs."],
-     ["practice", "Practice", "Hints from the bot, undo and what-if replays. Not counted."]]
-      .map(([k, t, d]) => '<button role="radio" aria-checked="' + (lobbyPick.play === k) + '" class="modecard' +
-        (lobbyPick.play === k ? " sel" : "") + '" data-play="' + k + '"><span class="mt">' + t +
-        '</span><span class="md">' + d + "</span></button>").join("") + "</div></section>";
-  const firstLbl = {rps: "Rock-paper-scissors", me: "You go first", bot: "Bot goes first"}[lobbyPick.first] || "";
-  const modeLbl = {product: "Full strength", fast: "Fast", random: "Random"}[lobbyPick.mode] || "";
+    [["duel", t("app.lobby.mode.duel"), t("app.lobby.mode.duel_hint")],
+     ["practice", t("app.lobby.mode.practice"), t("app.lobby.mode.practice_hint")]]
+      .map(([k, title, desc]) => '<button role="radio" aria-checked="' + (lobbyPick.play === k) + '" class="modecard' +
+        (lobbyPick.play === k ? " sel" : "") + '" data-play="' + k + '"><span class="mt">' + esc(title) +
+        '</span><span class="md">' + esc(desc) + "</span></button>").join("") + "</div></section>";
+  const firstKey = {rps: "app.lobby.first.rps", me: "app.lobby.first.you", bot: "app.lobby.first.bot"}[lobbyPick.first];
+  const firstLbl = firstKey ? t(firstKey) : "";
+  const modeKey = {product: "app.lobby.strength.full_long", fast: "app.lobby.strength.fast",
+    random: "app.lobby.strength.random"}[lobbyPick.mode];
+  const modeLbl = modeKey ? t(modeKey) : "";
   const curModel = modelById(lobbyPick.model);
   const optSum = [firstLbl, modeLbl, curModel && curModel.kind !== "base" ? curModel.label : ""].filter(Boolean).join(" · ");
   h += '<section class="optsec"><button class="optbtn' + (optsOpen ? " open" : "") + '" data-act="opts" aria-expanded="' +
-    optsOpen + '" aria-controls="optbody"><span class="ot"><span class="nm">Options</span><span class="os">' +
-    esc(optSum) + '</span></span><svg class="chev" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></button>';
+    optsOpen + '" aria-controls="optbody"><span class="ot"><span class="nm">' + esc(t("app.lobby.options")) +
+    '</span><span class="os">' + esc(optSum) + '</span></span>' +
+    '<svg class="chev" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></button>';
   if (optsOpen) {
     h += '<div id="optbody">';
-    h += segHTML("Going first", "first", [["rps", "Rock-paper-scissors"], ["me", "Me"], ["bot", "Bot"]]);
-    h += segHTML("Bot strength", "mode", [["product", "Full"], ["fast", "Fast"], ["random", "Random"]]);
+    h += segHTML(t("app.lobby.first"), "first", [["rps", t("app.lobby.first.rps")], ["me", t("app.lobby.first.me")],
+      ["bot", t("render.board.bot")]]);
+    h += segHTML(t("app.lobby.strength"), "mode", [["product", t("app.lobby.strength.full")],
+      ["fast", t("app.lobby.strength.fast")], ["random", t("app.lobby.strength.random")]]);
     h += modelPickerHTML();
     h += "</div>";
   }
   h += "</section>";
-  if (MOCK) h += '<div class="mocknav">mock ' + (mockIdx + 1) + "/" + MOCKS.length + " · ← → to step</div>";
+  h += mockNav();
   const note = startNoteHTML();
   const notReady = startupPending || !!startupFailed || !modeReady(startMode());
   const describedBy = note ? "startnote" : (startupPending || startupFailed ? "bootnote" : "");
   h += '</div><div id="startwrap">' + note + '<button id="startbtn" data-act="start"' +
     (notReady ? " disabled" : "") + (describedBy ? ' aria-describedby="' + describedBy + '"' : "") +
-    ">Start duel</button></div></div>";
+    ">" + esc(t("render.room.start")) + "</button></div></div>";
   finishLobby(h);
 }
 
 function bottomBarHTML() {
   const cur = lobbyTab === "people" || lobbyTab === "games" ? "play" : lobbyTab;
-  return '<nav class="bbar" aria-label="Sections">' + BAR_TABS.map(([k, label]) => '<button data-act="lobbytab" data-tab="' +
+  return '<nav class="bbar" aria-label="' + esc(t("app.log.sections")) + '">' + BAR_TABS.map(([k, label]) =>
+    '<button data-act="lobbytab" data-tab="' +
     (k === "play" ? playSub : k) + '"' + (cur === k ? ' class="sel" aria-current="page"' : "") + ">" + (barIcons[k] || "") +
-    "<span>" + label + "</span></button>").join("") + "</nav>";
+    "<span>" + esc(t(label)) + "</span></button>").join("") + "</nav>";
 }
 
 // The first screen is up: fade the first-paint mark out (web/index.html #boot); at once for screenshots and replays.
@@ -2655,7 +3081,8 @@ function finishLobby(h) {
   const sc1 = app.querySelector("#lobby.askview .lscroll");
   if (sc1 && ask.following() && atEnd) sc1.scrollTop = sc1.scrollHeight;
   app.classList.remove("busy");
-  logside.innerHTML = '<div class="loghead">Duel log</div><div class="loglist"><p class="emptytx">No duel yet.</p></div>';
+  logside.innerHTML = '<div class="loghead">' + esc(t("app.log.title")) + '</div><div class="loglist"><p class="emptytx">' +
+    esc(t("app.log.no_duel")) + "</p></div>";
     readside.innerHTML = "";
   morph(ovLog, "");
   morph(ovMenu, "");
@@ -2725,6 +3152,8 @@ function closeDeckBrowser() {
 }
 
 function render() {
+  // The room's foreground service follows every room or match change, including the lobby's early return below.
+  syncRoomDuel();
   // Static screenshots in replay mode: no entry animations, no transitions.
   document.documentElement.classList.toggle("replay", IS_REPLAY);
   games.paintWatch();
@@ -2738,12 +3167,12 @@ function render() {
     hideBoot();
     renderGame();
     if (!IS_REPLAY) flipAnimate(before);
-    document.title = msg.prompt && msg.prompt.text ? msg.prompt.text + " · decklight"
-      : msg.caption && msg.caption.text ? msg.caption.text + " · decklight" : "decklight";
+    document.title = msg.prompt ? msgText(msg.prompt) + " · decklight"
+      : msg.caption ? msgText(msg.caption) + " · decklight" : "decklight";
     manageFocus();
   } else if (msg.t === "error") {
     // One notice per error frame: a later render (resize, another paint) must not bring a dismissed error back.
-    if (noticeShownFor !== msg) { noticeShownFor = msg; showNotice(msg.text || "Something went wrong. Try again."); }
+    if (noticeShownFor !== msg) { noticeShownFor = msg; showNotice(msgText(msg) || t("app.notice.generic")); }
   }
 }
 
@@ -2790,34 +3219,34 @@ function onInfoBtn(el) {
 }
 
 app.addEventListener("click", (ev) => {
-  const t = ev.target;
+  const target = ev.target;
   // Self-contained features (deck builder, describe panel) own their markup: their taps go straight to their actions,
   // so the lobby's attribute pickers below (data-mode, data-model, data-first, ...) can never swallow them
   // (user 2026-11-13: tapping "Describe a card" did nothing; its data-mode was read as the Bot tab's mode picker).
-  const feat = t.closest("[data-feature]");
+  const feat = target.closest("[data-feature]");
   if (feat) {
-    const a = t.closest("[data-act]");
+    const a = target.closest("[data-act]");
     if (a && feat.contains(a)) onAction(a.getAttribute("data-act"), a);
     return;
   }
   // "Pause after each bot action": a tap anywhere steps to the next action (the
   // menu and log stay reachable). While cues play, taps reach the board as usual.
-  if (cue.waiting() && !t.closest('[data-act="gamemenu"], [data-act="log"]')) {
+  if (cue.waiting() && !target.closest('[data-act="gamemenu"], [data-act="log"]')) {
     cue.resume();
     return;
   }
-  const info = t.closest("[data-detailcard], .infobtn");
+  const info = target.closest("[data-detailcard], .infobtn");
   if (info && (info.getAttribute("data-detailcard") != null || info.getAttribute("data-detailuid") != null)) {
     if (onInfoBtn(info)) return;
   }
-  if (onRecapRow(t)) return;
-  const kw = t.closest('[data-act="kw"]');
+  if (onRecapRow(target)) return;
+  const kw = target.closest('[data-act="kw"]');
   if (kw) {
     // A keyword inside an option row: open the rule, never choose the option.
     openKw(kw.getAttribute("data-kw"), kw);
     return;
   }
-  const ef = t.closest(".opt .ef");
+  const ef = target.closest(".opt .ef");
   // Tapping cut-off effect text expands it; anywhere else (or text already shown whole) chooses. A fully shown line
   // that swallowed the tap made Mulcharmy Fuwalos look unclickable (user 2026-11-13).
   if (ef && (ef.scrollHeight > ef.clientHeight + 1 || ef.closest(".opt.open"))) {
@@ -2826,12 +3255,12 @@ app.addEventListener("click", (ev) => {
     render();
     return;
   }
-  const opt = t.closest("[data-opt]");
+  const opt = target.closest("[data-opt]");
   if (opt) {
     if (!opt.disabled) onOption(parseInt(opt.getAttribute("data-opt"), 10));
     return;
   }
-  const pick = t.closest("[data-pickopen]");
+  const pick = target.closest("[data-pickopen]");
   if (pick) {
     const side = pick.getAttribute("data-pickopen");
     if (side === "model" && lobbyPick.mode === "random") return;  // not used by Random
@@ -2845,27 +3274,27 @@ app.addEventListener("click", (ev) => {
     if (inp && !("ontouchstart" in window)) inp.focus();
     return;
   }
-  const pile = t.closest("[data-pile]");
+  const pile = target.closest("[data-pile]");
   if (pile) {
     pileOpen = pile.getAttribute("data-pile");
     menuUid = null;
     render();
     return;
   }
-  const det = t.closest("[data-detailuid]");
+  const det = target.closest("[data-detailuid]");
   if (det) {
     const c = findCard(det.getAttribute("data-detailuid"));
     if (c && !isHidden(c)) { detail = c; render(); }
     return;
   }
-  const fu = t.closest("[data-focusuid]");
+  const fu = target.closest("[data-focusuid]");
   if (fu) {
     focusUid = fu.getAttribute("data-focusuid");
     render();
     return;
   }
   for (const key of ["youdeck", "botdeck"]) {
-    const el = t.closest("[data-" + key + "]");
+    const el = target.closest("[data-" + key + "]");
     if (el) {
       lobbyPick[key === "youdeck" ? "you" : "bot"] = el.getAttribute("data-" + key);
       pickerOpen = null;
@@ -2875,7 +3304,7 @@ app.addEventListener("click", (ev) => {
     }
   }
   {
-    const el = t.closest("[data-model]");
+    const el = target.closest("[data-model]");
     if (el) {
       const m = modelById(el.getAttribute("data-model"));
       if (m && lobbyPick.mode !== "random") {
@@ -2885,8 +3314,7 @@ app.addEventListener("click", (ev) => {
         if (m.kind !== "base" && m.deck_id && m.deck_id !== lobbyPick.bot) {
           lobbyPick.bot = m.deck_id;
           const decks = (lobby && lobby.decks) || [];
-          modelNotice = "decklight now plays " + deckName(decks, m.deck_id) +
-            ", the deck this model was tuned for.";
+          modelNotice = target("app.model.switched", {deck: deckName(decks, m.deck_id)});
         }
       }
       pickerOpen = null;
@@ -2895,7 +3323,7 @@ app.addEventListener("click", (ev) => {
     }
   }
   for (const key of ["first", "mode", "play"]) {
-    const el = t.closest("[data-" + key + "]");
+    const el = target.closest("[data-" + key + "]");
     if (el) {
       lobbyPick[key] = el.getAttribute("data-" + key);
       modelNotice = null;
@@ -2903,12 +3331,12 @@ app.addEventListener("click", (ev) => {
       return;
     }
   }
-  const act = t.closest("[data-act]");
+  const act = target.closest("[data-act]");
   if (act) {
     onAction(act.getAttribute("data-act"), act);
     return;
   }
-  const c = t.closest(".card[data-uid]");
+  const c = target.closest(".card[data-uid]");
   if (c) {
     cardTap(c, ev.detail === 0);
     return;
@@ -3040,9 +3468,9 @@ function onOverlayClick(ev) {
 }
 
 // Deck browser sheet: filter chips, sort, and picking a deck (from a row or the list view's button).
-function onDeckSheetClick(t) {
+function onDeckSheetClick(target) {
   if (!deckBrowser) return false;
-  const dfl = t.closest("[data-dfilter]");
+  const dfl = target.closest("[data-dfilter]");
   if (dfl) {
     const [k, v] = dfl.getAttribute("data-dfilter").split(":");
     const cur = deckBrowser.f[k] || [];
@@ -3050,20 +3478,20 @@ function onDeckSheetClick(t) {
     renderDeckSheet();
     return true;
   }
-  const dsr = t.closest("[data-dsrc]");
+  const dsr = target.closest("[data-dsrc]");
   if (dsr) {
     deckBrowser.src = dsr.getAttribute("data-dsrc");
     renderDeckSheet();
     return true;
   }
-  const dso = t.closest("[data-dsort]");
+  const dso = target.closest("[data-dsort]");
   if (dso) {
     deckBrowser.sort = dso.getAttribute("data-dsort");
     renderDeckSheet();
     return true;
   }
   for (const key of ["youdeck", "botdeck"]) {
-    const el = t.closest("#decksheet [data-" + key + "]");
+    const el = target.closest("#decksheet [data-" + key + "]");
     if (el) {
       lobbyPick[key === "youdeck" ? "you" : "bot"] = el.getAttribute("data-" + key);
       if (key === "youdeck") pasteOpen = false;
@@ -3093,7 +3521,7 @@ function beginDuel(first, fromStart) {
   resetGameUi();
   gameMode = lobbyPick.mode;
   ensureModelPick();
-  gameModel = (modelById(lobbyPick.model) || {}).label || "Base model";
+  gameModel = (modelById(lobbyPick.model) || {}).label || t("app.model.base");
   practiceMode = lobbyPick.play === "practice";
   primerOpen = false;
   primer = null;
@@ -3114,7 +3542,9 @@ function beginDuel(first, fromStart) {
 // connection, off by default, so reconnects re-send it).
 function sendSettings() {
   if (MOCK || !ws) return;
-  ws.send({t: "settings", chain: chainMode, winchance: winChance});
+  // `lang` rides the first frame built here on every (re)connect and every language change: the server's hello for
+  // the UI language (it ignores the field until it learns it; docs/plans/i18n.md Revision 1 "Language transport").
+  ws.send({t: "settings", chain: chainMode, winchance: winChance, lang: locale()});
 }
 
 function goLobby() {
@@ -3129,6 +3559,7 @@ function goLobby() {
   pileOpen = null;
   gameMenu = false;
   settingsOpen = false;
+  storageOpen = false;
   gameMode = null;
   gameModel = null;
   modelNotice = null;
@@ -3181,8 +3612,10 @@ function resetGameUi() {
   hintPrompt = null;
   whatIf = null;
   settingsOpen = false;
+  storageOpen = false;
   paused = false;
   pauseQueue = [];
+  disconnectDismissed = false;
   stage.reset();
 }
 
@@ -3190,20 +3623,37 @@ function resetGameUi() {
 // Client-side check of a join address; the server parses it again (room.rs parse_address).
 const ADDR_RE = /^(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?)(?::(\d{1,5}))?(?:#\d{1,10})?$/;
 function addressError(a) {
-  if (!a) return "Type the room's address.";
+  if (!a) return t("app.rooms.address_required");
   const mm = ADDR_RE.exec(a);
-  if (!mm || (mm[2] && (+mm[2] < 1 || +mm[2] > 65535))) return "Use an address like 192.0.2.20 or name:7911.";
+  if (!mm || (mm[2] && (+mm[2] < 1 || +mm[2] > 65535))) return t("app.rooms.address_bad");
   return null;
 }
 function roomDeck() {
   const ydk = ((document.getElementById("ydk") || {}).value || "").trim();
-  roomUi.deckLabel = ydk ? "Pasted deck" : deckName((lobby && lobby.decks) || [], lobbyPick.you);
+  roomUi.deckLabel = ydk ? t("app.rooms.pasted_deck") : deckName((lobby && lobby.decks) || [], lobbyPick.you);
   return ydk ? {ydk} : lobbyPick.you;
 }
 function sendRoom(o) {
   if (MOCK || !ws) return false;
   ws.send(o);
   return true;
+}
+// ---- room duel foreground service (Android) ----
+// The phone must keep a room duel running with the screen off or the activity paused (plan §6.9; B2-1, B2-9).
+// One guarded start and one guarded stop follow the room session itself: joining starts the service; match end, a
+// closed or refused room and explicit Leave stop it. It never surrenders or answers (that is the duel's business).
+let roomDuelOn = false;
+function syncRoomDuel() {
+  const b = roomDuelBridge;
+  if (!b || typeof b.start !== "function" || typeof b.stop !== "function") return;
+  const live = !!room && room.state !== "closed" && !(msg && msg.t === "state" && msg.room && msg.result);
+  if (live === roomDuelOn) return;
+  try {
+    if (live) b.start(); else b.stop();
+  } catch (e) {
+    // A refused service must never break the duel; the platform logged why.
+  }
+  roomDuelOn = live;
 }
 function joinRoom(address) {
   const a = (address || "").trim();
@@ -3224,10 +3674,13 @@ function scanRooms() {
 }
 function leaveRoom() {
   clearTimeout(roomCloseTimer);
+  clearSide();
+  disconnectDismissed = false;
   const inDuel = msg && msg.t === "state" && msg.room && !msg.result;
   if (inDuel) sendRoom({t: "surrender"});
   sendRoom({t: "room_leave"});
   room = null;
+  roomOrder = null;
   roomUi = {closeArm: false, copied: null, note: null, deckLabel: roomUi.deckLabel};
   lobbyTab = "people";
   gameMenu = false;
@@ -3236,13 +3689,16 @@ function leaveRoom() {
 }
 function onRoomAction(kind, el) {
   if (kind === "lobbytab") {
-    const t = el.getAttribute("data-tab");
-    lobbyTab = LOBBY_TABS.includes(t) ? t : "play";
+    const tab = el.getAttribute("data-tab");
+    lobbyTab = LOBBY_TABS.includes(tab) ? tab : "play";
     if (lobbyTab === "people" || lobbyTab === "play" || lobbyTab === "games") playSub = lobbyTab;
     saveSetting("ygo-lobbytab", lobbyTab);
     if (lobbyTab === "ask") ask.enter();
     if (lobbyTab === "games") games.enter();
-    if (lobbyTab === "people" && rooms === null) scanRooms();
+    if (lobbyTab === "people") {
+      if (mpTab === "online") online.enter();
+      else if (rooms === null) scanRooms();
+    }
     if (lobbyTab === "decks") db.enter();
     if (lobbyTab === "puzzles" && puzzles === null) {
       if (MOCK) puzzles = mockPuzzles();
@@ -3264,8 +3720,9 @@ function onRoomAction(kind, el) {
   } else if (kind === "roomleave") {
     const opp = room && (room.seats || []).some((x) => x && !x.you);
     const inDuel = msg && msg.t === "state" && msg.room;
-    // Closing a hosted room with a guest in it asks once (P2); leaving from the duel menu surrenders at once.
-    if (room && room.role === "host" && opp && !inDuel && !roomUi.closeArm && room.state !== "ended") {
+    // Closing a hosted room with a guest in it asks once (P2); leaving from the duel menu surrenders at once. A room
+    // this app created on a server is left, never closed as a LAN room: there is no listener to confirm (R9).
+    if (room && room.role === "host" && room.origin !== "created" && opp && !inDuel && !roomUi.closeArm && room.state !== "ended") {
       roomUi.closeArm = true;
       clearTimeout(roomCloseTimer);
       roomCloseTimer = setTimeout(() => { roomUi.closeArm = false; render(); }, 4000);
@@ -3278,6 +3735,9 @@ function onRoomAction(kind, el) {
     sendRoom({t: "room_ready", ready: !(me && me.ready)});
   } else if (kind === "roomstart") {
     sendRoom({t: "room_start"});
+  } else if (kind === "roomrecreate") {
+    // R3: the owner's room is gone; create it again with the same rules and lock (the server keeps both).
+    sendRoom({t: "room_recreate"});
   } else if (kind === "roomrps") {
     const hand = parseInt(el.getAttribute("data-hand"), 10);
     if (hand >= 1 && hand <= 3 && sendRoom({t: "room_rps", hand}) && room) room = Object.assign({}, room, {ask: null});
@@ -3286,19 +3746,81 @@ function onRoomAction(kind, el) {
   } else if (kind === "roomrematch") {
     const yes = el.getAttribute("data-yes") === "1";
     if (sendRoom({t: "rematch", yes}) && room) room = Object.assign({}, room, {ask: null});
-    if (yes) say("Rematch accepted. Waiting for the other player.");
+    if (yes) say(t("app.rooms.rematch_accepted"));
+  } else if (kind === "sidepick") {
+    const s = roomUi.side;
+    if (!s || s.pending || s.accepted || s.locked) return;
+    const pile = el.getAttribute("data-pile");
+    const i = parseInt(el.getAttribute("data-i"), 10);
+    s.note = null;
+    if (!s.sel) s.sel = {pile, i};
+    else if (s.sel.pile === pile) {
+      // A row is one card with its copies: tapping the selected row again lets it go, tapping another copy of the same
+      // code moves the selection to that copy (the swap bar names the card either way).
+      s.sel = s.deck[pile][s.sel.i] === s.deck[pile][i] && s.sel.i === i ? null : {pile, i};
+    }
+    else {
+      // Only main↔side and extra↔side swap; the server keeps both counts fixed (plan §7.2).
+      const next = sideSwap(s.deck, s.sel.pile, pile, s.sel.i, i);
+      if (next) {
+        s.history = sidePush(s.history, s.deck);
+        s.deck = next;
+        s.sel = null;
+      } else { s.note = t("match.side.pair"); s.sel = {pile, i}; }
+    }
+  } else if (kind === "sidepile") {
+    const s = roomUi.side;
+    const pile = el.getAttribute("data-pile");
+    if (s && ["main", "extra", "side"].includes(pile)) s.pile = pile;
+  } else if (kind === "sidecancel") {
+    if (roomUi.side) roomUi.side.sel = null;
+  } else if (kind === "sideundo") {
+    const s = roomUi.side;
+    if (!s || s.pending || s.accepted || s.locked) return;
+    const prev = sideUndo(s.history);
+    if (prev) { s.history = prev.history; s.deck = prev.deck; s.sel = null; s.note = null; }
+  } else if (kind === "sidereset") {
+    const s = roomUi.side;
+    if (!s || s.pending || s.accepted || s.locked) return;
+    s.history = sidePush(s.history, s.deck);
+    s.deck = sideDeck(s.registered);   // "As registered": the game-1 deck, not the last accepted one
+    s.sel = null;
+    s.note = null;
+  } else if (kind === "sideasgame") {
+    const s = roomUi.side;
+    if (!s || s.pending || s.accepted || s.locked) return;
+    const prevDeck = sideGame(s.games, s.after);
+    if (!prevDeck || !sideAvailable(prevDeck, s.deck)) {
+      s.note = t("match.side.as_game_unavailable", {n: s.after});
+      render();
+      return;
+    }
+    s.history = sidePush(s.history, s.deck);
+    s.deck = prevDeck;
+    s.sel = null;
+    s.note = null;
+  } else if (kind === "sidesend") {
+    const s = roomUi.side;
+    if (!s || s.accepted || s.locked || s.pending) return;
+    // The room re-checks the deck against Multirole's rule and answers with the frame; a refused deck reopens the
+    // sheet with the server's own sentence (plan §7.2). Edits freeze the moment the deck is on its way.
+    if (sendRoom({t: "room_side", main: s.deck.main, extra: s.deck.extra, side: s.deck.side})) {
+      s.pending = true;
+      s.sel = null;
+    }
+    return;
   } else if (kind === "roomback") {
     if (sendRoom({t: "room_back"}) && room) room = Object.assign({}, room, {state: "connecting", ask: null, error: null});
     goLobby();
     return;
   } else if (kind === "roomcopy") {
     const a = el.getAttribute("data-addr") || "";
-    const done = () => { roomUi.copied = a; say("Copied " + a); render(); };
+    const done = () => { roomUi.copied = a; say(t("app.rooms.copied", {addr: a})); render(); };
     const fallback = () => {
       // No clipboard API (or refused): select the address so the system copy works.
       const code = el.parentNode && el.parentNode.querySelector("code");
       if (code) { const r = document.createRange(); r.selectNodeContents(code); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
-      say("Address selected. Copy it with your device's copy command.");
+      say(t("app.rooms.selected"));
     };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(a).then(done, fallback);
     else fallback();
@@ -3312,10 +3834,11 @@ function onRoomFrame(m) {
   roomForm.busy = null;
   if (m.state === "closed") {
     room = null;
+    clearSide();
     roomUi = {closeArm: false, copied: null, note: null, deckLabel: roomUi.deckLabel};
     lobbyTab = "people";
-    if (m.error && m.field === "address") roomForm.err = m.error;
-    else if (m.error) roomUi.note = m.error;
+    if (m.error && m.field === "address") roomForm.err = asText(m.error);
+    else if (m.error) roomUi.note = asText(m.error);
     if (msg && msg.t === "state") goLobby();
     else render();
     return;
@@ -3323,6 +3846,11 @@ function onRoomFrame(m) {
   const prev = room;
   room = m;
   roomForm.err = null;
+  if (m.order && roomOrder !== m.order) {
+    // The confirmed order at game start (ux five E, contract `order`): said once, the board's turn pointer carries on.
+    roomOrder = m.order;
+    say(t("match.order." + m.order));
+  }
   if (m.state === "dueling" && (!prev || prev.state !== "dueling")) {
     // A new duel in the room: drop the last board so this duel's first state is applied fresh.
     resetGameUi();
@@ -3332,24 +3860,87 @@ function onRoomFrame(m) {
     gameMenu = false;
     practiceMode = false;
     gameMode = null;
+    roomOrder = null;
     msg = lobby || {t: "lobby", decks: []};
     inLobby = false;
-    say(m.ask === "rps" ? "The duel is starting. Rock, paper, scissors." : "The duel is starting.");
+    clearSide();
+    say(m.ask === "rps" ? t("app.rooms.starting_rps") : t("app.rooms.starting"));
+  }
+  if (m.state === "siding" && m.siding) {
+    // Between duels the room screen shows the siding sheet, never the finished board (plan §7.1/§7.2). Three baselines
+    // (plan ux5 item 6): the registered deck, the accepted deck of each game (`original`/`games`) and the draft. The
+    // draft is the frame's on a new step; local swaps are kept while the step stays open, and an accepted deck commits
+    // the frame's own piles. Undo history survives the frames of one step and is cleared on a new step.
+    const cur = roomUi.side;
+    const fresh = !cur || cur.after !== m.siding.after;
+    const sd = m.siding;
+    const accepted = !!sd.accepted;
+    roomUi.side = {
+      after: sd.after,
+      deck: fresh || accepted ? sideDeck(sd.deck) : cur.deck,
+      original: sideDeck(sd.original),
+      registered: sideDeck(sd.registered || sd.original),
+      games: (sd.games || []).map((g) => ({game: g.game, deck: sideDeck(g.deck)})),
+      previous: sd.previous_result || null,
+      chooser: sd.chooser || null,
+      history: fresh ? [] : cur.history,
+      pile: fresh ? "main" : cur.pile,
+      sel: fresh || accepted ? null : cur.sel,
+      pending: !!sd.pending,
+      accepted,
+      locked: !!sd.locked,
+      until: Date.now() + (Number(sd.seconds_left) || 0) * 1000,
+      opp: (m.seats || []).find((s) => s && !s.you)?.name || "",
+    };
+    if (!sideTimer) sideTimer = setInterval(sideClock, 1000);
+    if (!prev || prev.state !== "siding") {
+      msg = lobby || {t: "lobby", decks: []};
+      inLobby = false;
+      gameMenu = false;
+      closeOv("gamemenu");
+      say(t("match.side.status"));
+    } else if (accepted && !(cur && cur.accepted)) {
+      say(t("match.side.accepted", {name: roomUi.side.opp || t("render.room.your_opponent")}));
+    }
+  } else if (roomUi.side) {
+    clearSide();
   }
   if (m.ask && (!prev || prev.ask !== m.ask)) {
-    if (m.ask === "first") say("You won. Choose who goes first.");
-    else if (m.ask === "rematch") say("Rematch offered.");
+    if (m.ask === "first") say(t("app.rooms.you_won"));
+    else if (m.ask === "rematch") say(t("app.rooms.rematch_offered"));
   }
-  roomUi.note = m.error && m.state !== "ended" ? m.error : null;
+  roomUi.note = m.error && m.state !== "ended" ? asText(m.error) : null;
   if (m.state !== "waiting") { roomUi.closeArm = false; clearTimeout(roomCloseTimer); }
   render();
 }
 
 function onAction(kind, el) {
   if (kind.startsWith("db:")) { db.act(kind, el); return; }
+  if (kind.startsWith("art:")) { artFlow.act(kind); return; }
   if (kind.startsWith("dm:")) { dm.act(kind); return; }
   if (kind.startsWith("ask:")) { ask.act(kind, el); return; }
   if (kind.startsWith("games:")) { games.act(kind, el); return; }
+  if (kind.startsWith("storage:")) { stg.act(kind, el); return; }
+  if (kind === "online:tab") {
+    mpTab = el.getAttribute("data-tab") === "local" ? "local" : "online";
+    if (mpTab === "online") online.enter();
+    else if (rooms === null && !room) scanRooms();
+    renderLobby();
+    return;
+  }
+  if (kind.startsWith("online:")) { online.act(kind, el); return; }
+  if (kind === "disconnectreview") {
+    // The duel's record is saved (a seat stream): Games lists it, and that is where its review lives.
+    disconnectDismissed = true;
+    msg = lobby || {t: "lobby", decks: []};
+    inLobby = true;
+    leaveRoom();
+    lobbyTab = playSub = "games";
+    saveSetting("ygo-lobbytab", lobbyTab);
+    games.enter();
+    render();
+    return;
+  }
   if (kind === "lobbytab" || kind.startsWith("room")) { onRoomAction(kind, el); return; }
   if (kind === "logall") logAll = !logAll;
   else if (kind === "log") logOpen = true;
@@ -3359,7 +3950,7 @@ function onAction(kind, el) {
     if (!msg || msg.result || locked || paused || msg.thinking || !msg.can_cancel) return;
     if (MOCK) {
       msg = Object.assign({}, msg, {can_cancel: false});
-      say("Cancelled");
+      say(t("app.rooms.cancelled"));
       render();
       return;
     }
@@ -3403,6 +3994,7 @@ function onAction(kind, el) {
     // Opening over the duel closes the game menu; the board stays live underneath.
     const gb = gameMenu ? document.querySelector('[data-act="gamemenu"]') : null;
     settingsOpen = true;
+    licencesOpen = false;
     if (gameMenu) {
       gameMenu = false;
       surrenderArm = false;
@@ -3412,6 +4004,22 @@ function onAction(kind, el) {
     return;
   }
   else if (kind === "closesettings") { closeState("settings"); render(); closeOv("settings"); return; }
+  else if (kind === "storageopen") {
+    artFlow.close();
+    dm.closeAssetFlow();
+    storageOpen = true;
+    stg.enter();
+    render();
+    return;
+  }
+  else if (kind === "licences") { licencesOpen = true; }
+  else if (kind === "closelicences") {
+    licencesOpen = false;
+    render();
+    const licences = document.querySelector('#settings [data-act="licences"]');
+    if (licences) licences.focus({preventScroll: true});
+    return;
+  }
   else if (kind === "surrender") {
     if (!surrenderArm) {
       surrenderArm = true;
@@ -3517,10 +4125,12 @@ function onAction(kind, el) {
     return;
   } else if (kind === "artdelete") {
     if (MOCK) { artDeleteArm = !artDeleteArm; render(); return; }
-    if (!ws) return;
-    if (!artDeleteArm) { artDeleteArm = true; render(); return; }
-    artDeleteArm = false;
-    ws.send({t: "art_sync_delete"});
+    artReport = null;
+    artFlow.open("art");
+    return;
+  } else if (kind === "artreportclose") {
+    artReport = null;
+    render();
     return;
   } else if (kind === "closerecap") {
     recap = null;
@@ -3534,11 +4144,11 @@ function onAction(kind, el) {
   } else if (kind === "passturn") {
     passTurn = true;
     if (!MOCK && ws) ws.send(passTurnMsg(true));
-    say("Passing until the end of the turn.");
+    say(t("app.pass.on"));
   } else if (kind === "passturnoff") {
     passTurn = false;
     if (!MOCK && ws) ws.send(passTurnMsg(false));
-    say("Asking you again for chain responses.");
+    say(t("app.pass.off"));
   } else if (kind === "themeset") {
     const v = el.getAttribute("data-v");
     if (v === "dark" || v === "light" || v === "system") {
@@ -3546,6 +4156,23 @@ function onAction(kind, el) {
       saveSetting("ygo-theme", v);
       applyTheme();
     }
+  } else if (kind === "langopen") {
+    langPickerOpen = !langPickerOpen;
+    render();
+    return;
+  } else if (kind === "langset") {
+    const v = el.getAttribute("data-v");
+    if (v === "system" || i18nRegistry.some((l) => l.tag === v)) setLanguage(v);
+    return;
+  } else if (kind === "cardset") {
+    const v = el.getAttribute("data-v");
+    if (v === "app" || v === "en") {
+      cardLang = v;
+      saveSetting("ygo-card-lang", v);
+      clearCardTexts();
+      render();
+    }
+    return;
   } else if (kind === "winchanceset") {
     winChance = !winChance;
     saveSetting("ygo-winchance", winChance ? "1" : "0");
@@ -3569,8 +4196,7 @@ function onAction(kind, el) {
     const theirs = rpsBotHand();
     const out = rpsOutcome(mine, theirs);
     rpsGame = {phase: "result", mine, theirs};
-    say("Rock, paper, scissors: you threw " + RPS_NAME[mine] + ", decklight threw " + RPS_NAME[theirs] + ". " +
-      (out === "draw" ? "A draw." : out === "you" ? "You win." : "Decklight wins."));
+    say(t("app.rps.say", {mine: t(RPS_NAME[mine]), theirs: t(RPS_NAME[theirs]), outcome: out}));
   } else if (kind === "rpsagain") {
     if (!rpsGame) return;
     rpsGame = {phase: "pick", mine: null, theirs: null};
@@ -3653,7 +4279,7 @@ function onAction(kind, el) {
         options: opts.map((o, i) => ({index: o.index, label: o.label, p: ps[i] || 0.05, est: null})),
         ms: 12.3};
       hintPrompt = msg.prompt.id;
-      say("Hint 1, " + (opts[0] ? opts[0].label : "no option") + ", bot's confidence 62%.");
+      say(t("app.hint.say", {label: opts[0] ? fieldText(opts[0], "label") : t("app.hint.no_option"), pct: 62}));
       render();
       return;
     }
@@ -3704,7 +4330,7 @@ function onAction(kind, el) {
         sendPrimerRequest();
       }
     } else {
-      primerDeck = "Opponent's deck";
+      primerDeck = t("app.primer.title");
       primerForge = undefined;
       if (!MOCK && ws) ws.send({t: "primer"});
     }
@@ -3728,7 +4354,7 @@ function onAction(kind, el) {
     if (starting) return;   // a second click sends no second puzzle request
     const id = el.getAttribute("data-id");
     if (!id) return;
-    if (MOCK) { loadMock(1); puzzle = {id, goal: "Win this turn · opponent has 6,700 LP", n_plays: 4, status: "playing"}; render(); return; }
+    if (MOCK) { loadMock(1); puzzle = {id, goal: t("app.puzzles.mock_goal", {lp: "6,700"}), n_plays: 4, status: "playing"}; render(); return; }
     starting = true;
     startPuzzle(id);
     return;
@@ -3745,7 +4371,7 @@ function onAction(kind, el) {
   } else if (kind === "puzzlenext") {
     const nxt = nextPuzzleId();
     if (!nxt) return;
-    if (MOCK) { puzzle = {id: nxt, goal: "Win this turn · opponent has 6,700 LP", n_plays: 4, status: "playing"}; render(); return; }
+    if (MOCK) { puzzle = {id: nxt, goal: t("app.puzzles.mock_goal", {lp: "6,700"}), n_plays: 4, status: "playing"}; render(); return; }
     hidePuzzleResult = false;
     inSolution = false;
     solutionFrames = null;
@@ -3788,7 +4414,7 @@ function onAction(kind, el) {
     render();
     return;
   } else if (kind === "puzzlesolution") {
-    if (MOCK) { say("Showing the solution."); render(); return; }
+    if (MOCK) { say(t("app.puzzles.showing_solution")); render(); return; }
     if (!ws || !puzzle || !puzzle.id) return;
     ws.send({t: "puzzle_solution", id: puzzle.id});
     return;
@@ -3837,9 +4463,9 @@ function nextPuzzleId() {
 
 function mockPuzzles() {
   return [
-    {id: "p-easy", decks: ["Blue Eyes", "Branded"], seat: 0, turn: 2, difficulty: "easy", goal: "Win this turn · opponent has 6,700 LP", n_plays: 3},
-    {id: "p-medium", decks: ["Mitsurugi", "Snake-Eye"], seat: 1, turn: 3, difficulty: "medium", goal: "Win this turn · opponent has 4,200 LP", n_plays: 5},
-    {id: "p-hard", decks: ["Branded", "Blue Eyes"], seat: 0, turn: 4, difficulty: "hard", goal: "Win this turn · opponent has 7,900 LP", n_plays: 9},
+    {id: "p-easy", decks: ["Blue Eyes", "Branded"], seat: 0, turn: 2, difficulty: "easy", goal: t("app.puzzles.mock_goal", {lp: "6,700"}), n_plays: 3},
+    {id: "p-medium", decks: ["Mitsurugi", "Snake-Eye"], seat: 1, turn: 3, difficulty: "medium", goal: t("app.puzzles.mock_goal", {lp: "4,200"}), n_plays: 5},
+    {id: "p-hard", decks: ["Branded", "Blue Eyes"], seat: 0, turn: 4, difficulty: "hard", goal: t("app.puzzles.mock_goal", {lp: "7,900"}), n_plays: 9},
   ];
 }
 
@@ -3884,7 +4510,7 @@ function startSolution(frames) {
   sel = [];
   menuUid = null;
   render();
-  say("Showing the solution.");
+  say(t("app.puzzles.showing_solution"));
   for (let i = 1; i < frames.length; i++) {
     const f = frames[i];
     cue.enqueue(Array.isArray(f.cues) ? f.cues : [], f);
@@ -3951,72 +4577,62 @@ document.addEventListener("contextmenu", (ev) => {
   onAction(el.getAttribute("data-hold"), el);
 });
 
-// Swipe down on a dismissable sheet's header (its grab bar and title) closes it, as the grab bar promises (user
-// 2026-11-15: "if I see a menu that had the top bar in it I'm expecting to be able to swipe it down to close it").
-// Prompt sheets are not dismissable (the duel waits on them), so only these: the pile, log, deck, primer and game-menu
-// sheets, and every feature sheet or dialog that names its close action in `data-close` (Ask's model sheet, ...).
-const SWIPE_SHEETS = "#sheet.pilesheet, #logdrawer, #decksheet, [data-close]";
-let swipe = null;   // {el, y0, t0, dy} while a header drag is in progress
-document.addEventListener("pointerdown", (ev) => {
-  const t = ev.target;
-  const el = t.closest && t.closest(SWIPE_SHEETS);
-  if (!el || t.closest("button, a, input, select, textarea, [data-act]:not(.grab)")) return;
-  const top = el.getBoundingClientRect().top;
-  if (!t.closest(".grab, .stitle, .dhead, .mhead, h2") && ev.clientY - top > 56) return;   // only the header band starts a swipe
-  swipe = {el, y0: ev.clientY, t0: performance.now(), dy: 0};
+// Swipe down on a sheet closes it from anywhere on it (user 2026-12-13: "in general it should be from anywhere in the
+// screen from top to bottom it should close"). One gesture module, one adapter per surface: a feature sheet keeps its
+// own `data-close` action, and the pile, log and deck browser keep theirs. Required decisions (a duel prompt, the
+// siding step) and the terminal disconnect sheet are not surfaces here: only their own buttons leave them.
+installSheetSwipe(document, {
+  reduceMotion: () => matchMedia("(prefers-reduced-motion: reduce)").matches,
+  surfaces: [
+    {selector: "#sheet.pilesheet", dismiss: () => { if (pileOpen) { closeState("pile"); render(); closeOv("pile"); } }},
+    {selector: "#logdrawer", dismiss: () => onAction("closelog", null)},
+    {selector: "#decksheet", dismiss: () => {
+      if (!deckBrowser) return;
+      if (deckBrowser.view) onAction("deckback", null); else closeDeckBrowser();
+    }},
+    {selector: "#gamemenu", dismiss: () => onAction("closegamemenu", null)},
+    {selector: "#primersheet", dismiss: () => onAction("closeprimer", null)},
+    {selector: "#licencesheet", dismiss: () => onAction("closelicences", null)},
+    // Every feature sheet names its own close/back action; the nearest one wins, so a sheet opened over another
+    // (Storage over Ask, Export over Watch) closes only itself.
+    {selector: "[data-close]", dismiss: (el) => onAction(el.getAttribute("data-close"), el)},
+  ],
 });
-// A touch drag that started a swipe must not also scroll: the browser would take it over and cancel the pointer
-// (pointercancel), which is how the swipe silently did nothing on phones where the header is not touch-action: none.
-document.addEventListener("touchmove", (ev) => { if (swipe && ev.cancelable) ev.preventDefault(); }, {passive: false});
-document.addEventListener("pointermove", (ev) => {
-  if (!swipe) return;
-  swipe.dy = Math.max(0, ev.clientY - swipe.y0);
-  swipe.el.style.transition = "none";
-  swipe.el.style.translate = "0 " + swipe.dy + "px";   // `translate`, not `transform`: centred sheets keep translateX(-50%)
-});
-for (const evt of ["pointerup", "pointercancel"]) {
-  document.addEventListener(evt, (ev) => {
-    if (!swipe) return;
-    const {el, dy, t0} = swipe;
-    swipe = null;
-    el.style.transition = "";
-    el.style.translate = "";
-    const fast = dy > 24 && dy / Math.max(1, performance.now() - t0) > 0.5;   // a flick: > 0.5 px/ms
-    if (evt === "pointerup" && (dy > 80 || fast)) {
-      const c = el.getAttribute("data-close");
-      if (c) onAction(c, el); else closeTop();
-    }
-  });
-}
 
 // Announce search filter + lobby deck search (DOM filter, keeps focus).
 document.addEventListener("input", (ev) => {
-  const t = ev.target;
-  if (t.matches(".announce input")) {
-    const q = t.value.toLowerCase();
-    for (const b of t.closest("#sheet").querySelectorAll(".opt")) {
+  const target = ev.target;
+  if (target.matches(".announce input")) {
+    const q = target.value.toLowerCase();
+    for (const b of target.closest("#sheet").querySelectorAll(".opt")) {
       (b.closest(".optw") || b).style.display = b.textContent.toLowerCase().includes(q) ? "" : "none";
     }
   }
-  if (t.matches(".dksearch") && deckBrowser) {
-    deckBrowser.q = t.value;
+  if (target.matches(".dksearch") && deckBrowser) {
+    deckBrowser.q = target.value;
     renderDeckSheet();
   }
   // Room fields: kept in state so lobby re-renders write back what was typed.
-  if (t.id === "rname" || t.id === "sname") {
-    duelist = t.value.trim() || "Duelist";
+  if (target.id === "rname" || target.id === "sname") {
+    duelist = target.value.trim() || "Duelist";
     saveSetting("ygo-duelist", duelist);
-  } else if (t.id === "raddr") {
-    roomForm.address = t.value;
+  } else if (target.id === "raddr") {
+    roomForm.address = target.value;
     if (roomForm.err) { roomForm.err = null; renderLobby(); }
-  } else if (t.id === "rpw") {
-    roomForm.password = t.value;
-  } else if (t.id === "gsearch") {
-    games.search(t.value);
-  } else if (t.id === "ganturn") {
-    games.chooseAnalysisTurn(t.value);
-  } else if (t.id === "psearch") {
-    puzzleQ = t.value;
+  } else if (target.id === "rpw") {
+    roomForm.password = target.value;
+  } else if (target.id === "onpw" || target.id.startsWith("onsrv") || target.id.startsWith("oncr")) {
+    online.input(target.value, target.id);
+  } else if (target.id === "gsearch") {
+    games.search(target.value);
+  } else if (target.id === "stcapcustom") {
+    stg.setCustom(target.value);
+  } else if (target.id === "stage") {
+    stg.setAge(target.value);
+  } else if (target.id === "ganturn") {
+    games.chooseAnalysisTurn(target.value);
+  } else if (target.id === "psearch") {
+    puzzleQ = target.value;
     renderLobby();
   }
 });
@@ -4028,7 +4644,7 @@ const FOCUSABLE = 'button:not([disabled]), [href], input, textarea, select, summ
 const visible = (el) => !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden" && !el.closest(".stage-aside");
 function topModal() {
   if (IS_REPLAY) return null;
-  for (const sel of ["#rps", "#settings", "#kwpop", "#detail", "[data-close][aria-modal=true]", "#menu", "#gamemenu", "#primersheet", "#decksheet", "#sheet.pilesheet", "#reviewframe", "#logdrawer", "#puzzleresult[role=alertdialog]", "#gameover[role=alertdialog]"]) {
+  for (const sel of ["#rps", "#licencesheet", "#settings", "#kwpop", "#detail", "[data-close][aria-modal=true]", "#menu", "#gamemenu", "#primersheet", "#decksheet", "#sheet.pilesheet", "#reviewframe", "#logdrawer", "#puzzleresult[role=alertdialog]", "#gameover[role=alertdialog]"]) {
     const el = document.querySelector(sel);
     if (el && !el.closest("[inert]") && visible(el)) return el;
   }
@@ -4091,6 +4707,23 @@ function manageFocus() {
 }
 function closeTop() {
   if (rpsGame) { rpsGame = null; render(); closeOv("rps"); return true; }
+  // An owning screen's reviewed sheet is above Settings: Escape and Android back close it first.
+  if (artFlow.isOpen) { artFlow.close(); render(); return true; }
+  if (dm.assetOpen()) { dm.closeAssetFlow(); render(); return true; }
+  if (ask.assetOpen()) { ask.closeAssetFlow(); render(); return true; }
+  if (licencesOpen) {
+    licencesOpen = false;
+    render();
+    const licences = document.querySelector('#settings [data-act="licences"]');
+    if (licences) licences.focus({preventScroll: true});
+    return true;
+  }
+  if (settingsOpen && storageOpen) {
+    if (stg.back()) { render(); return true; }
+    storageOpen = false;
+    render();
+    return true;
+  }
   if (settingsOpen) { closeState("settings"); render(); closeOv("settings"); return true; }
   if (kwPop) { closeKw(); return true; }
   if (menuUid) {
@@ -4121,21 +4754,26 @@ function closeTop() {
   return false;
 }
 document.addEventListener("keydown", (ev) => {
-  const t = ev.target;
-  const typing = t.matches && t.matches("input, textarea");
+  const target = ev.target;
+  const typing = target.matches && target.matches("input, textarea");
   if (ev.key === "Escape") {
     if (closeTop()) ev.preventDefault();
     return;
   }
   // Enter in the room address or password field joins (there is no <form>: the frame has nowhere to submit).
-  if (ev.key === "Enter" && (t.id === "raddr" || t.id === "rpw")) {
+  if (ev.key === "Enter" && (target.id === "raddr" || target.id === "rpw")) {
     ev.preventDefault();
     joinRoom(roomForm.address);
     return;
   }
+  if (ev.key === "Enter" && target.id === "onpw") {
+    ev.preventDefault();
+    onAction("online:joinpw", target);
+    return;
+  }
   // Practice undo: "u" when no dialog is open.
   if ((ev.key === "u" || ev.key === "U") && !typing && !ev.ctrlKey && !ev.metaKey && !ev.altKey &&
-      !topModal() && msg && msg.t === "state" && msg.prompt && !msg.result && practiceMode &&
+      !topModal() && msg && msg.target === "state" && msg.prompt && !msg.result && practiceMode &&
       canUndo && !locked && !msg.thinking) {
     ev.preventDefault();
     doUndo();
@@ -4148,9 +4786,9 @@ document.addEventListener("keydown", (ev) => {
     return;
   }
   // Pause vs the bot: Space toggles (not while typing or on another control).
-  if (ev.key === " " && !typing && !topModal() && msg && msg.t === "state" && !msg.room &&
+  if (ev.key === " " && !typing && !topModal() && msg && msg.target === "state" && !msg.room &&
       !IS_REPLAY && !inSolution && !msg.result && !ev.ctrlKey && !ev.metaKey && !ev.altKey &&
-      !(t.closest && t.closest("button, a, input, textarea, select, [role=button], [contenteditable=true]"))) {
+      !(target.closest && target.closest("button, a, input, textarea, select, [role=button], [contenteditable=true]"))) {
     ev.preventDefault();
     setPaused(!paused);
     return;
@@ -4165,18 +4803,18 @@ document.addEventListener("keydown", (ev) => {
     else if (!ev.shiftKey && (i < 0 || i === f.length - 1)) { ev.preventDefault(); f[0].focus(); }
     return;
   }
-  if ((ev.key === "ArrowDown" || ev.key === "ArrowUp") && t.closest && t.closest("#menu")) {
+  if ((ev.key === "ArrowDown" || ev.key === "ArrowUp") && target.closest && target.closest("#menu")) {
     const items = focusables(document.getElementById("menu"));
-    const i = items.indexOf(t);
+    const i = items.indexOf(target);
     const n = items[(i + (ev.key === "ArrowDown" ? 1 : -1) + items.length) % items.length];
     if (n) { ev.preventDefault(); n.focus(); }
     return;
   }
   // Duel-log tabs: arrow keys move between Log | Stats | Cards (ARIA tabs pattern).
   if ((ev.key === "ArrowRight" || ev.key === "ArrowLeft" || ev.key === "Home" || ev.key === "End") &&
-      t.getAttribute && t.getAttribute("role") === "tab" && t.closest && t.closest(".dtabs")) {
-    const tabs = [...t.closest(".dtabs").querySelectorAll('[role="tab"]')];
-    let i = tabs.indexOf(t);
+      target.getAttribute && target.getAttribute("role") === "tab" && target.closest && target.closest(".dtabs")) {
+    const tabs = [...target.closest(".dtabs").querySelectorAll('[role="tab"]')];
+    let i = tabs.indexOf(target);
     if (ev.key === "Home") i = 0;
     else if (ev.key === "End") i = tabs.length - 1;
     else i = (i + (ev.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
@@ -4193,10 +4831,10 @@ document.addEventListener("keydown", (ev) => {
     return;
   }
   // Non-native controls (cards, log lines): Enter and Space activate, as on a button.
-  if ((ev.key === "Enter" || ev.key === " ") && !typing && t.getAttribute && t.getAttribute("role") === "button" &&
-      !t.matches("button, summary, a")) {
+  if ((ev.key === "Enter" || ev.key === " ") && !typing && target.getAttribute && target.getAttribute("role") === "button" &&
+      !target.matches("button, summary, a")) {
     ev.preventDefault();
-    t.click();
+    target.click();
   }
 });
 if (reducedMotion()) document.documentElement.dataset.motion = "reduced";
@@ -4211,15 +4849,15 @@ const cue = createCuePlayer({
   speed: () => (cueSpeed === "2" ? 2 : 1),
   pause: () => cuePause && !IS_REPLAY,
   held: () => paused || stage.lookup(),
-  announce: (t) => say(t),
+  announce: (line) => say(line),
   reduced: () => reducedMotion() && !IS_REPLAY,
   ruleNotes: () => ruleNotesOn,
   onScene: () => { stage.progress(); if (stage.request("cues")) render(); },
   onChain: (links, solving) => { cueChain = links; cueSolving = solving; render(); },
   onIdle: () => { stage.done("cues"); render(); },
   textFor: (code) => {
-    const t = cardText(code);
-    return t && t.text ? t.text : null;
+    const ct = cardText(code);
+    return ct && ct.text ? ct.text : null;
   },
 });
 
@@ -4285,7 +4923,7 @@ function receiveState(m) {
 function sayInstant(cues) {
   const lines = planSteps(cues, (msg && msg.view && msg.view.chain) || []).filter((s) => s.dur > 0)
     .map((s) => stepText(s, msg && msg.names)).filter(Boolean);
-  if (lines.length > 6) say((lines.length - 5) + " earlier moves. " + lines.slice(-5).join(". "));
+  if (lines.length > 6) say(t("app.say.earlier", {n: lines.length - 5, said: lines.slice(-5).join(". ")}));
   else if (lines.length) say(lines.join(". "));
 }
 
@@ -4296,29 +4934,33 @@ function announceState(prev, m) {
   if (p && (!prev || !prev.prompt || prev.prompt.id !== p.id)) {
     if (p.kind === "idle" || p.kind === "battle") {
       const n = Object.keys(actionableMap(p)).length;
-      say((p.kind === "battle" ? "Battle Phase, your move. " : "Your move. ") + n + (n === 1 ? " card can act." : " cards can act."));
+      say(t(p.kind === "battle" ? "app.say.battle_move" : "app.say.your_move", {n}));
     } else {
-      const pick = p.kind === "card" ? (p.min === p.max ? " Pick " + p.min + "." : " Pick " + p.min + " to " + p.max + ".") : "";
-      const t = p.text || "Choose";
-      say(t + (/[.?!…]$/.test(t) ? "" : ".") + pick);
+      const text = p.text || t("app.say.choose");
+      const period = /[.?!…]$/.test(text) ? "yes" : "no";
+      if (p.kind === "card" && p.min === p.max) say(t("app.say.prompt_one", {text, period, n: p.min}));
+      else if (p.kind === "card") say(t("app.say.prompt_range", {text, period, min: p.min, max: p.max}));
+      else say(t("app.say.prompt_plain", {text, period}));
     }
   }
   const pz = m.puzzle || null;
   const ppz = prev ? prev.puzzle : null;
   if (pz && pz.status && (!ppz || ppz.status !== pz.status)) {
-    if (pz.status === "solved") say("Puzzle solved.");
-    else if (pz.status === "failed") say("Puzzle not solved.");
+    if (pz.status === "solved") say(t("app.puzzles.solved_say"));
+    else if (pz.status === "failed") say(t("app.puzzles.failed_say"));
   }
   if (m.result && !(prev && prev.result)) {
     const w = m.result.winner;
-    say("Duel over. " + (w === "you" ? "Victory." : w === "bot" || w === "opponent" ? "Defeat."
-      : w == null ? (m.result.reason === "disconnect" ? "Connection lost." : "Draw.") : String(w) + " wins."));
+    if (w === "you") say(t("app.say.result_you"));
+    else if (w === "bot" || w === "opponent") say(t("app.say.result_defeat"));
+    else if (w == null) say(t(m.result.reason === "disconnect" ? "app.say.result_disconnect" : "app.say.result_draw"));
+    else say(t("app.say.result_winner", {name: String(w)}));
   }
   // Win-chance swings of 10 points or more, in words (the bar is never colour alone).
   const wp = m.winchance && typeof m.winchance.p === "number" ? m.winchance.p : null;
   const pp = prev && prev.winchance && typeof prev.winchance.p === "number" ? prev.winchance.p : null;
   if (winChance && wp != null && pp != null && Math.abs(wp - pp) >= 0.10) {
-    say("Win chance " + Math.round(wp * 100) + "%.");
+    say(t("app.say.win_chance", {pct: Math.round(wp * 100)}));
   }
 }
 
@@ -4333,7 +4975,9 @@ function markNegations(m) {
     for (let i = events.length - 1; i >= 0; i--) {
       const e = events[i];
       if (e.kind === "activate" && e.card && e.card.code === code && !e.neg) {
-        e.neg = ng.by && ng.by.name ? "by " + ng.by.name : (ng.disabled ? "effect" : "activation");
+        e.neg = ng.by
+          ? {kind: "by", card: {code: ng.by.code || 0, name: ng.by.name || null}}
+          : {kind: ng.disabled ? "effect" : "activation", card: null};
         break;
       }
     }
@@ -4372,7 +5016,7 @@ function applyState(m, info) {
   if (puzzle && puzzle.status === "solved") markSolved(puzzle.id);
   if (inSolution && !(puzzle && puzzle.status)) { inSolution = false; solutionFrames = null; solutionIdx = -1; }
   if (undoPending) {
-    say("Undid your last decision");
+    say(t("app.undo.say"));
     undoPending = false;
   }
   // A cue-aware server replaces the old reveal/banner notices.
@@ -4417,7 +5061,7 @@ async function loadMock(i) {
     const r = await fetch(MOCKS[mockIdx] + "?v=2");
     msg = await r.json();
   } catch (e) {
-    msg = {t: "error", text: "mock load failed: " + MOCKS[mockIdx]};
+    msg = {t: "error", text: t("app.err.mock_load", {file: MOCKS[mockIdx]})};
   }
   if (msg.t === "lobby") {
     lobby = mockSavedDecks(msg);
@@ -4443,10 +5087,21 @@ async function loadMock(i) {
   // Mock screenshots of rules-in-context need real card text (the live path
   // fetches /card/{code}; mocks preload a small map instead).
   try {
-    const ct = await (await fetch("mock/card-text.json?v=2")).json();
-    for (const [code, v] of Object.entries(ct)) texts.set(Number(code), v);
+    mockTexts = await (await fetch("mock/card-text.json?v=2")).json();
+    seedMockTexts();
   } catch (e) { /* no mock card text */ }
   if (msg.t === "state") addEvents(msg.log, true);
+  // Mock screenshots of the Online tab and the room screens: the same intake as live frames (`web/mock/93-…`).
+  if (msg.t === "lobby" && msg.online) {
+    lobbyTab = playSub = "people";
+    mpTab = "online";
+    online.mockInit(msg.online);
+  }
+  if (msg.t === "room") {
+    onRoomFrame(msg);
+    // Live room frames arrive while the lobby is the screen (`render` draws a room from the lobby): do the same here.
+    if (msg.t === "room") msg = lobby || {t: "lobby", decks: []};
+  }
   resetCues();
   locked = false;
   sel = [];
@@ -4460,6 +5115,7 @@ async function loadMock(i) {
   detail = null;
   gameMenu = false;
   settingsOpen = false;
+  storageOpen = false;
   primerOpen = false;
   primer = null;
   primerLoading = false;
@@ -4587,16 +5243,16 @@ async function loadMock(i) {
     // ?puzzlesolved=1 / ?puzzlefailed=1 show the result dialogs.
     if (qs.get("puzzlebanner") === "1") {
       practiceMode = true;
-      puzzle = {id: "p-mock", goal: "Win this turn · opponent has 6,700 LP", n_plays: 4, status: "playing"};
+      puzzle = {id: "p-mock", goal: t("app.puzzles.mock_goal", {lp: "6,700"}), n_plays: 4, status: "playing"};
     }
     if (qs.get("puzzlesolved") === "1") {
       practiceMode = true;
-      puzzle = {id: "p-mock", goal: "Win this turn · opponent has 6,700 LP", n_plays: 4, status: "solved"};
+      puzzle = {id: "p-mock", goal: t("app.puzzles.mock_goal", {lp: "6,700"}), n_plays: 4, status: "solved"};
       msg = Object.assign({}, msg, {result: {winner: "you", reason: "win"}, prompt: null, puzzle});
     }
     if (qs.get("puzzlefailed") === "1") {
       practiceMode = true;
-      puzzle = {id: "p-mock", goal: "Win this turn · opponent has 6,700 LP", n_plays: 4, status: "failed"};
+      puzzle = {id: "p-mock", goal: t("app.puzzles.mock_goal", {lp: "6,700"}), n_plays: 4, status: "failed"};
       msg = Object.assign({}, msg, {result: {winner: "bot", reason: "puzzle failed"}, prompt: null, puzzle});
     }
   }
@@ -4676,7 +5332,7 @@ async function loadMock(i) {
     const c = findCard(qs.get("reveal"));
     if (c && !isHidden(c)) {
       revealQueue = [];
-      revealCur = {card: c, actor: "bot", kind: "activate", n: -1, text: "Activates " + (c.name || "")};
+      revealCur = {card: c, actor: "bot", kind: "activate", n: -1, text: t("app.reveal.event", {card: c.name || ""})};
       render();
     }
   }
@@ -4720,6 +5376,8 @@ document.addEventListener("keydown", (ev) => {
 // a missing image must never stall the video).
 function waitReplayImages(timeoutMs) {
   const imgs = [...document.querySelectorAll("#app img")].filter((im) => !im.complete);
+  // A lazy image in the off-screen export player never loads (it waited the whole timeout on every new board).
+  for (const im of imgs) im.loading = "eager";
   if (!imgs.length) return Promise.resolve();
   return Promise.race([
     Promise.all(imgs.map((im) => new Promise((res) => {
@@ -4748,7 +5406,7 @@ async function loadReplay() {
   if (TOKEN && !url.includes("t=")) url += (url.includes("?") ? "&" : "?") + "t=" + encodeURIComponent(TOKEN);
   const r = await fetch(url);
   if (!r.ok) {
-    msg = {t: "error", text: "replay load failed: " + REPLAY_URL};
+    msg = {t: "error", text: t("app.err.replay_load", {url: REPLAY_URL})};
     render();
     return;
   }
@@ -4841,7 +5499,7 @@ function watchReady() {
           startupInfo = j;
           if (j.failed) {
             startupPending = false;
-            startupFailed = j.msg || "The bot could not start.";
+            startupFailed = readyText(j) || t("app.starting.bot_failed");
             // No server will answer the socket: stop the quiet retries (they would turn into a banner later).
             try { if (ws) ws.close(); } catch (e) { /* ignore */ }
             render();
@@ -4864,6 +5522,7 @@ function watchReady() {
 }
 
 async function boot() {
+  await initLocale();   // the catalog and document.lang before the first paint (state kept: no reload)
   if (IS_REPLAY) {
     await loadReplay();
     return;
@@ -4895,6 +5554,7 @@ async function boot() {
       // A request lost with the old socket never gets its answer: unlock Host/Join and the scan.
       roomForm.busy = null;
       scanning = false;
+      online.reset();
       // A new connection: ask the gate again and allow one list prefetch on its first lobby.
       prefetched = false;
       watchReady();
@@ -4908,7 +5568,7 @@ async function boot() {
       clearTimeout(noticeTimer);
       delete banner.dataset.notice;
       banner.hidden = false;
-      banner.textContent = "Reconnecting…";
+      banner.textContent = t("app.conn.reconnecting");
       packBusy = false;
     },
     onTakenOver() {
@@ -4916,16 +5576,20 @@ async function boot() {
       clearTimeout(noticeTimer);
       delete banner.dataset.notice;
       banner.hidden = false;
-      banner.innerHTML = 'Open in another window. <button type="button" id="usehere">Use here</button>';
+      banner.innerHTML = esc(t("app.conn.taken_over")) + ' <button type="button" id="usehere">' +
+        esc(t("app.conn.use_here")) + "</button>";
       packBusy = false;
       const b = document.getElementById("usehere");
       b.addEventListener("click", () => {
-        banner.textContent = "Reconnecting…";
+        banner.textContent = t("app.conn.reconnecting");
         ws.resume();
       });
       b.focus();
     },
     onMessage(m) {
+      if (online.onMessage(m)) return;   // the online room list frames ({type:"online_*"})
+      if (stg.onMessage(m)) return;      // Storage usage, items, previews and the shared sheet flow
+      if (artFlow.onMessage(m)) return;  // the Card art sheet (the same flow, its own prefix)
       if (games.onMessage(m)) return;   // before Ask: its ask_data and games| boards
       if (ask.onMessage(m)) return;   // first: its card searches carry an ask: req the deck builder must not take
       if (db.onMessage(m)) return;
@@ -4958,7 +5622,10 @@ async function boot() {
         ensureModelPick();
         if (!msg || msg.t === "lobby") msg = m;
         if (puzzles === null && !MOCK && ws) ws.send({t: "puzzles"});
-        if (lobbyTab === "people" && rooms === null && !room) scanRooms();
+        if (lobbyTab === "people") {
+          if (mpTab === "online") online.enter();
+          else if (rooms === null && !room) scanRooms();
+        }
         if (lobbyTab === "decks") db.enter();
         if (lobbyTab === "ask") ask.enter();
         if (lobbyTab === "games") games.enter();
@@ -4974,7 +5641,7 @@ async function boot() {
       } else if (m.t === "review_progress") {
         reviewLoading = true;
         reviewProgress = {done: m.done || 0, total: m.total || 0};
-        say("Reviewing… " + reviewProgress.done + " of " + reviewProgress.total);
+        say(t("app.review.progress_say", {done: reviewProgress.done, total: reviewProgress.total}));
         render();
         return;
       } else if (m.t === "review") {
@@ -4985,8 +5652,7 @@ async function boot() {
         logOpen = true;
         setLogTab("review");
         const missed = m.missed || 0;
-        say("Review ready. " + ((m.decisions || []).length) + " decisions" +
-          (missed ? ", " + missed + " missed responses." : "."));
+        say(t("app.review.ready", {n: (m.decisions || []).length, missed: missed ? "some" : "none", m: missed}));
         render();
         return;
       } else if (m.t === "review_frame") {
@@ -5000,7 +5666,7 @@ async function boot() {
         const first = (m.options || [])[0];
         if (first) {
           const pct = Math.round((first.p || 0) * 100);
-          say("Hint 1, " + (first.label || "option") + ", bot's confidence " + pct + "%.");
+          say(t("app.hint.say", {label: fieldText(first, "label") || t("app.hint.option", {n: first.index}), pct}));
         }
         render();
         return;
@@ -5010,7 +5676,7 @@ async function boot() {
         return;
       } else if (m.t === "primer") {
         primer = m.primer || null;
-        primerDeck = m.deck || "Opponent's deck";
+        primerDeck = m.deck || t("app.primer.title");
         primerHash = m.hash || null;
         canStudy = !!m.can_study;
         primerLoading = false;
@@ -5035,27 +5701,29 @@ async function boot() {
         const p = m.packs || {};
         if (m.progress) { render(); return; }   // byte progress: the panel updates, no repeated announcement
         hideNotice();   // the update/rollback succeeded: its error notice, if any, is no longer true
-        if (m.busy) say("Checking for a card pack update.");
-        else say(m.installed ? "Card pack installed. Restart the server to use it."
-          : m.rolled_back ? "Rolled back to the previous card pack."
-          : p.state === "active" ? "Card pack " + (p.id || "") + " is installed."
-          : "Using the built-in cards.");
+        if (m.busy) say(t("app.pack.checking_say"));
+        else say(m.installed ? t("app.pack.installed_say")
+          : m.rolled_back ? t("app.pack.rolled_back_say")
+          : p.state === "active" ? t("app.pack.active_say", {id: p.id || ""})
+          : t("app.pack.stock_say"));
         render();
         return;
       } else if (m.t === "room") {
+        // The Online screen owns the frames of its own join until a seat is ours or the outcome is terminal.
+        if (online.onMessage(m)) return;
         onRoomFrame(m);
         return;
       } else if (m.t === "rooms") {
         scanning = false;
         rooms = Array.isArray(m.rooms) ? m.rooms : [];
-        scanErr = m.error || null;
-        say(rooms.length ? rooms.length + (rooms.length === 1 ? " room" : " rooms") + " nearby." : "No rooms nearby.");
+        scanErr = m.error ? asText(m.error) : null;
+        say(rooms.length ? t("app.rooms.nearby", {n: rooms.length}) : t("app.rooms.none"));
         render();
         return;
       } else if (m.t === "error" && (room || roomForm.busy)) {
         // A refused room request (or the room's own error): show it in place, keep the screen.
         roomForm.busy = null;
-        roomUi.note = m.text || "error";
+        roomUi.note = m.text || t("app.rooms.error");
         if (msg && msg.t === "state") showBanner(roomUi.note);
         else render();
         return;
@@ -5070,7 +5738,7 @@ async function boot() {
         if (m.t === "error" && (!msg || msg.t === "lobby")) {
           // A refused lobby request: say so with a dismissable notice, but keep the lobby (render() draws no lobby
           // for an error frame).
-          showNotice(m.text || "Something went wrong. Try again.");
+          showNotice(msgText(m) || t("app.notice.generic"));
           renderLobby();
           return;
         }
@@ -5102,7 +5770,7 @@ if (MOCK) {
     const c = findCard(uid);
     if (!c || isHidden(c)) return false;
     revealQueue = [];
-    revealCur = {card: c, actor: "bot", kind: "activate", n: -1, text: "Activates " + (c.name || "")};
+    revealCur = {card: c, actor: "bot", kind: "activate", n: -1, text: t("app.reveal.event", {card: c.name || ""})};
     stage.request("reveal");
     render();
     return true;

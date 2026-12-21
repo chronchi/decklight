@@ -3,6 +3,7 @@
 Fake embeddings only: the Qwen model never loads on the laptop.
 """
 
+import hashlib
 import json
 import sqlite3
 import sys
@@ -184,3 +185,70 @@ def test_a_prior_only_change_builds_a_pack(tmp_path):
     with zipfile.ZipFile(out) as z:
         assert "decks/prior/b.ydk" in z.namelist()
         assert json.loads(z.read("manifest.json"))["decks"] == m["decks"]
+
+
+def _locale_dir(tmp_path: Path, tag: str = "pt-BR", data: bytes = b"SQLite format 3\ncard text\n") -> Path:
+    d = tmp_path / "locale"
+    (d / tag).mkdir(parents=True, exist_ok=True)
+    (d / tag / "texts.cdb").write_bytes(data)
+    return d
+
+
+def test_locale_tables_are_packed_and_hashed(tmp_path):
+    """Plan i18n.md §6: `locale/<tag>/texts.cdb` travels with the pack; the `locales` block counts and hashes it."""
+    src = _source(tmp_path)
+    loc = _locale_dir(tmp_path)
+    out, m = _build(tmp_path, src, "pack-loc", locale_dir=loc)
+    assert m["format"] == BP.FORMAT
+    assert m["locales"]["count"] == 1 and m["counts"]["locales"] == 1
+    entry = m["locales"]["files"][0]
+    sha = hashlib.sha256((loc / "pt-BR" / "texts.cdb").read_bytes()).hexdigest()
+    assert entry == {"tag": "pt-BR", "path": "locale/pt-BR/texts.cdb",
+                     "size": (loc / "pt-BR" / "texts.cdb").stat().st_size, "sha256": sha}
+    assert m["locales"] == BP.locale_block(loc)
+    with zipfile.ZipFile(out) as z:
+        assert z.read("locale/pt-BR/texts.cdb") == (loc / "pt-BR" / "texts.cdb").read_bytes()
+        packed = json.loads(z.read("manifest.json"))
+        assert packed["locales"] == m["locales"]
+        # Ordinary pack files too: the existing verifier checks them against `files` (no extra loader code).
+        listed = {f["path"]: f for f in packed["files"]}
+        assert listed["locale/pt-BR/texts.cdb"]["sha256"] == sha
+
+
+def test_pack_without_locale_dir_has_an_empty_block(tmp_path):
+    """Readers that ignore `locales` keep loading a `/2` pack built without card-text tables."""
+    src = _source(tmp_path)
+    _, m = _build(tmp_path, src, "pack-a")
+    assert m["format"] == BP.FORMAT
+    assert m["locales"] == {"count": 0, "content_sha256": hashlib.sha256(b"").hexdigest(), "files": []}
+
+
+def test_locale_only_change_builds_a_pack(tmp_path):
+    src = _source(tmp_path)
+    loc = _locale_dir(tmp_path)
+    base = tmp_path / "baseline.json"
+    _build(tmp_path, src, "pack-a", locale_dir=loc, write_baseline=base)
+    (loc / "pt-BR" / "texts.cdb").write_bytes(b"SQLite format 3\ncard text v2\n")
+    out = tmp_path / "loc-only.zip"
+    m = BP.build_pack(
+        out_zip=out, pack_id="loc-only", source_dir=src, baseline=json.loads(base.read_text()),
+        prior_dir=tmp_path / "prior", locale_dir=loc, dim=8, fake_emb=True,
+    )
+    assert m.get("empty") is not True
+    assert m["counts"]["cards"] == 0 and m["locales"]["count"] == 1
+    with zipfile.ZipFile(out) as z:
+        assert z.read("locale/pt-BR/texts.cdb") == b"SQLite format 3\ncard text v2\n"
+
+
+def test_locale_dir_without_tables_is_refused(tmp_path):
+    (tmp_path / "locale" / "pt-BR").mkdir(parents=True)
+    with pytest.raises(SystemExit) as e:
+        BP.locale_block(tmp_path / "locale")
+    assert "texts.cdb" in str(e.value)
+
+
+def test_locale_tag_must_be_a_tag(tmp_path):
+    loc = _locale_dir(tmp_path, tag="not a tag")
+    with pytest.raises(SystemExit) as e:
+        BP.locale_block(loc)
+    assert "BCP-47" in str(e.value)

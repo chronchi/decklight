@@ -28,6 +28,7 @@
 //!                         (alias: deck update)
 //!     decklight deck state <ID|NAME> --rev N --state ready|draft [--op KEY]
 //!                          [--store DIR] [--json]
+//!     decklight analyze <verb> ...   (the v2 record reads; `decklight analyze --help`)
 //!
 //! The catalogue defaults to `config/catalog/tournament.v2.json` relative to the current
 //! directory.  The `catalog` verbs are offline except `catalog live` and `catalog update`;
@@ -180,12 +181,24 @@ fn run(args: Vec<String>) -> Result<(), Failure> {
         }
     }
     let args = expanded;
-    if args.is_empty() || args.iter().any(|arg| arg == "--help" || arg == "-h") {
+    // The legacy commands keep their "any --help prints the shared usage" behaviour; `analyze` owns its own help
+    // text, so `decklight analyze --help` must reach the dispatcher below.
+    let wants_help = args.is_empty()
+        || matches!(args[0].as_str(), "--help" | "-h" | "help")
+        || (args[0] != "analyze"
+            && args.iter().skip(1).any(|arg| arg == "--help" || arg == "-h"));
+    if wants_help {
         print!("{USAGE}");
         return Ok(());
     }
     match args[0].as_str() {
         "score" => cli_score::run(&args[1..]),
+        "analyze" => {
+            // One dispatcher: the analysis command owns its remaining arguments, help text, stderr and exit codes.
+            let code = decklight_analysis::cli::run(args[1..].to_vec());
+            std::io::Write::flush(&mut std::io::stdout()).ok();
+            std::process::exit(code);
+        }
         "import" => Err(Failure::usage("decklight import is unavailable in this scoring slice. Supply a v2 record to decklight score.")),
         "catalog" => {
             let verb = args.get(1).map(String::as_str).unwrap_or("");
@@ -227,13 +240,15 @@ fn run(args: Vec<String>) -> Result<(), Failure> {
             }
         }
         other => Err(Failure::usage(format!(
-            "expected catalog, deck, score or import, got {other:?}\n\n{USAGE}"
+            "expected analyze, catalog, deck, score or import, got {other:?}\n\n{USAGE}"
         ))),
     }
 }
 
 const USAGE: &str = "\
-usage: decklight catalog search [options]
+usage: decklight analyze <verb> ...   (validate, table, index, find, identify, timeline, decisions,
+                                      board, belief, card, metrics, key-turns, corpus; `decklight analyze --help`)
+       decklight catalog search [options]
        decklight catalog show <ID> [--json]
        decklight catalog export <ID> [--ydk PATH] [--manifest PATH] [--json] [--force]
        decklight catalog check [--catalog PATH] [--json]

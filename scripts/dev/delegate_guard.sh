@@ -53,7 +53,7 @@ for tag in "$@"; do
       for fd in /proc/$p/fd/*; do
         f=$(readlink "$fd" 2>/dev/null) || continue
         case "$f" in "$HOME"/*) ;; *) continue ;; esac
-        case "$f" in "$REPO"/*|"$HOME"/.cache/*|"$HOME"/.local/*|"$HOME"/.config/opencode*|"$HOME"/.opencode/*|"$HOME"/.cargo/*|"$HOME"/.rustup/*|"$HOME"/.npm/*|"$HOME"/.bun/*) continue ;; esac
+        case "$f" in "$REPO"/*|"$HOME"/.cache/*|"$HOME"/.local/*|"$HOME"/.config/opencode*|"$HOME"/.opencode/*|"$HOME"/.codex/*|"$HOME"/.cargo/*|"$HOME"/.rustup/*|"$HOME"/.npm/*|"$HOME"/.bun/*) continue ;; esac
         flags=$(sed -n 's/^flags:[[:space:]]*//p' /proc/$p/fdinfo/${fd##*/} 2>/dev/null)
         [ -n "$flags" ] && [ $(( 8#$flags & 3 )) -ne 0 ] && { why="writing $f (pid $p)"; break 2; }
       done

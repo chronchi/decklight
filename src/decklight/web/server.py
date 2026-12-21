@@ -16,6 +16,8 @@ import asyncio
 import json
 import random
 import re
+import sqlite3
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -26,6 +28,10 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 from starlette.websockets import WebSocket, WebSocketDisconnect
+
+# The Rust server reports its crate version in the lobby (env!("CARGO_PKG_VERSION")); same value from the workspace.
+_CARGO = Path(__file__).resolve().parents[3] / "rust" / "Cargo.toml"
+APP_VERSION = (re.search(r'^version = "([^"]+)"', _CARGO.read_text(), re.M) or [None, "0"])[1] if _CARGO.exists() else "0"
 
 ROOT = Path(__file__).resolve().parents[3]
 DECK_DIRS = (("pool", ROOT / "decks" / "pool"), ("newcards", ROOT / "decks" / "newcards"))
@@ -358,10 +364,13 @@ class Server:
         models, default = self.get_models()
         return {
             "t": "lobby",
+            "version": APP_VERSION,
             "decks": self.list_decks(),
             "models": [self._public_model(e) for e in models],
             "model_default": default,
             "card_art": self.card_art_default,
+            # The card-text languages this install has (plan §6): empty = English only.
+            "card_locales": locale_tags(),
         }
 
     async def _build_opponent(self, mode: str, model_entry: dict | None):
@@ -438,11 +447,20 @@ class Server:
             if spec in self.user_decks:
                 deck = parse_ydk(self.user_decks[spec], spec)
                 return deck, self.check_text(deck, engine, emb_codes)
-            return None, f"unknown deck {spec!r}"
-        return None, 'deck must be a deck id or {"ydk": "..."}'
+            from decklight.web.view import english
 
-    def check_text(self, deck, engine=None, emb_codes=None) -> str | None:
-        """The EDOPro host's deck rules; names cards without embeddings."""
+            return None, english(f"unknown deck {spec!r}", "server.err.unknown_deck",
+                                 {"which": repr(spec)})
+        from decklight.web.view import english
+
+        return None, english('deck must be a deck id or {"ydk": "..."}',
+                             "server.decks.bad_spec_short")
+
+    def check_text(self, deck, engine=None, emb_codes=None) -> dict | None:
+        """The EDOPro host's deck rules; names cards without embeddings.
+
+        Returns the English plus its `{msg, args}` (`server.decks.illegal`, S26), or None when legal.
+        """
         from decklight.demos.names import CardNames
         from decklight.edopro.host import check_deck, split_deck
 
@@ -452,14 +470,22 @@ class Server:
         err = check_deck(main, extra, engine.cards, codes)
         if err is None:
             return None
+        from decklight.web.view import english
+
         type_, cur, minimum, maximum, code = err
         names = CardNames().names
-        extra_txt = ""
+        labels = {0: "main-deck count", 1: "extra-deck count", 2: "unknown card"}
+        tokens = {0: "main_count", 1: "extra_count", 2: "unknown_card"}
+        label = labels.get(type_, f"deck error {type_}")
+        what = tokens.get(type_, "unknown_card")
+        text = f"illegal deck ({label}: have {cur}, allowed {minimum}-{maximum})"
+        args = {"what": what, "cur": int(cur), "min": int(minimum), "max": int(maximum),
+                "code": int(code)}
         if code:
-            extra_txt = f": {code} ({names.get(code, 'unknown card')})"
-        kinds = {0: "main-deck count", 1: "extra-deck count", 2: "unknown card"}
-        what = kinds.get(type_, f"deck error {type_}")
-        return f"illegal deck ({what}: have {cur}, allowed {minimum}-{maximum}){extra_txt}"
+            card = names.get(code, "unknown card")
+            text += f": {code} ({card})"
+            args["card"] = card
+        return english(text, "server.decks.illegal", args)
 
     # --- state ---
 
@@ -490,6 +516,8 @@ class Server:
         for e in log:
             if e["n"] in self.auto_passed:
                 e["actor"], e["text"], e["card"], e["kind"] = "system", "(auto-passed)", None, "auto_pass"
+                # S8: the event's own sentence is replaced, so its pair must be too.
+                e["msg"], e["args"] = "view.event.auto_passed", {}
         if not peek:
             cues, self.cue_sent = build_cues(s.env, human, since=self.cue_sent)
             self.stats.feed_cues(cues)
@@ -943,11 +971,12 @@ class Server:
             deck_id = f"pasted-{time.strftime('%Y%m%d-%H%M%S')}"
             self.user_decks[deck_id] = deck_spec["ydk"]
         if mode not in ("product", "fast", "random"):
-            await self._error(f"unknown mode {mode!r} (product|fast|random)")
+            await self._error(f"unknown mode {mode!r} (product|fast|random)",
+                         msg="server.err.unknown_mode", args={"which": repr(mode)})
             return
         practice = msg.get("practice", False)
         if not isinstance(practice, bool):
-            await self._error("practice must be true|false")
+            await self._error("practice must be true|false", msg="server.err.practice_bool")
             return
         models, model_default = self.get_models()
         model_id = msg.get("model", model_default)
@@ -957,7 +986,8 @@ class Server:
         else:
             model_entry = next((e for e in models if e["id"] == model_id), None)
             if model_entry is None:
-                await self._error(f"unknown model {model_id!r}")
+                await self._error(f"unknown model {model_id!r}", msg="server.err.unknown_model",
+                                  args={"which": repr(model_id)})
                 return
             self.model_id, self.model_label = model_entry["id"], model_entry["label"]
         # A bundle duel runs on the bundle's engine (custom cards) and checks
@@ -994,7 +1024,8 @@ class Server:
             human_seat = random.Random().randint(0, 1)
             first_deck, second_deck = (deck, bot_deck) if human_seat == 0 else (bot_deck, deck)
         else:
-            await self._error(f"unknown first {first!r} (rps|me|bot)")
+            await self._error(f"unknown first {first!r} (rps|me|bot)",
+                             msg="server.err.unknown_first", args={"which": repr(first)})
             return
         if self.fixed_seed is not None:
             seed = self.fixed_seed + self.games_started
@@ -1005,7 +1036,9 @@ class Server:
         try:
             opp = await self._build_opponent(mode, model_entry)
         except Exception as e:  # noqa: BLE001 -- report, keep the old game (if any)
-            await self._error(f"could not start the {mode} opponent: {e}")
+            await self._error(f"could not start the {mode} opponent: {e}",
+                              msg="server.err.fast_opponent" if mode == "fast" else "server.err.opponent_start",
+                              args={"detail": str(e)} if mode == "fast" else {"mode": mode, "detail": str(e)})
             return
         launcher = opp if hasattr(opp, "start_duel") else None
         bot = None if launcher is not None else opp
@@ -1078,18 +1111,18 @@ class Server:
     async def on_choose(self, msg: dict) -> None:
         s = self.session
         if s is None or self.finished:  # a surrendered game is finished but its env is not done
-            await self._error("no active game (send new_game first)")
+            await self._error("no active game (send new_game first)", msg="server.err.no_active_game")
             return
         if not s.need_human or self.advancing:
-            await self._error("no prompt is waiting for you right now")
+            await self._error("no prompt is waiting for you right now", msg="server.err.no_prompt")
             return
         if msg.get("prompt") != self.prompt_id:
-            await self._error("stale prompt (a newer one is waiting)")
+            await self._error("stale prompt (a newer one is waiting)", msg="server.err.stale_prompt")
             return
         try:
             index = int(msg.get("index"))
         except (TypeError, ValueError):
-            await self._error("index must be an option number")
+            await self._error("index must be an option number", msg="server.err.option_index")
             return
         try:
             from decklight.engine import messages as M
@@ -1104,7 +1137,8 @@ class Server:
             s.step_human(index)
             self.human_decisions.append(before)
         except (IndexError, ValueError) as e:
-            await self._error(f"illegal option: {e}")
+            await self._error(f"illegal option: {e}", msg="server.err.illegal_option_detail",
+                              args={"detail": str(e)})
             return
         if self.stats is not None and had:
             self.stats.note_chain_window(True, used)
@@ -1113,7 +1147,7 @@ class Server:
     async def on_surrender(self) -> None:
         s = self.session
         if s is None or self.finished:  # a surrendered game is finished but its env is not done
-            await self._error("no active game (send new_game first)")
+            await self._error("no active game (send new_game first)", msg="server.err.no_active_game")
             return
         self.gen += 1  # stops a running advance; a bot step in flight is abandoned
         thinking = s.thinking_since is not None
@@ -1155,12 +1189,12 @@ class Server:
             elif self.game_decks is not None:
                 my_deck = self.game_decks["human"]
             else:
-                await self._error("primer needs my_deck")
+                await self._error("primer needs my_deck", msg="server.err.primer_needs_deck")
                 return
             bot_name = _pretty_deck_name(spec) if isinstance(spec, str) else "Pasted deck"
         else:
             if self.game_decks is None:
-                await self._error("no active game (send new_game first)")
+                await self._error("no active game (send new_game first)", msg="server.err.no_active_game")
                 return
             bot_deck = self.game_decks["bot"]
             my_deck = self.game_decks["human"]
@@ -1225,7 +1259,7 @@ class Server:
         spec = msg.get("deck")
         if spec is None:
             if self.game_decks is None:
-                await self._error("no active game (send new_game first)")
+                await self._error("no active game (send new_game first)", msg="server.err.no_active_game")
                 return
             deck = self.game_decks["bot"]
             deck_name = self.game_deck_names.get("bot", "Opponent")
@@ -1241,7 +1275,8 @@ class Server:
             deck_name = _pretty_deck_name(spec) if isinstance(spec, str) else "Pasted deck"
             text = self._deck_text(spec)
             if text is None:
-                await self._error(f"unknown deck {spec!r}")
+                await self._error(f"unknown deck {spec!r}", msg="server.err.unknown_deck",
+                                  args={"which": repr(spec)})
                 return
         h = hash_of(deck)
         if self._study_busy():
@@ -1254,7 +1289,9 @@ class Server:
                 parts.append("shipped" if "study" not in existing else "scored")
             if parts:
                 await self._error(
-                    f"already studied ({parts[0]} primer with {existing.get('games', 0)} games)"
+                    f"already studied ({parts[0]} primer with {existing.get('games', 0)} games)",
+                    msg="server.err.already_studied",
+                    args={"which": parts[0], "games": int(existing.get("games", 0))},
                 )
                 return
         with tempfile.NamedTemporaryFile("w", suffix=".ydk", delete=False, encoding="utf-8") as tmp:
@@ -1287,7 +1324,8 @@ class Server:
                 Path(tmp_name).unlink(missing_ok=True)
             except OSError:
                 pass
-            await self._error(f"could not start the study: {e}")
+            await self._error(f"could not start the study: {e}", msg="server.err.study_start",
+                              args={"detail": str(e)})
             return
         proc = self._study_proc
         asyncio.create_task(self._watch_study(proc, tmp_name, deck_name, h))
@@ -1398,12 +1436,14 @@ class Server:
         pid = msg.get("id")
         found = next((p for p in self.get_puzzles() if str(p.get("id")) == str(pid)), None)
         if found is None:
-            await self._error(f"unknown puzzle {pid!r}")
+            await self._error(f"unknown puzzle {pid!r}", msg="server.err.puzzle_unknown",
+                             args={"which": repr(pid)})
             return
         try:
             decks = [load_ydk(deck_path(d)) for d in found["decks"]]
         except (FileNotFoundError, ValueError, KeyError) as e:
-            await self._error(f"puzzle decks unavailable: {e}")
+            await self._error(f"puzzle decks unavailable: {e}", msg="server.err.puzzle_decks",
+                              args={"detail": str(e)})
             return
         try:
             seat = int(found["seat"])
@@ -1428,19 +1468,21 @@ class Server:
                 prefix_decisions.append({"player": int(env.player), "n_options": int(n)})
             env.step(int(c))
         if env.done:
-            await self._error("the puzzle position is already game over")
+            await self._error("the puzzle position is already game over", msg="server.err.puzzle_over")
             return
         try:
             product_prefix = [int(c) for c, n in zip(prefix, prefix_lens) if int(n) > 1]
         except ValueError as e:
-            await self._error(f"replay failed: {e}")
+            await self._error(f"replay failed: {e}", msg="server.err.replay_failed",
+                              args={"detail": str(e)})
             return
         try:
             models, _ = self.get_models()
             base_entry = next((e for e in models if e["id"] == "base"), models[0])
             opp = await self._build_opponent("fast", base_entry)
         except Exception as e:  # noqa: BLE001
-            await self._error(f"could not start the fast opponent: {e}")
+            await self._error(f"could not start the fast opponent: {e}",
+                              msg="server.err.fast_opponent", args={"detail": str(e)})
             return
         launcher = opp if hasattr(opp, "start_duel") else None
         bot = None if launcher is not None else opp
@@ -1475,7 +1517,8 @@ class Server:
             await asyncio.to_thread(session.reset)
         except Exception as e:  # noqa: BLE001
             session.close()
-            await self._error(f"could not start the puzzle duel: {e}")
+            await self._error(f"could not start the puzzle duel: {e}",
+                              msg="server.err.puzzle_duel", args={"detail": str(e)})
             return
         try:
             for c in prefix:
@@ -1494,7 +1537,8 @@ class Server:
         except Exception as e:  # noqa: BLE001 -- ALERT, keep the current game
             print(f"ALERT web: puzzle replay failed: {e}", flush=True)
             session.close()
-            await self._error(f"replay failed: {e}")
+            await self._error(f"replay failed: {e}", msg="server.err.replay_failed",
+                              args={"detail": str(e)})
             return
         self.gen += 1
         if self.session is not None:
@@ -1545,7 +1589,8 @@ class Server:
         pid = msg.get("id")
         found = next((p for p in self.get_puzzles() if str(p.get("id")) == str(pid)), None)
         if found is None:
-            await self._error(f"unknown puzzle {pid!r}")
+            await self._error(f"unknown puzzle {pid!r}", msg="server.err.puzzle_unknown",
+                             args={"which": repr(pid)})
             return
         try:
             from decklight.web.replay import replay_frames
@@ -1574,7 +1619,8 @@ class Server:
             except (WebSocketDisconnect, RuntimeError):
                 pass
         except RuntimeError as e:
-            await self._error(f"puzzle solution failed: {e}")
+            await self._error(f"puzzle solution failed: {e}", msg="server.err.puzzle_solution",
+                              args={"detail": str(e)})
             return
         except Exception as e:  # noqa: BLE001 -- fail loud, keep playing
             import traceback
@@ -1582,24 +1628,25 @@ class Server:
             print(
                 "ALERT web: puzzle_solution crashed:\n" + "".join(traceback.format_exception(e)), flush=True
             )
-            await self._error(f"puzzle solution failed: {e!r} (see server log)")
+            await self._error(f"puzzle solution failed: {e!r} (see server log)",
+                              msg="server.err.puzzle_solution_log", args={"detail": repr(e)})
 
     async def on_settings(self, msg: dict) -> None:
         has_chain = "chain" in msg
         has_wc = "winchance" in msg
         if not has_chain and not has_wc:
-            await self._error("settings.chain must be auto|all")
+            await self._error("settings.chain must be auto|all", msg="server.err.chain_setting")
             return
         if has_chain:
             chain = msg.get("chain")
             if chain not in ("auto", "all"):
-                await self._error("settings.chain must be auto|all")
+                await self._error("settings.chain must be auto|all", msg="server.err.chain_setting")
                 return
             self.chain_mode = chain
         if has_wc:
             wc = msg.get("winchance")
             if not isinstance(wc, bool):
-                await self._error("settings.winchance must be true|false")
+                await self._error("settings.winchance must be true|false", msg="server.err.winchance_setting")
                 return
             self.winchance_on = wc
         s = self.session
@@ -1633,22 +1680,26 @@ class Server:
     async def on_review(self) -> None:
         s = self.session
         if s is None or not self.finished or s.result is None:
-            await self._error("no finished game to review (finish a game first)")
+            await self._error("no finished game to review (finish a game first)", msg="server.err.no_finished_game")
             return
         if self.mode == "random":
-            await self._error("Review needs the full bot")
+            await self._error("Review needs the full bot", msg="server.err.review_needs_bot")
             return
         launcher = getattr(s, "launcher", None)
         if launcher is None or getattr(launcher, "value", None) is None:
-            await self._error("Review needs the full bot")
+            await self._error("Review needs the full bot", msg="server.err.review_needs_bot")
             return
         cache = self._review_cache_path()
         if cache is not None and cache.is_file():
             try:
+                from decklight.analysis.review import REVIEW_FORMAT, review_model_key
+
                 out = json.loads(cache.read_text())
-                # A review cached before the field rename has no winchance_kept: recompute it (no migration, v0).
-                if "winchance_kept" not in out:
-                    raise ValueError("review cache predates the winchance_kept field")
+                # Format 4 stores the structure (mark enum, `{msg, args}` slots), so a language
+                # switch needs no re-review; anything older is recomputed (no migration, v0).
+                if (out.get("format") != REVIEW_FORMAT or out.get("model") != review_model_key()
+                        or out.get("auto_flags") is not True or "winchance_kept" not in out):
+                    raise ValueError("review cache is from another format or model")
                 if self.ws is not None:
                     await self.ws.send_json({"t": "review", **out})
                 return
@@ -1669,7 +1720,7 @@ class Server:
             from decklight.eval.winchance import load_calib
 
             if self.record_path is None or s is None:
-                await self._error("no finished game to review (finish a game first)")
+                await self._error("no finished game to review (finish a game first)", msg="server.err.no_finished_game")
                 return
             rec = json.loads(self.record_path.read_text())
             cfg = s.cfg
@@ -1678,7 +1729,7 @@ class Server:
                 calib = load_calib()
             except Exception as e:  # noqa: BLE001 -- map missing: fail loudly, keep playing
                 print(f"ALERT web: review calib unavailable: {e}", flush=True)
-                await self._error("review is unavailable (calibration missing)")
+                await self._error("review is unavailable (calibration missing)", msg="server.err.review_unavailable")
                 return
             try:
                 n_dec = len([c for c in [rec.get("choices", [])] if c is not None])
@@ -1716,7 +1767,8 @@ class Server:
             raise
         except Exception as e:  # noqa: BLE001 -- fail loud, keep the client usable
             print("ALERT web: review crashed:\n" + "".join(traceback.format_exception(e)), flush=True)
-            await self._error(f"review failed: {e!r} (see server log)")
+            await self._error(f"review failed: {e!r} (see server log)",
+                             msg="server.err.review_failed", args={"detail": repr(e)})
 
     async def on_review_frame(self, msg: dict) -> None:
         from decklight.engine.env import PyEnv
@@ -1724,28 +1776,31 @@ class Server:
 
         s = self.session
         if s is None or not self.finished:
-            await self._error("no finished game to review (finish a game first)")
+            await self._error("no finished game to review (finish a game first)", msg="server.err.no_finished_game")
             return
         try:
             k = int(msg.get("k"))
         except (TypeError, ValueError):
-            await self._error("review_frame.k must be a decision number")
+            await self._error("review_frame.k must be a decision number", msg="server.err.review_frame_k")
             return
         cache = self._review_cache_path()
         if cache is None or not cache.is_file():
-            await self._error("no review yet (send review first)")
+            await self._error("no review yet (send review first)", msg="server.err.no_review")
             return
         try:
             out = json.loads(cache.read_text())
         except (OSError, ValueError):
-            await self._error("no review yet (send review first)")
+            await self._error("no review yet (send review first)", msg="server.err.no_review")
             return
         decs = out.get("decisions", [])
-        if not 0 <= k < len(decs):
-            await self._error(f"unknown decision {k}")
+        # Entries carry their original decision number `k`; auto-passed windows may be absent.
+        entry = next((e for e in decs if e.get("k") == k), None)
+        if entry is None:
+            await self._error(f"unknown decision {k}", msg="server.err.unknown_decision",
+                             args={"k": int(k)})
             return
         if self.record_path is None:
-            await self._error("no finished game to review (finish a game first)")
+            await self._error("no finished game to review (finish a game first)", msg="server.err.no_finished_game")
             return
         rec = json.loads(self.record_path.read_text())
         choices = [int(c) for c in rec["choices"]]
@@ -1755,7 +1810,8 @@ class Server:
 
         dlist = collect_human_decisions(self.engine, s.cfg, rec)
         if not 0 <= k < len(dlist):
-            await self._error(f"unknown decision {k}")
+            await self._error(f"unknown decision {k}", msg="server.err.unknown_decision",
+                             args={"k": int(k)})
             return
         env = PyEnv(self.engine, s.cfg, auto_single=False)
         env.reset()
@@ -1766,7 +1822,6 @@ class Server:
         _ = choices
         view = build_view(env, hs)
         prompt = build_prompt(env, hs, 999)
-        entry = decs[k]
         opts = (prompt or {}).get("options", []) if prompt else []
         if self.ws is None:
             return
@@ -1784,15 +1839,15 @@ class Server:
         Rejected outside practice mode; counted in the record (`hints_used`).
         """
         if not self.practice:
-            await self._error("Hints are only in practice mode")
+            await self._error("Hints are only in practice mode", msg="server.err.hints_practice_only")
             return
         s = self.session
         if s is None or s.done or not s.need_human or self.advancing:
-            await self._error("no prompt is waiting for you right now")
+            await self._error("no prompt is waiting for you right now", msg="server.err.no_prompt")
             return
         launcher = getattr(s, "launcher", None)
         if launcher is None or not (hasattr(launcher, "base_logits") or hasattr(launcher, "forward")):
-            await self._error("Hints need the full bot")
+            await self._error("Hints need the full bot", msg="server.err.hints_need_bot")
             return
         calib = None
         if self.winchance_on:
@@ -1815,24 +1870,36 @@ class Server:
             )
             prompt = build_prompt(s.env, s.human_seat, self.prompt_id)
             labels = {o["index"]: o for o in (prompt["options"] if prompt else [])}
-            options = [
-                {
+
+            def hint_row(o: dict) -> dict:
+                # S6: each hint row carries the option's own `{msg, args}`, like the prompt it comes from.
+                src = labels.get(int(o["index"]))
+                row = {
                     "index": int(o["index"]),
-                    "label": str(labels.get(int(o["index"]), {}).get("label", f"option {o['index']}")),
+                    "label": str(src.get("label", "")) if src else f"option {o['index']}",
                     "p": float(o["p"]),
                     "est": (float(o["est"]) if o["est"] is not None else None),
                 }
-                for o in out["options"]
-            ]
+                if src is not None and src.get("msg") is not None:
+                    row["msg"] = src["msg"]
+                    row["args"] = src.get("args") or {}
+                elif src is None:
+                    row["msg"] = "view.label.option_fallback"
+                    row["args"] = {"index": int(o["index"])}
+                return row
+
+            options = [hint_row(o) for o in out["options"]]
             ms = float(out["ms"])
         except ValueError as e:
-            await self._error(f"hint failed: {e}")
+            await self._error(f"hint failed: {e} (see server log)",
+                              msg="server.err.hint_failed", args={"detail": str(e)})
             return
         except Exception as e:  # noqa: BLE001 -- fail loud, keep playing
             import traceback
 
             print("ALERT web: hint crashed:\n" + "".join(traceback.format_exception(e)), flush=True)
-            await self._error(f"hint failed: {e!r} (see server log)")
+            await self._error(f"hint failed: {e!r} (see server log)",
+                              msg="server.err.hint_failed", args={"detail": repr(e)})
             return
         self.hints_used += 1
         s.record_meta["hints_used"] = self.hints_used
@@ -1892,7 +1959,8 @@ class Server:
         try:
             product_prefix = [int(c) for c in host_to_product(self.engine, s.cfg, prefix_host)]
         except ValueError as e:
-            await self._error(f"replay failed: {e}")
+            await self._error(f"replay failed: {e}", msg="server.err.replay_failed",
+                              args={"detail": str(e)})
             return False
         if len(product_prefix) != len(prefix_decisions):
             await self._error(
@@ -1908,7 +1976,9 @@ class Server:
         try:
             opp = await self._build_opponent(mode, model_entry)
         except Exception as e:  # noqa: BLE001
-            await self._error(f"could not start the {mode} opponent: {e}")
+            await self._error(f"could not start the {mode} opponent: {e}",
+                              msg="server.err.fast_opponent" if mode == "fast" else "server.err.opponent_start",
+                              args={"detail": str(e)} if mode == "fast" else {"mode": mode, "detail": str(e)})
             return False
         launcher = opp if hasattr(opp, "start_duel") else None
         bot = None if launcher is not None else opp
@@ -1948,7 +2018,8 @@ class Server:
             await asyncio.to_thread(session.reset)
         except Exception as e:  # noqa: BLE001
             session.close()
-            await self._error(f"could not start the replay game: {e}")
+            await self._error(f"could not start the replay game: {e}",
+                              msg="server.err.detail", args={"detail": f"could not start the replay game: {e}"})
             return False
         try:
             for c in prefix_host:
@@ -1979,7 +2050,8 @@ class Server:
         except Exception as e:  # noqa: BLE001 -- ALERT, keep the current game
             print(f"ALERT web: replay failed: {e}", flush=True)
             session.close()
-            await self._error(f"replay failed: {e}")
+            await self._error(f"replay failed: {e}", msg="server.err.replay_failed",
+                              args={"detail": str(e)})
             return False
         self.gen += 1
         if self.session is not None:
@@ -2023,11 +2095,11 @@ class Server:
         """
         s = self.session
         if s is None or not self.finished or s.result is None:
-            await self._error("no finished game to review (finish a game first)")
+            await self._error("no finished game to review (finish a game first)", msg="server.err.no_finished_game")
             return
         cache = self._review_cache_path()
         if cache is None or not cache.is_file():
-            await self._error("no review yet (send review first)")
+            await self._error("no review yet (send review first)", msg="server.err.no_review")
             return
         try:
             k = int(msg.get("k"))
@@ -2040,14 +2112,15 @@ class Server:
             await self._error("whatif.option must be an option number")
             return
         if self.record_path is None:
-            await self._error("no finished game to review (finish a game first)")
+            await self._error("no finished game to review (finish a game first)", msg="server.err.no_finished_game")
             return
         rec = json.loads(self.record_path.read_text())
         from decklight.analysis.review import collect_human_decisions
 
         dlist = collect_human_decisions(self.engine, s.cfg, rec)
         if not 0 <= k < len(dlist):
-            await self._error(f"unknown decision {k}")
+            await self._error(f"unknown decision {k}", msg="server.err.unknown_decision",
+                             args={"k": int(k)})
             return
         mode = rec.get("mode", self.mode)
         if mode not in ("product", "fast"):
@@ -2090,19 +2163,19 @@ class Server:
         """
         s = self.session
         if not self.practice:
-            await self._error("Undo is only in practice mode")
+            await self._error("Undo is only in practice mode", msg="server.err.undo_practice_only")
             return
         if s is None or s.done:
-            await self._error("no active game (send new_game first)")
+            await self._error("no active game (send new_game first)", msg="server.err.no_active_game")
             return
         if getattr(s, "launcher", None) is None:
-            await self._error("Undo needs the full bot")
+            await self._error("Undo needs the full bot", msg="server.err.undo_needs_bot")
             return
         if self.advancing or s.thinking_since is not None:
-            await self._error("Wait for the bot to finish")
+            await self._error("Wait for the bot to finish", msg="server.err.wait_bot")
             return
         if not s.need_human:
-            await self._error("no prompt is waiting for you right now")
+            await self._error("no prompt is waiting for you right now", msg="server.err.no_prompt")
             return
         if not self.human_decisions:
             await self._error("Nothing to undo")
@@ -2126,11 +2199,24 @@ class Server:
             self.undos = n
             self.auto_passed = kept_auto
 
-    async def _error(self, text: str) -> None:
+    async def _error(self, text, *, msg: str | None = None, args: dict | None = None) -> None:
+        """An error frame: the English `text` plus its `{msg, args}` (schema §1.7, §3.3).
+
+        A message object (`{text, msg, args}`) is accepted as-is. An upstream failure with no
+        catalog entry keeps its English and carries `server.err.detail`, exactly like the Rust
+        server's `i18n::upstream`; known refusals pass their key and typed arguments.
+        """
+        if isinstance(text, dict):
+            err = text
+            text = err["text"]
+            msg = err.get("msg")
+            args = err.get("args")
+        if msg is None:
+            msg, args = "server.err.detail", {"detail": text}
         if self.ws is None:
             return
         try:
-            await self.ws.send_json({"t": "error", "text": text})
+            await self.ws.send_json({"t": "error", "text": text, "msg": msg, "args": args or {}})
         except (WebSocketDisconnect, RuntimeError):
             pass
 
@@ -2141,7 +2227,94 @@ class _DeckLike:
         self.extra = list(d.extra)
 
 
-def _card_json(code: int) -> dict:
+# --- per-locale card text (plan docs/plans/i18n.md §6) ------------------------------------------------------------
+# `locale/<tag>/texts.cdb`, built by scripts/app/build_card_text.py; in a checkout the same relative path the app's
+# card-data unit ships. One read-only handle per tag, opened lazily; a table that does not open is reported once and
+# its cards stay English. The Rust server reads the active pack's `locale/` first (src/decklight/web has no packs).
+LOCALE_ROOT = ROOT / "data" / "cache" / "app" / "locale"
+LOCALE_TAG_RE = re.compile(r"[A-Za-z0-9_-]{1,35}")
+_locale_lock = threading.Lock()
+_locale_root_seen: Path | None = None
+_locale_tables: dict[str, Path] = {}
+_locale_conns: dict[str, sqlite3.Connection | None] = {}
+
+
+def _locale_refresh() -> None:
+    """Discover the tables under LOCALE_ROOT (again if the root changed, as tests do). Caller holds the lock."""
+    global _locale_root_seen
+    root = Path(LOCALE_ROOT)
+    if _locale_root_seen == root:
+        return
+    _locale_tables.clear()
+    _locale_conns.clear()
+    if root.is_dir():
+        for p in sorted(root.glob("*/texts.cdb")):
+            if p.is_file() and LOCALE_TAG_RE.fullmatch(p.parent.name):
+                _locale_tables[p.parent.name] = p
+    _locale_root_seen = root
+
+
+def _locale_conn(tag: str) -> sqlite3.Connection | None:
+    """The table handle for `tag` (None = unreadable). Caller holds the lock."""
+    if tag in _locale_conns:
+        return _locale_conns[tag]
+    path = _locale_tables[tag]
+    con = None
+    try:
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, check_same_thread=False)
+        # SQLite opens a non-database file lazily: the first query is what tells.
+        con.execute("SELECT name, desc, pend_desc, monster_desc FROM texts LIMIT 0").fetchall()
+    except sqlite3.Error as e:
+        print(f"WARN web: locale table {path} unreadable ({e}); its cards stay English", flush=True)
+        con = None
+    _locale_conns[tag] = con
+    return con
+
+
+def locale_tags() -> list[str]:
+    """The card-text languages this install has (the lobby's `card_locales`): tags whose table opens."""
+    with _locale_lock:
+        _locale_refresh()
+        return sorted(t for t in _locale_tables if _locale_conn(t) is not None)
+
+
+def _locale_resolve(requested: str) -> str | None:
+    """The tag to answer in: exact, else the only loaded tag of the same base language (`pt` -> `pt-BR`)."""
+    want = requested.strip().replace("_", "-")
+    if not want:
+        return None
+    with _locale_lock:
+        _locale_refresh()
+        for tag in _locale_tables:
+            if tag.lower() == want.lower():
+                return tag
+        base = want.split("-")[0].lower()
+        same = [t for t in _locale_tables if t.split("-")[0].lower() == base]
+        return same[0] if len(same) == 1 else None
+
+
+def _locale_row(tag: str, code: int) -> dict:
+    """The card's translated fields in `tag`'s table (empty when the table has no row); "" is untranslated."""
+    with _locale_lock:
+        _locale_refresh()
+        con = _locale_conn(tag)
+        if con is None:
+            return {}
+        try:
+            row = con.execute(
+                "SELECT name, desc, pend_desc, monster_desc FROM texts WHERE id=?", (code,)
+            ).fetchone()
+        except sqlite3.Error:
+            return {}
+    if row is None:
+        return {}
+    out = {}
+    for key, value in zip(("name", "desc", "pend_desc", "monster_desc"), row):
+        out[key] = value.strip() if isinstance(value, str) and value.strip() else None
+    return out
+
+
+def _card_json(code: int, lang: str | None = None) -> dict:
     from decklight.engine.resources import load_cards
     from decklight.web.view import DB
 
@@ -2153,7 +2326,7 @@ def _card_json(code: int) -> dict:
     atk, dfn, level, rank, link, type_ = st
     if cd is not None:
         atk, dfn = cd.attack, cd.defense
-    return {
+    out = {
         "code": code,
         "name": names.get(code, f"#{code}"),
         "type": type_,
@@ -2167,6 +2340,68 @@ def _card_json(code: int) -> dict:
         "def": dfn,
         "text": text,
     }
+    # No `lang`, or English: today's fields, byte-identical (the localized shape adds keys).
+    want = (lang or "").strip()
+    if not want or want.lower() == "en":
+        return out
+    # An unknown tag (or a tag whose table is unreadable) answers in English, with the markers saying so.
+    tag = _locale_resolve(want)
+    row = _locale_row(tag, code) if tag else {}
+    name, name_lang = _locale_pick(row.get("name"), out["name"], tag)
+    english_pend = _pendulum_effect(text)
+    # A Pendulum card's `desc` is its monster part only (mirror of server.rs `localized_card_json`).
+    if english_pend is not None:
+        desc, desc_lang = _locale_pick(row.get("monster_desc"), _monster_effect(text) or text, tag)
+    else:
+        desc, desc_lang = _locale_pick(row.get("desc"), text, tag)
+    pend, pend_lang = _locale_pick(row.get("pend_desc"), english_pend or "", tag)
+    out.update({"name": name, "desc": desc, "pend_desc": pend,
+                "lang": {"name": name_lang, "desc": desc_lang, "pend_desc": pend_lang}})
+    return out
+
+
+def _locale_pick(translated: str | None, english: str, tag: str | None) -> tuple[str, str]:
+    if translated and translated.strip():
+        return translated.strip(), tag or "en"
+    return english, "en"
+
+
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+
+
+def _monster_effect(desc: str) -> str | None:
+    """The monster part of a combined Pendulum text (mirror of cards::locale::monster_effect)."""
+    low = (desc or "").translate(_ASCII_LOWER)
+    for marker in ("[ monster effect ]", "[monster effect]", "[ flavor text ]", "[flavor text]"):
+        at = low.find(marker)
+        if at >= 0:
+            text = desc[at + len(marker):].strip()
+            return text or None
+    return None
+
+
+def _pendulum_effect(desc: str) -> str | None:
+    """The `[ Pendulum Effect ]` part of the combined English text (mirror of cards::locale::pendulum_effect).
+
+    `DB.effect_text` collapses newlines, so this works on the collapsed text and on the raw `texts.desc` rows: the
+    part between the pendulum marker and the divider (or the next `[ … ]` header)."""
+    low = (desc or "").translate(_ASCII_LOWER)
+    start = -1
+    for marker in ("[ pendulum effect ]", "[pendulum effect]"):
+        at = low.find(marker)
+        if at >= 0:
+            start = at + len(marker)
+            break
+    if start < 0:
+        return None
+    rest, low_rest = desc[start:], low[start:]
+    end = len(rest)
+    for marker in ("---", "[ monster effect ]", "[monster effect]"):
+        at = low_rest.find(marker)
+        if at >= 0:
+            end = min(end, at)
+    text = rest[:end].strip()
+    return text or None
 
 
 def _type_str(type_: int) -> str:
@@ -2300,7 +2535,7 @@ def create_app(
             code = int(req.path_params["code"])
         except ValueError:
             return JSONResponse({"error": "bad code"}, status_code=404)
-        return JSONResponse(_card_json(code))
+        return JSONResponse(_card_json(code, req.query_params.get("lang")))
 
     deck_index: list = []  # [DeckIndex] once loaded: the lobby deck browser's index (scripts/data/build_deck_index.py)
 
@@ -2374,7 +2609,7 @@ def create_app(
                 try:
                     msg = json.loads(raw)
                 except json.JSONDecodeError:
-                    await srv._error("not JSON")
+                    await srv._error("not JSON", msg="server.err.not_json")
                     continue
                 if srv.ws is not ws:
                     break  # taken over by a newer connection
@@ -2431,7 +2666,8 @@ def create_app(
                         else:
                             await srv.send_state(full_log=True)
                     else:
-                        await srv._error(f"unknown message {t!r}")
+                        await srv._error(f"unknown message {t!r}", msg="server.err.unknown_message",
+                                        args={"which": repr(t)})
         finally:
             if srv.ws is ws:
                 srv.ws = None

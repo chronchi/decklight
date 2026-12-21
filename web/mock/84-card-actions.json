@@ -372,12 +372,14 @@
      "zone": "hand",
      "seq": 0
     },
-    "effect": null
+    "effect": null,
+    "msg": "view.label.normal_summon",
+    "args": {"card": 14558128}
    },
    {
     "index": 1,
     "verb": "set",
-    "label": "Set Ash Blossom & Joyous Spring",
+    "label": "Set Ash Blossom & Joyous Spring (monster)",
     "card": {
      "uid": "yh1",
      "code": 14558128,
@@ -397,12 +399,14 @@
      "zone": "hand",
      "seq": 0
     },
-    "effect": null
+    "effect": null,
+    "msg": "view.label.set_monster",
+    "args": {"card": 14558128}
    },
    {
     "index": 2,
     "verb": "activate",
-    "label": "Activate Ash Blossom & Joyous Spring (discard this card; negate an effect that would add a card from the Deck to the hand)",
+    "label": "Activate Ash Blossom & Joyous Spring (\"When a card or effect is activated that would add a card from the Deck to the hand: you can discard this card; negate that effect.\")",
     "card": {
      "uid": "yh1",
      "code": 14558128,
@@ -422,27 +426,35 @@
      "zone": "hand",
      "seq": 0
     },
-    "effect": "When a card or effect is activated that would add a card from the Deck to the hand: you can discard this card; negate that effect."
+    "effect": "When a card or effect is activated that would add a card from the Deck to the hand: you can discard this card; negate that effect.",
+    "msg": "view.label.activate_effect",
+    "args": {"card": 14558128, "effect": "When a card or effect is activated that would add a card from the Deck to the hand: you can discard this card; negate that effect."}
    },
    {
     "index": 3,
     "verb": "to_battle",
-    "label": "Battle",
+    "label": "Go to Battle Phase",
     "card": null,
     "where": null,
-    "effect": null
+    "effect": null,
+    "msg": "view.label.to_battle",
+    "args": {}
    },
    {
     "index": 4,
     "verb": "end_turn",
-    "label": "End turn",
+    "label": "End the turn",
     "card": null,
     "where": null,
-    "effect": null
+    "effect": null,
+    "msg": "view.label.end_turn",
+    "args": {}
    }
   ],
   "min": 0,
-  "max": 0
+  "max": 0,
+  "msg": "view.prompt.idle",
+  "args": {"phase": "main1"}
  },
  "log": [
   {
@@ -455,7 +467,7 @@
   {
    "n": 2,
    "actor": "you",
-   "text": "Normal Summoned Mitsurugi no Mikoto, Saji",
+   "text": "Normal Summons Mitsurugi no Mikoto, Saji",
    "card": {
     "uid": "ym1",
     "code": 18176525,
@@ -470,14 +482,18 @@
     "counters": 0,
     "overlays": []
    },
-   "kind": "summon"
+   "kind": "summon",
+   "msg": "view.say.summon",
+   "args": {"card": 18176525}
   },
   {
    "n": 3,
    "actor": "bot",
-   "text": "sets a card",
+   "text": "Sets a monster",
    "card": null,
-   "kind": "mset"
+   "kind": "mset",
+   "msg": "view.hidden.mset",
+   "args": {}
   }
  ],
  "thinking": null,

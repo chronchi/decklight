@@ -78,18 +78,20 @@
     "text": "Your move — Main Phase 1",
     "card": null,
     "options": [
-      {"index": 0, "verb": "normal", "label": "Normal Summon Aramasa", "card": {"uid": "yh2", "code": 40543231, "name": "Mitsurugi no Mikoto, Aramasa", "faceup": true, "pos": null, "atk": 1200, "def": 600, "level": 4, "rank": 0, "link": 0, "counters": 0, "overlays": []}, "where": {"side": "you", "zone": "hand", "seq": 1}, "effect": null},
-      {"index": 1, "verb": "activate", "label": "Activate Mitsurugi Prayers", "card": {"uid": "yh3", "code": 45171524, "name": "Mitsurugi Prayers", "faceup": true, "pos": null, "atk": 0, "def": 0, "level": 0, "rank": 0, "link": 0, "counters": 0, "overlays": []}, "where": {"side": "you", "zone": "hand", "seq": 2}, "effect": "Tribute 1 Reptile monster; Ritual Summon 1 'Mitsurugi' Ritual Monster from your hand."},
-      {"index": 2, "verb": "to_battle", "label": "Battle", "card": null, "where": null, "effect": null},
-      {"index": 3, "verb": "end_turn", "label": "End turn", "card": null, "where": null, "effect": null}
+      {"index": 0, "verb": "normal", "label": "Normal Summon Mitsurugi no Mikoto, Aramasa", "card": {"uid": "yh2", "code": 40543231, "name": "Mitsurugi no Mikoto, Aramasa", "faceup": true, "pos": null, "atk": 1200, "def": 600, "level": 4, "rank": 0, "link": 0, "counters": 0, "overlays": []}, "where": {"side": "you", "zone": "hand", "seq": 1}, "effect": null, "msg": "view.label.normal_summon", "args": {"card": 40543231}},
+      {"index": 1, "verb": "activate", "label": "Activate Mitsurugi Prayers (\"Tribute 1 Reptile monster; Ritual Summon 1 'Mitsurugi' Ritual Monster from your hand.\")", "card": {"uid": "yh3", "code": 45171524, "name": "Mitsurugi Prayers", "faceup": true, "pos": null, "atk": 0, "def": 0, "level": 0, "rank": 0, "link": 0, "counters": 0, "overlays": []}, "where": {"side": "you", "zone": "hand", "seq": 2}, "effect": "Tribute 1 Reptile monster; Ritual Summon 1 'Mitsurugi' Ritual Monster from your hand.", "msg": "view.label.activate_effect", "args": {"card": 45171524, "effect": "Tribute 1 Reptile monster; Ritual Summon 1 'Mitsurugi' Ritual Monster from your hand."}},
+      {"index": 2, "verb": "to_battle", "label": "Go to Battle Phase", "card": null, "where": null, "effect": null, "msg": "view.label.to_battle", "args": {}},
+      {"index": 3, "verb": "end_turn", "label": "End the turn", "card": null, "where": null, "effect": null, "msg": "view.label.end_turn", "args": {}}
     ],
     "min": 0,
-    "max": 0
+    "max": 0,
+    "msg": "view.prompt.idle",
+    "args": {"phase": "main1"}
   },
   "log": [
     {"n": 1, "actor": "system", "text": "Turn 3 — your Main Phase 1", "card": null, "kind": null},
-    {"n": 2, "actor": "you", "text": "Normal Summoned Mitsurugi no Mikoto, Saji", "card": {"uid": "ym1", "code": 18176525, "name": "Mitsurugi no Mikoto, Saji", "faceup": true, "pos": "atk", "atk": 1200, "def": 600, "level": 4, "rank": 0, "link": 0, "counters": 0, "overlays": []}, "kind": "summon"},
-    {"n": 3, "actor": "bot", "text": "sets a card", "card": null, "kind": "mset"}
+    {"n": 2, "actor": "you", "text": "Normal Summons Mitsurugi no Mikoto, Saji", "card": {"uid": "ym1", "code": 18176525, "name": "Mitsurugi no Mikoto, Saji", "faceup": true, "pos": "atk", "atk": 1200, "def": 600, "level": 4, "rank": 0, "link": 0, "counters": 0, "overlays": []}, "kind": "summon", "msg": "view.say.summon", "args": {"card": 18176525}},
+    {"n": 3, "actor": "bot", "text": "Sets a monster", "card": null, "kind": "mset", "msg": "view.hidden.mset", "args": {}}
   ],
   "thinking": null,
   "result": null

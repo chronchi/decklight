@@ -5,6 +5,7 @@
 //! Scripts: the CardScripts root (system/proc scripts), `official/`, `pre-release/`, then each extra dir's `script/`;
 //! the first file of a name wins, so extras never override official scripts.
 pub mod emb;
+pub mod locale;
 pub mod pack;
 pub mod texts;
 

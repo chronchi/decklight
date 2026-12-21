@@ -6,7 +6,7 @@
     {"id": "snake-eye", "name": "Snake-Eye", "group": "pool"}
   ],
   "models": [
-    {"id": "base", "label": "Base model", "kind": "base", "deck_name": null, "deck_id": null},
+    {"id": "base", "label": "Base model", "kind": "base", "deck_name": null, "deck_id": null, "msg": "server.model.base", "args": {}},
     {
       "id": "3f9a12c7e1", "short": "3f9a", "label": "Tuned for Branded",
       "kind": "finetune", "deck_name": "Branded", "deck_id": "branded",

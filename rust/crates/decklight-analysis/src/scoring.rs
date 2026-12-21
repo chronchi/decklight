@@ -179,6 +179,7 @@ fn lp_evidence(rec: &Record) -> LpEvidence {
                     evidence.losses[seat].push(KeyHit {
                         criterion: 3, turn: row.turn, steps,
                         note: format!("observed LP fell from {} to {}", previous[seat], row.lp[seat]),
+                        note_msg: None, note_args: None,
                     });
                 }
             }

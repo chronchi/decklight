@@ -1,0 +1,37 @@
+<resources>
+    <!-- Brazilian Portuguese. Register: plain, informal "você"; official Yu-Gi-Oh! TCG terms ("carta", "Deck"). -->
+    <string name="channel_downloads">Downloads</string>
+    <string name="channel_downloads_desc">Artes das cartas e modelos sendo baixados em segundo plano</string>
+    <string name="channel_answering">Respondendo</string>
+    <string name="channel_answering_desc">O Ask está respondendo com o app em segundo plano</string>
+    <string name="channel_answers">Respostas</string>
+    <string name="channel_answers_desc">Uma resposta do Ask ficou pronta (ou falhou) enquanto o app estava em segundo plano</string>
+
+    <string name="notif_answering">Respondendo</string>
+    <string name="notif_question_placeholder">Sua pergunta</string>
+    <string name="notif_answer_ready">Resposta pronta</string>
+    <string name="notif_answer_failed">A resposta falhou: abra o Ask para ver o motivo e tentar de novo</string>
+    <string name="notif_download_default">um download</string>
+    <string name="notif_downloading">Baixando %1$s</string>
+    <string name="notif_waiting_wifi">Aguardando Wi-Fi · %1$s de %2$s GB</string>
+    <string name="notif_progress">%1$s de %2$s GB</string>
+    <string name="notif_starting">Iniciando…</string>
+
+    <string name="job_refused">O Android recusou a tarefa em segundo plano</string>
+    <string name="job_refused_detail">O Android recusou a tarefa em segundo plano: %1$s</string>
+
+    <string name="channel_room_duel">Duelo</string>
+    <string name="channel_room_duel_desc">Um duelo de sala em andamento</string>
+    <string name="notif_room_duel">Duelo em andamento — decklight</string>
+
+    <string name="share_error">Falha ao %1$s: %2$s</string>
+    <string name="share_what_reset">limpar a pasta de compartilhamento</string>
+    <string name="share_what_write">escrever %1$s</string>
+    <string name="share_what_send">abrir o menu de compartilhamento</string>
+    <string name="share_no_files">nenhum arquivo para compartilhar</string>
+    <string name="share_not_written">%1$s não foi gravado</string>
+    <string name="share_cannot_create">não foi possível criar %1$s</string>
+    <string name="share_files_count">%1$d arquivos</string>
+    <string name="share_default_name">exportar</string>
+    <string name="share_default_deck">deck</string>
+</resources>

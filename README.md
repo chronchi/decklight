@@ -19,14 +19,14 @@ the app loads it from YGOPRODeck when shown, or not at all if you turn it off.
        libayatana-appindicator3-dev librsvg2-dev
    ```
    Then [Rust](https://rustup.rs) and [uv](https://docs.astral.sh/uv/), if you don't have them.
-2. The source, with its submodules, the model bundle and the card pack (all checksum-verified):
+2. The source, with its submodules, and the model bundle (checksum-verified):
    ```bash
    git clone --recursive https://github.com/chronchi/decklight.git
    cd decklight
    scripts/release/fetch_release.sh
    ```
-   The script also installs the Linux core libraries from the `decklight-serve` asset into `build/rust/`, so the
-   desktop install ships the playing bot; a checkout that already has them is left unchanged.
+   The script also installs the Linux core libraries and the public opponent-deck prior from the `decklight-serve`
+   asset, so the desktop install ships the playing bot; a checkout that already has them is left unchanged.
 3. Build and install the app for your user (no sudo):
    ```bash
    rust/app/install_linux.sh
@@ -38,17 +38,23 @@ Android: `rust/app/build_android.sh` builds the APK (a developer build for now).
 bot in a room: [docs/guide/bots.md](docs/guide/bots.md).
 
 ## Release files
-The v0.4.0 release carries six assets and their checksums:
+The v0.4.0 release carries five assets and their checksums:
 - `decklight-v0.4.0-arm64.apk` — the Android app, with the product bot;
 - `decklight-models-v0.4.0.tar.gz` — the policy, value net and card embeddings the install fetches;
-- `decklight-cardpack-v0.4.0.zip` — the card-data update, which also carries the opponent-deck prior;
-- `decklight-cli-v0.4.0-linux-x86_64.tar.gz` — the `decklight` and `decklight-analyze` binaries with their data;
-- `decklight-serve-v0.4.0-linux-x86_64.tar.gz` — the belief-search server and the Linux core libraries the desktop
-  install uses;
+- `decklight-cli-v0.4.0-linux-x86_64.tar.gz` — the `decklight` binary (catalog, decks, score and `analyze`) with its data;
+- `decklight-serve-v0.4.0-linux-x86_64.tar.gz` — the belief-search server, the Linux core libraries and the full
+  runtime payload (web client, card data, scripts, public prior), with a launcher; unpack the models tarball next to
+  it and run `run.sh` (see its README). The desktop install also takes the Linux core libraries from it;
 - `decklight-skill-v0.4.0.zip` — the game-analysis skill for Claude Code, Codex and OpenCode.
 
-`SHA256SUMS` covers all six. `fetch_release.sh` verifies `release/MODELS-v0.4.0.sha256`,
-`release/CARDPACK-v0.4.0.sha256` and `release/SERVE-v0.4.0.sha256` before extracting anything.
+`SHA256SUMS` covers all five. `fetch_release.sh` verifies `release/MODELS-v0.4.0.sha256` and
+`release/SERVE-v0.4.0.sha256` before extracting anything.
+
+## New cards
+Card data (new cards, text, banlists) ships with the app. When new cards come out, a small release (0.4.1, 0.4.2, ...)
+brings them: download the newest APK from the [releases page](https://github.com/chronchi/decklight/releases) and
+install it over the old one (same signing key: your decks and saved games stay). On the desktop, `git pull` and run
+`scripts/release/fetch_release.sh` and `rust/app/install_linux.sh` again.
 
 ## The bot
 A learned policy proposes moves and a learned value net judges positions. On top of them, an honest search samples only

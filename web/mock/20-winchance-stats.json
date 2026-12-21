@@ -352,7 +352,7 @@
    {
     "index": 0,
     "verb": "normal",
-    "label": "Normal Summon Aramasa",
+    "label": "Normal Summon Mitsurugi no Mikoto, Aramasa",
     "card": {
      "uid": "yh2",
      "code": 40543231,
@@ -372,12 +372,14 @@
      "zone": "hand",
      "seq": 1
     },
-    "effect": null
+    "effect": null,
+    "msg": "view.label.normal_summon",
+    "args": {"card": 40543231}
    },
    {
     "index": 1,
     "verb": "activate",
-    "label": "Activate Mitsurugi Prayers",
+    "label": "Activate Mitsurugi Prayers (\"Tribute 1 Reptile monster; Ritual Summon 1 'Mitsurugi' Ritual Monster from your hand.\")",
     "card": {
      "uid": "yh3",
      "code": 45171524,
@@ -397,27 +399,35 @@
      "zone": "hand",
      "seq": 2
     },
-    "effect": "Tribute 1 Reptile monster; Ritual Summon 1 'Mitsurugi' Ritual Monster from your hand."
+    "effect": "Tribute 1 Reptile monster; Ritual Summon 1 'Mitsurugi' Ritual Monster from your hand.",
+    "msg": "view.label.activate_effect",
+    "args": {"card": 45171524, "effect": "Tribute 1 Reptile monster; Ritual Summon 1 'Mitsurugi' Ritual Monster from your hand."}
    },
    {
     "index": 2,
     "verb": "to_battle",
-    "label": "Battle",
+    "label": "Go to Battle Phase",
     "card": null,
     "where": null,
-    "effect": null
+    "effect": null,
+    "msg": "view.label.to_battle",
+    "args": {}
    },
    {
     "index": 3,
     "verb": "end_turn",
-    "label": "End turn",
+    "label": "End the turn",
     "card": null,
     "where": null,
-    "effect": null
+    "effect": null,
+    "msg": "view.label.end_turn",
+    "args": {}
    }
   ],
   "min": 0,
-  "max": 0
+  "max": 0,
+  "msg": "view.prompt.idle",
+  "args": {"phase": "main1"}
  },
  "log": [
   {
@@ -430,7 +440,7 @@
   {
    "n": 2,
    "actor": "you",
-   "text": "Normal Summoned Mitsurugi no Mikoto, Saji",
+   "text": "Normal Summons Mitsurugi no Mikoto, Saji",
    "card": {
     "uid": "ym1",
     "code": 18176525,
@@ -445,7 +455,9 @@
     "counters": 0,
     "overlays": []
    },
-   "kind": "summon"
+   "kind": "summon",
+   "msg": "view.say.summon",
+   "args": {"card": 18176525}
   },
   {
    "n": 3,
@@ -465,7 +477,9 @@
     "counters": 0,
     "overlays": []
    },
-   "kind": "activate"
+   "kind": "activate",
+   "msg": "view.say.activate",
+   "args": {"card": 24224830}
   },
   {
    "n": 4,
@@ -486,7 +500,9 @@
     "overlays": []
    },
    "kind": "activate",
-   "neg": "by Called by the Grave"
+   "neg": {"kind": "by", "card": {"code": 24224830, "name": "Called by the Grave"}},
+   "msg": "view.say.activate",
+   "args": {"card": 14558128}
   }
  ],
  "thinking": null,
@@ -506,13 +522,7 @@
   "neg_were_you": 1,
   "neg_bot": 1,
   "neg_were_bot": 2,
-  "chart_labels": [
-   "T1",
-   "T2",
-   "T3",
-   "T4",
-   "now"
-  ],
+  "chart_labels": [{"text": "T1", "msg": "view.stats.chart_turn", "args": {"n": 1}}, {"text": "T2", "msg": "view.stats.chart_turn", "args": {"n": 2}}, {"text": "T3", "msg": "view.stats.chart_turn", "args": {"n": 3}}, {"text": "T4", "msg": "view.stats.chart_turn", "args": {"n": 4}}, {"text": "now", "msg": "view.stats.chart_now", "args": {}}],
   "chart_you": [
    8000,
    8000,
@@ -532,19 +542,31 @@
     "turn": 4,
     "kind": "damage",
     "text": "Bot attacked with Snake-Eyes Flamberge Dragon",
-    "sub": "1800 damage \u00b7 you were 70%, then 72%"
+    "sub": "1800 damage \u00b7 you were 70%, then 72%",
+    "msg": "view.stats.bot_attack",
+    "args": {"card": 48452496},
+    "sub_msg": "view.stats.join",
+    "sub_args": {"a": {"msg": "view.stats.damage_sub", "args": {"n": 1800}}, "b": {"msg": "view.stats.winchance_span", "args": {"a": 70, "b": 72}}}
    },
    {
     "turn": 3,
     "kind": "negation",
     "text": "Your Ash Blossom & Joyous Spring was negated",
-    "sub": "by Called by the Grave \u00b7 you were 61%, then 38%"
+    "sub": "by Called by the Grave \u00b7 you were 61%, then 38%",
+    "msg": "view.stats.negated_you",
+    "args": {"card": 14558128},
+    "sub_msg": "view.stats.join",
+    "sub_args": {"a": {"msg": "view.stats.by", "args": {"card": 24224830}}, "b": {"msg": "view.stats.winchance_span", "args": {"a": 61, "b": 38}}}
    },
    {
     "turn": 2,
     "kind": "damage",
     "text": "Your Ame no Murakumo no Mitsurugi attacked",
-    "sub": "3300 damage \u00b7 you were 70%, then 72%"
+    "sub": "3300 damage \u00b7 you were 70%, then 72%",
+    "msg": "view.stats.your_attack",
+    "args": {"card": 19899073},
+    "sub_msg": "view.stats.join",
+    "sub_args": {"a": {"msg": "view.stats.damage_sub", "args": {"n": 3300}}, "b": {"msg": "view.stats.winchance_span", "args": {"a": 70, "b": 72}}}
    }
   ],
   "ledger": {

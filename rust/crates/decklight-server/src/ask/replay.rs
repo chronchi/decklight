@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde_json::{Value, json};
 use ygoenv_sys::{DuelConfig, Env, Obs};
 
+use crate::i18n;
 use crate::product::WcMap;
 use crate::server::{App, estimate_candidates, masked_softmax};
 
@@ -23,7 +24,7 @@ pub const SAMPLE_PLAYER: &str = "sample";
 /// Games listed when no record is given.
 const LIST_DEFAULT: u64 = 10;
 /// Event lines per turn in the whole-game summary (the `turn` argument shows them all).
-const EVENTS_PER_TURN: usize = 12;
+pub(super) const EVENTS_PER_TURN: usize = 12;
 /// Options shown per decision.
 const OPTIONS_CAP: usize = 12;
 
@@ -35,7 +36,7 @@ pub(super) fn text_arg(args: &Value, key: &str) -> Result<Option<String>, String
     }
 }
 
-fn whole_arg(args: &Value, key: &str) -> Result<Option<u64>, String> {
+pub(super) fn whole_arg(args: &Value, key: &str) -> Result<Option<u64>, String> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(v) => super::host::whole(v).filter(|&n| n >= 1).map(Some).ok_or(format!("`{key}` must be a whole number from 1, got {v}")),
@@ -66,7 +67,8 @@ fn result_word(won: i64) -> &'static str {
 /// The user's latest games, newest first (only games with a seat of ours, like `my_stats`).
 pub fn games(index: &Path, limit: u64) -> Result<Value, String> {
     let Some(con) = index_db(index)? else {
-        return Ok(json!({"games": [], "note": "no saved games yet: play a game first"}));
+        return Ok(json!({"games": [], "note": i18n::ask_no_games().text,
+            "note_msg": "ask.replay.no_games", "note_args": {}}));
     };
     let mut st = con
         .prepare(
@@ -136,6 +138,8 @@ pub(super) fn sample_seat(rec: &Value) -> i64 {
 
 /// The record file of game `id` ("last" = the newest game with a seat of ours; "sample-N" = a sample game).
 pub(super) fn record_path(app: &App, id: &str) -> Result<PathBuf, String> {
+    use rusqlite::OptionalExtension;
+
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
         return Err(format!("{id:?} is not a game id; call replay without a record to list the games"));
     }
@@ -143,43 +147,54 @@ pub(super) fn record_path(app: &App, id: &str) -> Result<PathBuf, String> {
         let p = app.root.join(SAMPLES_DIR).join(format!("{id}.match.json.gz"));
         return if p.is_file() { Ok(p) } else { Err(format!("no sample game {id:?}; call replay without a record to list the games")) };
     }
+    let mut owner = app.storage.lock();
+    owner.ready(app)?;
     let root = &app.records.root;
-    let con = index_db(&root.join("index.sqlite"))?;
-    let row: Option<(String, String)> = match &con {
-        None => None,
-        Some(con) => {
-            let q = if id == "last" {
-                "SELECT id, path FROM matches WHERE me >= 0 ORDER BY created DESC, rowid DESC LIMIT 1"
-            } else {
-                "SELECT id, path FROM matches WHERE id = ?1"
-            };
-            let mut st = con.prepare(q).map_err(|e| format!("cannot read the game history: {e}"))?;
-            let mut rows = if id == "last" { st.query([]) } else { st.query([id]) }
-                .map_err(|e| format!("cannot read the game history: {e}"))?;
-            match rows.next().map_err(|e| format!("cannot read the game history: {e}"))? {
-                Some(r) => Some((r.get(0).unwrap_or_default(), r.get(1).unwrap_or_default())),
-                None => None,
-            }
-        }
+    let selected = if id == "last" {
+        let selected = match index_db(&root.join("index.sqlite"))? {
+            Some(con) => con.query_row("SELECT id FROM matches WHERE me >= 0 ORDER BY created DESC, rowid DESC LIMIT 1",
+                [], |row| row.get::<_, String>(0)).optional().map_err(|e| format!("cannot read the game history: {e}"))?,
+            None => None,
+        };
+        let Some(selected) = selected else {
+            let names = samples(app).iter().filter_map(|g| g["id"].as_str().map(str::to_string)).collect::<Vec<_>>();
+            return Err(if names.is_empty() { i18n::ask_no_games().text } else { i18n::ask_no_games_samples(&names.join(", ")).text });
+        };
+        selected
+    } else { id.to_owned() };
+    let own = decklight_storage::policy::record_path(root, &selected).map_err(|e| e.to_string())?;
+    if crate::storage::load_owned(&own, &selected)?.is_some() {
+        return Ok(own);
+    }
+    // An indexed active game can lose its file. An unknown ID has no active row.
+    let indexed = if id == "last" {
+        true
+    } else if let Some(con) = index_db(&root.join("index.sqlite"))? {
+        con.query_row("SELECT 1 FROM matches WHERE id = ?1", [&selected], |_| Ok(()))
+            .optional().map_err(|e| format!("cannot read the game history: {e}"))?.is_some()
+    } else {
+        false
     };
-    let (id, indexed) = match row {
-        Some(r) => r,
-        None if id == "last" => {
-            let s: Vec<String> = samples(app).iter().filter_map(|g| g["id"].as_str().map(str::to_string)).collect();
-            let also = if s.is_empty() { String::new() } else { format!(" (sample games show how it works: {})", s.join(", ")) };
-            return Err(format!("no saved games yet: play a game first{also}"));
-        }
-        None => (id.to_string(), String::new()),
-    };
-    let own = root.join(format!("{id}.match.json.gz"));
-    let indexed = PathBuf::from(indexed);
-    if !indexed.as_os_str().is_empty() && indexed.is_file() {
-        Ok(indexed)
-    } else if own.is_file() {
-        Ok(own)
+    if indexed {
+        Err("Saved game file is missing".into())
     } else {
         Err(format!("no saved game {id:?}; call replay without a record to list the games"))
     }
+}
+
+/// Watch, saved Ask blocks and exports can outlive the active index row for their pinned game.
+pub(super) fn linked_game_error(error: String) -> String {
+    if error.starts_with("no saved game \"") {
+        "Saved game file is missing".into()
+    } else {
+        error
+    }
+}
+
+pub(super) fn path_failure(error: String) -> super::Fail {
+    if error == "Saved game file is missing" {
+        crate::i18n::storage_text("server.storage.game_missing").into()
+    } else { error.into() }
 }
 
 /// One of the user's decisions with more than one option (numbered from 1, in game order).
@@ -206,7 +221,7 @@ pub(super) struct TurnLog {
 
 /// Choice kinds left out of the log: chain passes, zones, positions and the steps of a card selection say nothing
 /// about the game (a 40-turn game had more of them than plays).
-const QUIET: [&str; 8] = ["pass", "place", "position", "select", "unselect", "finish", "cancel", "no"];
+pub(super) const QUIET: [&str; 8] = ["pass", "place", "position", "select", "unselect", "finish", "cancel", "no"];
 
 fn lps(app: &App, env: &Env<'_>, me: i32) -> (i64, i64) {
     let v = app.ctx.build_view(env, me, false);
@@ -230,7 +245,7 @@ pub(super) struct Game {
     pub(super) final_lp: (i64, i64),
 }
 
-fn event_line(e: &Value) -> String {
+pub(super) fn event_line(e: &Value) -> String {
     let who = if e["actor"] == "you" { "You" } else { "Opponent" };
     format!("{who}: {}", e["text"].as_str().unwrap_or(""))
 }
@@ -241,13 +256,41 @@ pub(super) fn open(app: &App, id: &str, cancel: &AtomicBool) -> Result<Game, Str
     // (`decklight_analysis`), and one seat rule (`analysis::seat_of`).
     let rec = decklight_record::load_record(&path)
         .map_err(|e| format!("cannot read the saved game: {e}"))?;
+    open_record(app, rec, id, cancel)
+}
+
+/// A saved game opened for the screens: a `full` record is replayed through the engine; a `seat` record (an online
+/// room duel) is folded from its stored seat stream (`ask/seat.rs`). Watch, the game page and text export take this
+/// one opener, so the web UI gets the same frame and turn shapes for either and never asks for the record's kind.
+pub(super) enum Opened {
+    Full(Game),
+    Seat(super::seat::SeatGame),
+}
+
+pub(super) fn open_any(
+    app: &App, id: &str, cancel: &AtomicBool, want_frames: bool, reveal: bool,
+) -> Result<Opened, String> {
+    let path = record_path(app, id)?;
+    let rec = decklight_record::load_record(&path).map_err(|e| format!("cannot read the saved game: {e}"))?;
+    if rec["kind"] == "seat" {
+        let typed = decklight_analysis::Record::from_value(rec.clone())
+            .map_err(|e| format!("cannot read the saved game: {e}"))?;
+        return super::seat::SeatGame::open(app, rec, typed, cancel, want_frames, reveal).map(Opened::Seat);
+    }
+    open_record(app, rec, id, cancel).map(Opened::Full)
+}
+
+fn open_record(app: &App, rec: Value, id: &str, cancel: &AtomicBool) -> Result<Game, String> {
     let typed = decklight_analysis::Record::from_value(rec.clone())
         .map_err(|e| format!("cannot read the saved game: {e}"))?;
-    let me = super::analysis::seat_of(app, &typed);
+    let me = if crate::storage::hosted(&rec) { 0 } else { super::analysis::seat_of(app, &typed) };
     if me < 0 {
         return Err("that game has no seat of yours (bot against bot); pick one of your games from the list".into());
     }
     let me = me as i32;
+    if rec["kind"] == "seat" {
+        return Err(i18n::seat_needs_full().text);
+    }
     let cfg = decklight_edopro::record::config_of(&rec).map_err(|e| format!("this game cannot be replayed: {e}"))?;
     let mut choices = Vec::new();
     for (i, r) in typed.responses.iter().enumerate() {
@@ -378,13 +421,16 @@ impl Game {
             "your_deck": name(self.me),
             "opponent_deck": name(opp),
             "opponent": self.rec["seats"][opp as usize]["type"],
-            "you_went": match first { Some(f) if f == self.me as i64 => "first", Some(_) => "second", None => "unknown" },
+            "you_went": if crate::storage::hosted(&self.rec) { "hosted" } else { match first { Some(f) if f == self.me as i64 => "first", Some(_) => "second", None => "unknown" } },
             "result": result,
             "ended_by": how,
             "turns": res["turns"],
             "final_lp": {"you": self.final_lp.0, "opponent": self.final_lp.1},
             "your_decisions": self.decisions.len(),
         });
+        if out["you_went"] == "hosted" {
+            out["seat"] = json!(self.me);
+        }
         if self.rec["sample"] == true {
             out["sample"] = json!(true);
             out["note"] = json!("a sample game shipped with the app, not one of the user's games");
@@ -672,8 +718,8 @@ pub(super) fn bot_view_at(
         "win_chance_now": pct(now),
         "bot_top": top,
         "you_picked": yours,
-        "note": "bot_prob is the bot's policy; win_chance (percent) plays one step ahead with the bot on both sides and \
-                 reads the value net, calibrated on bot games: an estimate, not a solved line",
+        "note": i18n::replay_bot_prob_note().text,
+        "note_msg": "ask.replay.bot_prob_note", "note_args": {},
     }))
 }
 
@@ -726,7 +772,8 @@ impl Game {
                 let yours = self.turns.iter().find(|t| t.turn == now).is_some_and(|t| t.yours);
                 let who = if yours { "your" } else { "the opponent's" };
                 out.push(json!({"turn": now, "player": if yours { "you" } else { "opponent" }, "more": 0, "frames": [
-                    {"who": "", "text": format!("Turn {now}: {who} turn"), "choice": i,
+                    {"who": "", "text": i18n::title_turn(now as i64, who).text,
+                     "msg": "view.title.turn", "args": {"turn": now, "who": who}, "choice": i,
                      "screen": screen(app, &env, self.me, &names, Vec::new(), Value::Null)}]}));
             }
             env.step(ch, &mut obs).map_err(|e| format!("the saved game does not replay (choice {i}): {e}"))?;
@@ -768,7 +815,19 @@ impl Game {
 /// position picks in between are not stops), or a turn starts or the duel ends.
 pub fn watch(app: &App, args: &Value, cancel: &AtomicBool) -> Result<Value, String> {
     let id = text_arg(args, "record")?.ok_or("`record` is required")?;
-    let g = open(app, &id, cancel)?;
+    let reveal = args["reveal"].as_bool().unwrap_or(true);
+    let mut result = match open_any(app, &id, cancel, true, reveal).map_err(linked_game_error)? {
+        Opened::Full(g) => watch_full(app, args, &g, cancel),
+        Opened::Seat(s) => super::seat::watch(args, &s),
+    }?;
+    let resolved = result["id"].as_str().unwrap_or(&id);
+    if !resolved.starts_with("sample-") && app.storage.lock().starred(resolved) {
+        result["starred"] = json!(true);
+    }
+    Ok(result)
+}
+
+fn watch_full(app: &App, args: &Value, g: &Game, cancel: &AtomicBool) -> Result<Value, String> {
     let last = g.turns.last().map_or(0, |t| t.turn);
     let from = whole_arg(args, "from_turn")?.map_or(1, |n| n as i32);
     let to = whole_arg(args, "to_turn")?.map_or(last, |n| n as i32);
@@ -778,7 +837,7 @@ pub fn watch(app: &App, args: &Value, cancel: &AtomicBool) -> Result<Value, Stri
     if to > last {
         return Err(format!("the game has turns 1 to {last}; turn {to} is not one of them"));
     }
-    let reveal = args["reveal"].as_bool().unwrap_or(true);
+    let reveal = crate::storage::hosted(&g.rec) || args["reveal"].as_bool().unwrap_or(true);
     let h = g.header();
     let names = [h["your_deck"].as_str().unwrap_or("You").to_string(), h["opponent_deck"].as_str().unwrap_or("Opponent").to_string()];
     let mut env = Env::new(app.engine, &g.cfg, false).map_err(|e| format!("could not start the replay: {e}"))?;
@@ -813,11 +872,28 @@ pub fn watch(app: &App, args: &Value, cancel: &AtomicBool) -> Result<Value, Stri
             break;
         }
         let seat = env.player();
-        let label = app.ctx.build_prompt(&env, seat, k as i64)
-            .and_then(|p| p["options"].as_array()?.iter().find(|o| o["index"].as_i64() == Some(ch as i64))?["label"].as_str().map(str::to_string))
-            .unwrap_or_else(|| app.ctx.fallback_label(&env, seat, ch.max(0) as usize));
+        // The caption is the chosen option's label with its `{msg, args}` (C23), as in the live replay.
+        let (label, msg, args) = app.ctx.build_prompt(&env, seat, k as i64)
+            .and_then(|p| {
+                let o = p["options"].as_array()?.iter().find(|o| o["index"].as_i64() == Some(ch as i64))?;
+                Some((o["label"].as_str()?.to_string(), o.get("msg").cloned(), o.get("args").cloned()))
+            })
+            .unwrap_or_else(|| {
+                let fb = app.ctx.fallback_english(&env, seat, ch.max(0) as usize);
+                let (msg, args) = fb.msg.map_or((None, None), |m| (Some(json!(m.msg)), Some(Value::Object(m.args))));
+                (fb.text, msg, args)
+            });
         let actor = if seat == g.me { &names[0] } else { &names[1] };
-        let caption = if k == 0 { Value::Null } else { json!({"actor": actor, "text": label}) };
+        let caption = if k == 0 {
+            Value::Null
+        } else {
+            let mut c = json!({"actor": actor, "text": label});
+            if let Some(m) = msg {
+                c["msg"] = m;
+                c["args"] = args.unwrap_or_else(|| json!({}));
+            }
+            c
+        };
         // Turns before `from` still run through the frame so its log and cues start at `from`.
         let mut f = frame(&env, &mut seen, &mut trace, k, turn, caption);
         if turn >= from {
@@ -831,7 +907,10 @@ pub fn watch(app: &App, args: &Value, cancel: &AtomicBool) -> Result<Value, Stri
     if env.done() && to == last {
         let w = env.winner();
         let who = if w == g.me { names[0].clone() } else { names[1].clone() };
-        let mut f = frame(&env, &mut seen, &mut trace, g.choices.len(), last, json!({"actor": who, "text": "Wins the duel"}));
+        let mut f = frame(
+            &env, &mut seen, &mut trace, g.choices.len(), last,
+            json!({"actor": who, "text": i18n::caption_win().text, "msg": "view.caption.win", "args": {}}),
+        );
         let how = if g.rec["result"]["surrendered"].as_bool() == Some(true) { "surrender" } else { "win" };
         f["result"] = json!({"winner": who, "reason": how});
         f["stop"] = json!(true);
@@ -845,7 +924,25 @@ pub fn watch(app: &App, args: &Value, cancel: &AtomicBool) -> Result<Value, Stri
     for f in &mut frames[..n - 1] {
         f["stats"] = Value::Null;
     }
-    Ok(json!({"id": g.id, "title": super::export::title_of(&g), "day": super::export::day_of(&g), "last_turn": last, "you_went": h["you_went"], "frames": frames}))
+    Ok(watch_result(&g.id, &h, last, frames))
+}
+
+/// The `games:watch` reply both openers return: the frames already carry the play screen's shape, so Watch and the
+/// export sheet read a full record's and a seat record's reply the same way.
+pub(super) fn watch_result(id: &str, h: &Value, last: i32, frames: Vec<Value>) -> Value {
+    // A25/C23: the title is a Text object (`{text, msg, args}`), like the live replay's (S11).
+    let title = super::export::title_text(h);
+    let mut title_json = match &title.msg {
+        Some(t) => t.to_json(),
+        None => json!({}),
+    };
+    title_json["text"] = json!(title.text);
+    let mut out = json!({"id": id, "title": title_json, "day": super::export::day_of(&h["when"]),
+           "last_turn": last, "you_went": h["you_went"], "frames": frames});
+    if let Some(seat) = h.get("seat") {
+        out["seat"] = seat.clone();
+    }
+    out
 }
 
 /// `ask_frames` (the chat's game blocks, not a model tool): the board after each play of a turn, or the board at one
@@ -853,7 +950,7 @@ pub fn watch(app: &App, args: &Value, cancel: &AtomicBool) -> Result<Value, Stri
 pub fn frames(app: &App, args: &Value, cancel: &AtomicBool) -> Result<Value, String> {
     let id = text_arg(args, "record")?.ok_or("`record` is required")?;
     let (turn, decision) = (whole_arg(args, "turn")?, whole_arg(args, "decision")?);
-    let g = open(app, &id, cancel)?;
+    let g = open(app, &id, cancel).map_err(linked_game_error)?;
     match (turn, decision) {
         (Some(t), None) => g.turn_frames(app, t as i32, cancel),
         (None, Some(d)) => {
@@ -872,7 +969,7 @@ pub fn frames(app: &App, args: &Value, cancel: &AtomicBool) -> Result<Value, Str
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::record::{RecordGame, ResponseRec};
     use crate::server::{Config, argmax_masked, build_state};
@@ -964,6 +1061,74 @@ pub(super) mod tests {
         let e = watch(&app, &json!({"record": id, "from_turn": 3, "to_turn": 2}), &no).unwrap_err();
         assert!(e.contains("pick the turns again"), "{e}");
         assert!(watch(&app, &json!({"record": id, "to_turn": last + 1}), &no).is_err());
+    }
+
+    /// G7: a saved online room duel (`kind:"seat"`, one viewer's stream, no `opt`) opens in Watch, exports as text,
+    /// refuses the EDOPro replay and answers Review with `review_needs_bot`; the game page opens it too.
+    #[test]
+    fn a_seat_record_opens_in_watch_and_text_and_review_needs_the_bot() {
+        use crate::ask::export::export;
+        let dir = std::env::temp_dir().join(format!("ask-seat-{}", crate::record::random_hex(6)));
+        let app = app(&dir);
+        let no = AtomicBool::new(false);
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/fixtures/seat/live4-duel.match.json.gz");
+        let rec = decklight_record::load_record(&fixture).unwrap();
+        assert_eq!(rec["kind"], "seat");
+        let id = rec["id"].as_str().unwrap().to_string();
+        std::fs::create_dir_all(&app.records.root).unwrap();
+        let path = app.records.root.join(format!("{id}.match.json.gz"));
+        crate::record::save_gz(&rec, &path).unwrap();
+        let typed = decklight_analysis::Record::load(&path).unwrap();
+        assert!(typed.responses.iter().all(|r| r.opt.is_none()), "a seat record has no app choices");
+
+        // Watch: one play-screen state per response of the viewer plus the end board, from the seat's stream.
+        let w = watch(&app, &json!({"record": id}), &no).unwrap();
+        let frames = w["frames"].as_array().unwrap();
+        assert_eq!(frames.len(), typed.responses.len() + 1, "a frame per response and the end board");
+        assert!(frames.iter().all(|f| f["t"] == "state" && f["view"]["you"].is_object() && f["prompt"].is_null()));
+        assert_eq!(w["last_turn"], typed.result.turns);
+        assert_eq!(frames.last().unwrap()["result"]["winner"], "pasted", "seat 0 won the recorded duel");
+        assert!(frames.iter().filter(|f| f["stop"] == true).count() > 1, "a turn start and plays are stops");
+        assert!(frames.iter().all(|f| f.get("kind").is_none()), "the frames carry the play-screen shape only");
+        // The seat's own hand is known (a full card, not a hidden placeholder) in at least the frames where it has cards.
+        assert!(frames.iter().any(|f| f["view"]["you"]["hand"].as_array().is_some_and(|h| h.iter().any(|c| !c.is_null()))));
+        // One turn only: the same frames, trimmed, with the turn's own first frame a stop.
+        let t2 = watch(&app, &json!({"record": id, "from_turn": 2, "to_turn": 2}), &no).unwrap();
+        let f2 = t2["frames"].as_array().unwrap();
+        assert!(!f2.is_empty() && f2.iter().all(|f| f["turn"] == 2));
+        assert_eq!(f2[0]["stop"], true, "a turn starts on a stop");
+        assert_eq!(f2[0]["view"], frames.iter().find(|f| f["choice"] == f2[0]["choice"]).unwrap()["view"]);
+
+        // Text: every turn named from the user's side, both duelists in the header.
+        let t = export(&app, &json!({"ids": [id], "as": "txt"}), &no).unwrap();
+        let text = t["text"].as_str().unwrap();
+        assert!(text.contains("\nTurn 1 ") && text.contains("\nTurn 36 "), "{text}");
+        assert!(text.contains("pasted") && text.contains("opponent"), "both decks named: {text}");
+        assert!(text.contains("your turn") && text.contains("opponent's turn"), "both players' turns: {text}");
+
+        // The .yrpX file needs a full record: the sheet does not offer it, and a direct call says why.
+        let e = export(&app, &json!({"ids": [id], "as": "yrp"}), &no).unwrap_err();
+        assert!(e.text().contains("one seat's stream"), "{e}");
+
+        // Review needs the local bot game; the screen shows the catalog sentence.
+        let e = crate::ask::games::review(&app, &json!({"record": id}), &no, &|_, _| {}).unwrap_err();
+        assert_eq!(e.text(), "Review needs the full bot");
+        assert_eq!(e.json()["msg"].as_str(), Some("server.err.review_needs_bot"));
+
+        // An analysis step id opens the Watch frame with the same `choice`: a seat record's frames are indexed by the
+        // response itself (no both-seats pick sum).
+        let k = typed.table.iter().map(|r| r.k).max().unwrap();
+        let sc = crate::ask::analysis::step_choice(&app, &json!({"record": id, "k": k})).unwrap();
+        assert_eq!(sc["choice"], k);
+
+        // The game page opens (the Games list's Watch tile lives there), with no engine decisions to check.
+        let p = crate::ask::games::page(&app, &json!({"record": id}), &no).unwrap();
+        assert_eq!(p["seat"], true);
+        assert_eq!(p["decisions"], json!([]));
+        let log = p["log"].as_array().unwrap();
+        assert_eq!(log.last().unwrap()["turn"], typed.result.turns);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Watch and the library's `view::board` are two seat views of the same game: at every frame that maps to a
@@ -1319,6 +1484,18 @@ pub(super) mod tests {
 
     /// The same, saved as a practice game when `practice`.
     pub(in crate::ask) fn play_and_save_as(app: &App, seed: u64, practice: bool) -> String {
+        let path = app.save_record(&generated_game(app, seed, practice)).unwrap();
+        path.file_name().unwrap().to_string_lossy().trim_end_matches(".match.json.gz").to_string()
+    }
+
+    pub(crate) fn hosted_game(app: &App, seed: u64) -> RecordGame {
+        let mut game = generated_game(app, seed, false);
+        game.mode = "lan".into();
+        game.seats = std::array::from_fn(|_| json!({"type":"remote", "client":"unknown"}));
+        game
+    }
+
+    fn generated_game(app: &App, seed: u64, practice: bool) -> RecordGame {
         let root = &app.root;
         let deck = |n: &str| crate::decks::load_ydk(&root.join("config/ask/eval/fixtures/decks").join(n)).unwrap();
         let (a, b) = (deck("blue-eyes-83b783.ydk"), deck("branded-b27239.ydk"));
@@ -1360,7 +1537,7 @@ pub(super) mod tests {
         assert!(opts.is_empty(), "a choice did not end in a response");
         let st = env.duel_state().unwrap();
         let human = json!({"type": "human", "player": app.records.install_id.clone()});
-        let g = RecordGame {
+        RecordGame {
             seed,
             first: Some(0),
             main0: a.main,
@@ -1377,18 +1554,32 @@ pub(super) mod tests {
             deck_names: Some(["Blue-Eyes".into(), "Branded".into()]),
             practice: Some(practice),
             ..Default::default()
-        };
-        let path = app.save_record(&g).unwrap();
-        path.file_name().unwrap().to_string_lossy().trim_end_matches(".match.json.gz").to_string()
+        }
     }
 
     pub(in crate::ask) fn app(dir: &Path) -> Arc<App> {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").canonicalize().unwrap();
-        let mut config = Config::defaults(&root);
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").canonicalize().unwrap();
+        std::fs::create_dir_all(dir).unwrap();
+        // Share the fixture inputs. Each app owns its own writable art and model tree.
+        #[cfg(unix)]
+        for name in ["third_party", "config", "decks", "src", "data/cards/emb", "data/cache/app"] {
+            let source = repo.join(name);
+            if source.is_dir() {
+                let target = dir.join(name);
+                std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+                if std::fs::read_link(&target).ok().as_ref() != Some(&source) {
+                    std::os::unix::fs::symlink(source, target).unwrap();
+                }
+            }
+        }
+        let mut config = Config::defaults(dir);
+        config.onnx_dir = repo.join("data/cache/onnx/ppoB40");
         config.records_dir = dir.join("records");
-        config.user_decks_dir = dir.join("decks");
+        config.user_decks_dir = dir.join("user-decks");
         config.secrets = Some(Arc::new(crate::ask::keys::SessionOnly::default()));
-        build_state(&config).unwrap()
+        let app = build_state(&config).unwrap();
+        assert!(app.assets.writes_art() && app.assets.model_writes());
+        app
     }
 
     /// Seeded games for checking the chat's game blocks by hand (scripts/app/ask_blocks_check.py):
@@ -1806,8 +1997,12 @@ pub(super) mod tests {
         let mut rec = decklight_record::load_gz(&path).unwrap();
         rec["id"] = json!("test-game");
         rec["created"] = json!("2026-11-25T00:00:00Z");
-        decklight_record::save_gz(&rec, &path).unwrap();
-        id
+        // A record's file name is its ID (storage provenance check), so the fixed ID gets its own file and index row.
+        decklight_record::save_gz(&rec, &app.records.root.join("test-game.match.json.gz")).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        app.records.remove_index_row(&id).unwrap();
+        app.records.reconcile_index().unwrap();
+        "test-game".to_string()
     }
 
     /// The screens of one game as `watch` and `frames` print them: the whole game's watch, the first turn with
@@ -1861,18 +2056,24 @@ pub(super) mod tests {
         // (file, sha256 of the JSON, frames) captured from /tmp/ga3e2-before by `dumps_screen_json`.
         // `sample-2.frames-decision-1` was re-captured when the chain prompt began naming the opening event (item 7b:
         // "Opponent Activates Ketu Dracotail. Chain?"); every other screen is byte-identical.
+        // The four `watch` hashes were re-captured when replay captions gained their `{msg, args}` (i18n P0-7); the
+        // JSON with caption `msg`/`args` removed is identical to the earlier capture.
+        // All four `watch` hashes and `sample-2.frames-decision-1` were re-captured when a chain decline became
+        // "Don't chain" (`view.label.pass`/`Pass` -> `view.label.dont_chain`/`Don't chain` in the captions) and the
+        // chain prompt became "Opponent: Activates ..." (`view.prompt.chain`); a JSON dump diff of GA_DUMP_DIR before
+        // and after this change shows those caption `text`/`msg` pairs and that one prompt text, nothing else.
         const WANT: [(&str, &str, usize); 12] = [
-            ("sample-1.watch", "a30fcd1edbfa591c9d7cd701031b8b3a7f454ae3cfd09932f6234c9b97efd2d5", 394),
-            ("sample-1.frames-turn-1", "1d9517f0123104e2a1c48b9bd4239217d3be4c2c9e9d34bbb0157590ac896b5b", 17),
+            ("sample-1.watch", "8920ba5505547d4a5b77c231ed0b99a7fa79c7bdb895eba66e20685c3c89efc3", 394),
+            ("sample-1.frames-turn-1", "d16758b8779e7ce7c2baf3bf451f30718a5ac95642abd24148c7b1f7d67e3d26", 17),
             ("sample-1.frames-decision-1", "95a1ba7f096e5040314f1e06f38eaef2a9231e67e1802369bf9c967e6e35b992", 1),
-            ("sample-2.watch", "4bada86389235292db90729983ad525a3211e8c7b059a5117b064dd60e5b0179", 432),
-            ("sample-2.frames-turn-1", "7ce38eab9273d75eaa464fd4c0ada272f8a792cb30c45eb1ce7866c733c9e47a", 9),
-            ("sample-2.frames-decision-1", "28197520104dba20221d329727ac5d251faed636692fa4d5fb54625c941f978d", 1),
-            ("sample-3.watch", "fc859e43dec6a7e3ae062df3b9fadfff11e434acc1cc8eac57c8ce446c990b6f", 510),
-            ("sample-3.frames-turn-1", "8b6e8b94c2a1c7fb66b94d9bf34ba3327c402adc5df3e5f0c411076b72b77b0a", 4),
+            ("sample-2.watch", "048922f5164553fbe20a4e3347c9535cc32ff7260bf6b53089f4b0c89832e13a", 432),
+            ("sample-2.frames-turn-1", "c03787398ec01b14db09f3d8c2506ba00b10dba3e3518354cd650254941d773e", 9),
+            ("sample-2.frames-decision-1", "cdbf6665e33a0ad5a0c0876b0f0c4bb6742a80f2355d3d48046244aa1115dc36", 1),
+            ("sample-3.watch", "610d17a22c8b7a6cfad2e036e5483e9158c5ee1285541595dad4d1fcf960b845", 510),
+            ("sample-3.frames-turn-1", "72c16aee5a2d05eac6be3c1068bc3548c1d84b1870310bf0c80eb2339e58f094", 4),
             ("sample-3.frames-decision-1", "996e636177bc8e8355f308df59232158d2a3b47cd785c0127cfc41e4ad72b29d", 1),
-            ("test-game.watch", "93728e4c0e9c81e39e9bf5be87d533cae84863de45842ea46b799254076a920b", 1244),
-            ("test-game.frames-turn-1", "41cab88149d2e310484bdc07c19c2ca87d62ed1269167fb6a8679e1a1ab3266a", 6),
+            ("test-game.watch", "46a42be3843899fc58cfe3d38ea252ef99bef989b4e7b87a574732e3c22e6760", 1244),
+            ("test-game.frames-turn-1", "35beba6ba10b0bec58653245d9fd0065b8d86f8d6a47829d3f6ae2a1f7e16755", 6),
             ("test-game.frames-decision-1", "c02e82592773b24b11d249f4b494fb3b3a0ef93d34b4a7d15e8e772458438500", 1),
         ];
         let dir = std::env::temp_dir().join(format!("ask-hash-{}", crate::record::random_hex(6)));

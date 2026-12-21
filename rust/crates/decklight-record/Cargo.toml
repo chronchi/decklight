@@ -10,6 +10,7 @@ name = "decklight_record"
 path = "src/lib.rs"
 
 [dependencies]
+decklight-storage = { path = "../decklight-storage" }
 ygoenv-sys = { path = "../../ygoenv-sys" }
 serde_json = "1"
 flate2 = "1.1"

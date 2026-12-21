@@ -301,7 +301,7 @@
   "prompt": {
     "id": 28,
     "kind": "chain",
-    "text": "Chain Droll & Lock Bird as C4?",
+    "text": "You: Activates Droll & Lock Bird. Chain?",
     "card": {
       "uid": "yh4",
       "code": 94145021,
@@ -320,7 +320,7 @@
       {
         "index": 0,
         "verb": "yes",
-        "label": "Chain Droll & Lock",
+        "label": "Yes — use Droll & Lock Bird",
         "card": {
           "uid": "yh4",
           "code": 94145021,
@@ -340,25 +340,31 @@
           "zone": "hand",
           "seq": 3
         },
-        "effect": "If your opponent adds a card from the Deck to the hand, send this card to the GY."
+        "effect": "If your opponent adds a card from the Deck to the hand, send this card to the GY.",
+        "msg": "view.label.yes_card",
+        "args": {"card": 94145021}
       },
       {
         "index": 1,
         "verb": "no",
-        "label": "Do not chain",
+        "label": "Don't chain",
         "card": null,
         "where": null,
-        "effect": null
+        "effect": null,
+        "msg": "view.label.dont_chain",
+        "args": {}
       }
     ],
     "min": 0,
-    "max": 0
+    "max": 0,
+    "msg": "view.prompt.chain",
+    "args": {"who": "you", "said": {"msg": "view.say.activate", "args": {"card": 94145021}}}
   },
   "log": [
     {
       "n": 6,
       "actor": "bot",
-      "text": "Activates Diabellstar the Black Witch (C1)",
+      "text": "Activates Diabellstar the Black Witch",
       "card": {
         "uid": "bm1",
         "code": 72270339,
@@ -373,12 +379,14 @@
         "counters": 0,
         "overlays": []
       },
-      "kind": "activate"
+      "kind": "activate",
+      "msg": "view.say.activate",
+      "args": {"card": 72270339}
     },
     {
       "n": 7,
       "actor": "you",
-      "text": "Chains Ash Blossom & Joyous Spring (C2)",
+      "text": "Activates Ash Blossom & Joyous Spring",
       "card": {
         "uid": "yh1",
         "code": 14558128,
@@ -393,7 +401,9 @@
         "counters": 0,
         "overlays": []
       },
-      "kind": "activate"
+      "kind": "activate",
+      "msg": "view.say.activate",
+      "args": {"card": 14558128}
     }
   ],
   "thinking": null,

@@ -1,6 +1,8 @@
 // Card HTML builders. Pure functions of Card objects; no game logic.
 // Without images (mock mode, 404, offline) a card renders as a quiet
 // placeholder frame: name band at the top, an empty art window below.
+import {t} from "../lib/i18n.js";
+
 const TOKEN = new URLSearchParams(location.search).get("t") || "";
 
 export function imgUrl(code, size) {
@@ -34,6 +36,42 @@ export function isHidden(card) {
 
 export function isMonster(card) {
   return !!card && (card.level > 0 || card.rank > 0 || card.link > 0 || card.atk > 0 || card.def > 0);
+}
+
+// ---------------------------------------------------------------- card text (plan docs/plans/i18n.md §6, step 2)
+// A card-text cache entry is `{name, text, type_str}` (the old English payload) or the localized shape
+// `{name, desc, pend_desc, text, lang: {name, desc, pend_desc}}`, where `lang` names the language of each field.
+// `desc` is the monster part of a Pendulum card; its Pendulum text rides in `pend_desc`, under its own heading.
+export function cardBody(ct) {
+  if (!ct) return "";
+  return typeof ct.desc === "string" && ct.desc !== "" ? ct.desc : (ct.text || "");
+}
+
+/** True when `field` came back in English while a non-English card-text language is active (the "EN" marker case). */
+export function isFallback(ct, field, active) {
+  return !!active && !!ct && ct.lang && typeof ct.lang === "object" && ct.lang[field] === "en";
+}
+
+/** The small, muted "EN" marker on a field that fell back to English; its title is in the app language. */
+export function enMarkHTML() {
+  return ' <abbr class="muted enmark" style="font-size:11px" lang="en" title="' + esc(t("app.card.en_title")) + '">EN</abbr>';
+}
+
+/**
+ * The text body of a card sheet: the effect text (`link` turns keywords into rule buttons; pass `kwHTML`), then for a
+ * Pendulum card its Pendulum text under a heading. A field that fell back to English is wrapped in `lang="en"` and
+ * carries the "EN" marker. English with no card-text language active renders exactly as before.
+ */
+export function cardTextHTML(ct, active, fallback, link) {
+  const render = (text) => link ? link(esc(text)) : esc(text);
+  const field = (value, name) => active && isFallback(ct, name, active)
+    ? '<span lang="en">' + render(value) + "</span>" + enMarkHTML()
+    : render(value);
+  let out = field(cardBody(ct) || fallback || "", "desc");
+  const pend = (ct && ct.pend_desc) || "";
+  if (pend) out += '<div class="typeline">' + t("app.card.pendulum") + "</div>" +
+    '<div class="dpend">' + field(pend, "pend_desc") + "</div>";
+  return out;
 }
 
 // Placeholder face: name band + art window. Used for every imageless card.
@@ -82,21 +120,25 @@ function badges(card) {
 }
 
 // Spoken name and state of a card: "Ash Blossom, Defense Position, DEF 1800, can act".
+// Each part is a whole clause from the catalog, joined as a list (never a word glued to a word).
 export function cardLabel(card, opts) {
   opts = opts || {};
   if (!card) return "";
   const hidden = isHidden(card);
-  const parts = [hidden ? (card.name ? "Set card: " + card.name : "Face-down card") : card.name || "#" + card.code];
-  if (!hidden && card.pos === "atk") parts.push("Attack Position");
-  if (!hidden && card.pos === "def") parts.push("Defense Position");
+  const parts = [hidden
+    ? (card.name ? t("render.card.set_named", {card: card.name}) : t("render.card.face_down"))
+    : card.name || "#" + card.code];
+  if (!hidden && card.pos === "atk") parts.push(t("render.card.pos_attack"));
+  if (!hidden && card.pos === "def") parts.push(t("render.card.pos_defense"));
   if (opts.stat && !hidden && typeof card.atk === "number" && (card.pos === "atk" || card.pos === "def")) {
-    parts.push(card.link > 0 ? "ATK " + card.atk + ", Link " + card.link : card.pos === "def" ? "DEF " + card.def : "ATK " + card.atk);
+    parts.push(card.link > 0 ? t("render.card.link_stats", {atk: card.atk, link: card.link})
+      : card.pos === "def" ? t("render.card.def_stat", {def: card.def}) : t("render.card.atk_stat", {atk: card.atk}));
   }
-  if (card.overlays && card.overlays.length) parts.push(card.overlays.length + (card.overlays.length === 1 ? " material" : " materials"));
-  if (card.counters) parts.push(card.counters + (card.counters === 1 ? " counter" : " counters"));
-  if (opts.selected) parts.push("selected");
-  if (opts.actionable) parts.push("can act");
-  if (opts.hint) parts.push("hint " + opts.hint.rank + ", bot's confidence " + opts.hint.pct + "%");
+  if (card.overlays && card.overlays.length) parts.push(t("render.card.materials", {n: card.overlays.length}));
+  if (card.counters) parts.push(t("render.card.counters", {n: card.counters}));
+  if (opts.selected) parts.push(t("render.card.selected"));
+  if (opts.actionable) parts.push(t("render.card.can_act"));
+  if (opts.hint) parts.push(t("render.card.hint", {rank: opts.hint.rank, pct: opts.hint.pct}));
   return parts.join(", ");
 }
 

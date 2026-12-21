@@ -45,18 +45,20 @@
   "prompt": {
     "id": 52,
     "kind": "position",
-    "text": "Change Ame no Murakumo no Mitsurugi's battle position?",
+    "text": "Choose a battle position for Ame no Murakumo no Mitsurugi",
     "card": {"uid": "ym2", "code": 19899073, "name": "Ame no Murakumo no Mitsurugi", "faceup": true, "pos": "atk", "atk": 2500, "def": 800, "level": 8, "rank": 0, "link": 0, "counters": 0, "overlays": []},
     "options": [
-      {"index": 0, "verb": "position", "label": "To Attack (2500 ATK)", "card": {"uid": "ym2", "code": 19899073, "name": "Ame no Murakumo no Mitsurugi", "faceup": true, "pos": "atk", "atk": 2500, "def": 800, "level": 8, "rank": 0, "link": 0, "counters": 0, "overlays": []}, "where": {"side": "you", "zone": "mzone", "seq": 0}, "effect": null},
-      {"index": 1, "verb": "position", "label": "To Defense (800 DEF)", "card": {"uid": "ym2", "code": 19899073, "name": "Ame no Murakumo no Mitsurugi", "faceup": true, "pos": "def", "atk": 2500, "def": 800, "level": 8, "rank": 0, "link": 0, "counters": 0, "overlays": []}, "where": {"side": "you", "zone": "mzone", "seq": 0}, "effect": null},
-      {"index": 2, "verb": "pass", "label": "Keep position", "card": null, "where": null, "effect": null}
+      {"index": 0, "verb": "position", "label": "Attack Position", "card": {"uid": "ym2", "code": 19899073, "name": "Ame no Murakumo no Mitsurugi", "faceup": true, "pos": "atk", "atk": 2500, "def": 800, "level": 8, "rank": 0, "link": 0, "counters": 0, "overlays": []}, "where": {"side": "you", "zone": "mzone", "seq": 0}, "effect": null, "position": "atk", "msg": "view.label.pos_attack", "args": {}},
+      {"index": 1, "verb": "position", "label": "Defense Position", "card": {"uid": "ym2", "code": 19899073, "name": "Ame no Murakumo no Mitsurugi", "faceup": true, "pos": "def", "atk": 2500, "def": 800, "level": 8, "rank": 0, "link": 0, "counters": 0, "overlays": []}, "where": {"side": "you", "zone": "mzone", "seq": 0}, "effect": null, "position": "def", "msg": "view.label.pos_defense", "args": {}},
+      {"index": 2, "verb": "pass", "label": "Pass", "card": null, "where": null, "effect": null, "msg": "view.label.pass", "args": {}}
     ],
     "min": 0,
-    "max": 0
+    "max": 0,
+    "msg": "view.prompt.position_card",
+    "args": {"card": 19899073}
   },
   "log": [
-    {"n": 4, "actor": "you", "text": "Summoned Ame no Murakumo no Mitsurugi", "card": {"uid": "ym2", "code": 19899073, "name": "Ame no Murakumo no Mitsurugi", "faceup": true, "pos": "atk", "atk": 2500, "def": 800, "level": 8, "rank": 0, "link": 0, "counters": 0, "overlays": []}, "kind": "summon"}
+    {"n": 4, "actor": "you", "text": "Normal Summons Ame no Murakumo no Mitsurugi", "card": {"uid": "ym2", "code": 19899073, "name": "Ame no Murakumo no Mitsurugi", "faceup": true, "pos": "atk", "atk": 2500, "def": 800, "level": 8, "rank": 0, "link": 0, "counters": 0, "overlays": []}, "kind": "summon", "msg": "view.say.summon", "args": {"card": 19899073}}
   ],
   "thinking": null,
   "result": null

@@ -1013,12 +1013,11 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "decklight-server",
- "flate2",
+ "decklight-storage",
  "libc",
  "log",
  "rand",
  "serde_json",
- "tar",
  "tauri",
  "tauri-build",
  "tokio",
@@ -1104,11 +1103,20 @@ name = "decklight-record"
 version = "0.4.0"
 dependencies = [
  "chrono",
+ "decklight-storage",
  "flate2",
  "rusqlite",
  "serde_json",
  "sha2 0.10.9",
  "ygoenv-sys",
+]
+
+[[package]]
+name = "decklight-rooms"
+version = "0.4.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1144,7 +1152,9 @@ dependencies = [
  "decklight-edopro",
  "decklight-onnx",
  "decklight-record",
+ "decklight-rooms",
  "decklight-search",
+ "decklight-storage",
  "decklight-view",
  "flate2",
  "futures-util",
@@ -1165,6 +1175,17 @@ dependencies = [
  "windows-native-keyring-store",
  "ygoenv-sys",
  "zbus-secret-service-keyring-store",
+]
+
+[[package]]
+name = "decklight-storage"
+version = "0.4.0"
+dependencies = [
+ "flate2",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tar",
 ]
 
 [[package]]

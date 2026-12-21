@@ -7,6 +7,7 @@
 //! (`complete_v2`) because this crate cannot depend on the analysis crate (the table builder needs the engine).
 
 use std::fs;
+use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -280,6 +281,31 @@ pub struct RecordGame {
     pub practice: Option<bool>,
 }
 
+/// The lock is kept open for the lifetime of the records owner.
+pub fn lock_root(requested: &Path) -> Result<(PathBuf, fs::File), String> {
+    use decklight_storage::policy::{create_dir, sync_dir};
+    let requested = if requested.file_name().is_some_and(|name| name == "rooms") {
+        requested.parent().filter(|path| !path.as_os_str().is_empty()).unwrap_or(Path::new("."))
+    } else {
+        requested
+    };
+    create_dir(requested).map_err(|e| e.to_string())?;
+    let mut root = requested.canonicalize().map_err(|e| e.to_string())?;
+    if root.file_name().is_some_and(|name| name == "rooms") {
+        root.pop();
+    }
+    let lock_path = root.join(".records.lock");
+    decklight_storage::policy::regular(&lock_path).map_err(|e| e.to_string())?;
+    let lock = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false)
+        .open(lock_path).map_err(|e| e.to_string())?;
+    lock.try_lock().map_err(|e| match e {
+        std::fs::TryLockError::WouldBlock => "Saved games are already open in another Decklight process".into(),
+        std::fs::TryLockError::Error(err) => err.to_string(),
+    })?;
+    sync_dir(&root).map_err(|e| e.to_string())?;
+    Ok((root, lock))
+}
+
 pub struct RecordEnv {
     pub root: PathBuf,
     pub app: String,
@@ -423,18 +449,8 @@ impl RecordEnv {
 
     /// Write an already-built record (temp + rename) and add it to the index.
     pub fn save(&self, rec: &Value, path: &Path) -> Result<(), String> {
-        let tmp = PathBuf::from(format!("{}.tmp", path.to_string_lossy().trim_end_matches(".gz")));
-        {
-            let f = fs::File::create(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
-            let mut enc = GzEncoder::new(f, Compression::default());
-            serde_json::to_writer(&mut enc, rec).map_err(|e| e.to_string())?;
-            enc.finish().map_err(|e| e.to_string())?;
-        }
-        fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))?;
-        if let Err(e) = self.index(rec, path) {
-            eprintln!("ALERT record: index update failed: {e}");
-        }
-        Ok(())
+        save_gz(rec, path)?;
+        self.index(rec, path)
     }
 
     pub fn write(&self, g: &RecordGame) -> Result<PathBuf, String> {
@@ -483,41 +499,27 @@ impl RecordEnv {
         }
     }
 
-    /// Delete saved games (Play > Games > Select): each file moves to `trash/` next to the records and its row leaves
-    /// the index, so the list, the stats and Ask no longer see it. Recover one by moving it back and deleting
-    /// `index.sqlite` (rebuilt from the files at the next start). Unknown ids are an error: the list was out of date.
-    pub fn trash(&self, ids: &[String]) -> Result<usize, String> {
-        let con = self.index_db()?;
-        let bin = self.root.join("trash");
-        fs::create_dir_all(&bin).map_err(|e| format!("{}: {e}", bin.display()))?;
-        let mut n = 0;
-        let mut unknown = Vec::new();
-        for id in ids {
-            let path: Option<String> = con
-                .query_row("SELECT path FROM matches WHERE id = ?1", [id], |r| r.get(0))
-                .map(Some)
-                .or_else(|e| if e == rusqlite::Error::QueryReturnedNoRows { Ok(None) } else { Err(e.to_string()) })?;
-            let Some(path) = path.map(PathBuf::from) else {
-                unknown.push(id.as_str());
-                continue;
-            };
-            // Only the file of that name in this records folder: the index's absolute path may be stale (a records
-            // folder copied or moved with its index) and must never move a file elsewhere (review 2026-11-15).
-            let name = path.file_name().ok_or_else(|| format!("{}: not a game file", path.display()))?;
-            let path = self.root.join(name);
-            match fs::rename(&path, bin.join(name)) {
-                Ok(()) => {}
-                // Already gone: the row is all that is left of it.
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(format!("{}: {e}", path.display())),
+    pub fn remove_index_row(&self, id: &str) -> Result<(), String> {
+        self.index_db()?.execute("DELETE FROM matches WHERE id = ?1", [id]).map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    /// Reconcile the disposable index against top-level files in one transaction.
+    pub fn reconcile_index(&self) -> Result<(), String> {
+        use decklight_storage::policy::{RECORD_SUFFIX, entries, regular};
+        let mut con = self.index_db()?;
+        let transaction = con.transaction().map_err(|e| e.to_string())?;
+        transaction.execute("DELETE FROM matches", []).map_err(|e| e.to_string())?;
+        for (id, path) in entries(&self.root, RECORD_SUFFIX).map_err(|e| e.to_string())? {
+            match regular(&path).map_err(|e| e.to_string()).and_then(|meta|
+                meta.ok_or_else(|| "file disappeared".to_string()).and_then(|_| load_record(&path)))
+            {
+                Ok(rec) if rec["id"].as_str() == Some(&id) => self.index_row(&transaction, &rec, &path)?,
+                Ok(_) => eprintln!("ALERT record: filename and ID disagree for {}", path.display()),
+                Err(e) => eprintln!("ALERT record: {} not indexed: {e}", path.display()),
             }
-            con.execute("DELETE FROM matches WHERE id = ?1", [id]).map_err(|e| e.to_string())?;
-            n += 1;
         }
-        if !unknown.is_empty() {
-            return Err(format!("{n} deleted; {} not found in your games (the list was out of date): {}", unknown.len(), unknown.join(", ")));
-        }
-        Ok(n)
+        transaction.commit().map_err(|e| e.to_string())
     }
 
     /// Index every record file in the records folder (after the table was rebuilt).
@@ -573,7 +575,19 @@ impl RecordEnv {
         let winner = rec["result"]["winner"].as_i64().unwrap_or(-1);
         let won = if me < 0 || winner < 0 { -1 } else { (winner == me) as i64 };
         let first = rec["first"].as_i64().unwrap_or(-1);
-        let (my_deck, opp_deck) = if me >= 0 { (name(me as usize), name(opp)) } else { (String::new(), String::new()) };
+        // A seat record carries only the viewer's deck at `decks[0]`, even when the viewer is seat 1 (plan §8.2,
+        // B2-10): read `me` from `decks[0]`, never from an absent `decks[1]`, so a guest's Games row is not blank.
+        let hosted = me < 0 && rec["mode"] == "lan"
+            && seats.as_slice().len() == 2 && seats.iter().all(|seat| seat["type"] == "remote");
+        let opp_type = if hosted { "hosted" } else { opp_type.as_str() };
+        let seat_record = rec["kind"].as_str() == Some("seat");
+        let (my_deck, opp_deck) = if me < 0 {
+            if hosted { (name(0), name(1)) } else { (String::new(), String::new()) }
+        } else if seat_record {
+            (name(0), String::new())
+        } else {
+            (name(me as usize), name(opp))
+        };
         con.execute(
             "INSERT OR REPLACE INTO matches \
              (id, created, mode, deck0_name, deck0_hash, deck1_name, deck1_hash, opponent, result, turns, path, \
@@ -619,23 +633,25 @@ pub fn kind_of(rec: &Value) -> &'static str {
 /// Write a gzip-compressed JSON document (temp + rename), the on-disk record rule.
 pub fn save_gz(value: &Value, path: &Path) -> Result<(), String> {
     if let Some(p) = path.parent() {
-        fs::create_dir_all(p).map_err(|e| format!("{}: {e}", p.display()))?;
+        decklight_storage::policy::create_dir(p).map_err(|e| format!("{}: {e}", p.display()))?;
     }
-    let tmp = PathBuf::from(format!("{}.tmp", path.to_string_lossy().trim_end_matches(".gz")));
+    let tmp = path.with_extension(format!("{}.tmp", random_hex(8)));
     {
-        let f = fs::File::create(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
+        let f = fs::OpenOptions::new().write(true).create_new(true).open(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
         let mut enc = GzEncoder::new(f, Compression::default());
         serde_json::to_writer(&mut enc, value).map_err(|e| e.to_string())?;
         enc.finish().map_err(|e| e.to_string())?;
     }
-    fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))?;
+    decklight_storage::policy::durable_rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(())
 }
 
 /// Read a gzip-compressed JSON document (a record).
 pub fn load_gz(path: &Path) -> Result<Value, String> {
     let f = fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    serde_json::from_reader(flate2::read::GzDecoder::new(f)).map_err(|e| format!("{}: {e}", path.display()))
+    // serde_json reads incrementally, so buffer the decompressed bytes before parsing.
+    let reader = BufReader::new(flate2::read::GzDecoder::new(f));
+    serde_json::from_reader(reader).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// Read a saved game and refuse anything that is not a `decklight.match/2` record with an action. v0 clean slate:
@@ -845,45 +861,38 @@ mod tests {
     }
 
     #[test]
-    fn deleted_games_go_to_the_trash_and_leave_the_index() {
-        let dir = std::env::temp_dir().join(format!("dl-rec-trash-{}", random_hex(4)));
+    fn a_seat_record_indexes_the_viewer_deck_at_decks_zero() {
+        let dir = std::env::temp_dir().join(format!("dl-rec-seatdeck-{}", random_hex(4)));
+        fs::create_dir_all(&dir).unwrap();
         let env = RecordEnv::new(Path::new("."), &dir);
-        let me = json!({"type": "human", "player": env.install_id.clone()});
-        let bot = json!({"type": "bot"});
-        let a = env.write(&game([me.clone(), bot.clone()], 0, 0, 1)).unwrap();
-        env.write(&game([me, bot], 0, 0, 2)).unwrap();
-        let id = load_gz(&a).unwrap()["id"].as_str().unwrap().to_string();
-        let ids = |dir: &Path| -> Vec<i64> {
-            let con = rusqlite::Connection::open(dir.join("index.sqlite")).unwrap();
-            let mut st = con.prepare("SELECT turns FROM matches ORDER BY turns").unwrap();
-            st.query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap()
+        let seat = |id: &str, viewer: i64| {
+            let seats = if viewer == 0 {
+                json!([{"type": "human", "client": "decklight"}, {"type": "remote"}])
+            } else {
+                json!([{"type": "remote"}, {"type": "human", "client": "decklight"}])
+            };
+            json!({
+                "format": FORMAT, "id": id, "created": "2026-12-11T10:15:00Z", "app": "test",
+                "source": "stream", "engine": {"core": "unknown"}, "importer": {"name": "i", "version": "1"},
+                "cards": {"pack": "p", "sha256": "0"}, "kind": "seat", "game": "0".repeat(64),
+                "decks": [{"main": [1], "extra": [], "side": [], "name": "Viewer Deck"}],
+                "seats": seats, "mode": "online", "viewer": viewer,
+                "messages": [], "responses": [], "result": {"winner": viewer, "turns": 2},
+                "end": {"kind": "win_msg", "winner": viewer, "lp": [8000, 0], "turn": 2},
+                "codes": {"remapped": 0, "unknown": []}, "table": [],
+            })
         };
-        assert_eq!(env.trash(std::slice::from_ref(&id)).unwrap(), 1);
-        assert_eq!(ids(&dir), [2]);
-        assert!(!a.exists() && dir.join("trash").join(a.file_name().unwrap()).is_file());
-        // An index path from another folder (records copied with their index) still trashes this folder's file.
-        let other = std::env::temp_dir().join(format!("dl-rec-trash-other-{}", random_hex(4)));
-        std::fs::create_dir_all(&other).unwrap();
+        env.save(&seat("seat-v0", 0), &dir.join("v0.match.json.gz")).unwrap();
+        env.save(&seat("seat-v1", 1), &dir.join("v1.match.json.gz")).unwrap();
         let con = rusqlite::Connection::open(dir.join("index.sqlite")).unwrap();
-        let b_id: String = con.query_row("SELECT id FROM matches", [], |r| r.get(0)).unwrap();
-        let b_name: String = con.query_row("SELECT path FROM matches", [], |r| r.get::<_, String>(0)).unwrap();
-        let b_name = Path::new(&b_name).file_name().unwrap().to_owned();
-        std::fs::write(other.join(&b_name), b"elsewhere").unwrap();
-        con.execute("UPDATE matches SET path = ?1", [other.join(&b_name).to_string_lossy()]).unwrap();
-        drop(con);
-        assert_eq!(env.trash(std::slice::from_ref(&b_id)).unwrap(), 1);
-        assert!(other.join(&b_name).is_file(), "the file in the other folder is not touched");
-        assert!(dir.join("trash").join(&b_name).is_file());
-        let _ = std::fs::remove_dir_all(&other);
-        env.write(&game([json!({"type": "human", "player": env.install_id.clone()}), json!({"type": "bot"})], 0, 0, 2)).unwrap();
-        // A second delete of the same game says the list was out of date.
-        assert!(env.trash(&[id]).unwrap_err().contains("not found"));
-        // A rebuild of the index does not bring the trashed game back.
-        let con = rusqlite::Connection::open(dir.join("index.sqlite")).unwrap();
-        con.execute_batch("ALTER TABLE matches DROP COLUMN kind").unwrap();
-        drop(con);
-        env.check_index();
-        assert_eq!(ids(&dir), [2]);
+        let row = |id: &str| -> (i64, String, i64) {
+            con.query_row("SELECT me, my_deck, won FROM matches WHERE id = ?1", [id], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
+            .unwrap()
+        };
+        assert_eq!(row("seat-v0"), (0, "Viewer Deck".into(), 1));
+        assert_eq!(row("seat-v1"), (1, "Viewer Deck".into(), 1), "viewer 1 reads decks[0], not decks[1]");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

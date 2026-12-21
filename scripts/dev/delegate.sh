@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Run an OpenCode agent on a brief in the background, with a swappable model, and log the run for benchmarking.
 #   scripts/dev/delegate.sh <brief.md> [model] [tag]
-#   model: full opencode id (default $YGO_AGENT_MODEL or opencode-go/deepseek-v4.1-flash)
+#   model: full opencode id (default $YGO_AGENT_MODEL or opencode-go/deepseek-v4.1-flash), or codex/<model>
+#          (codex/gpt-6.2-astra for reviews, codex/gpt-6.2-sol for implementation)
 #   tag:   run name (default: brief basename + model short name); DELEGATE_CORES (default 0-3) pins the cores
 # Steer a running agent by writing data/cache/briefs/<tag>.steer (printed at the top of its next shell command's output, logged in .steer.ack).
 # Writes data/cache/briefs/<tag>.{log,pid}; on exit appends a row to data/cache/briefs/runs.tsv:
@@ -32,7 +33,15 @@ fi
   [ -f "$DELEGATE_STEER" ] && stat -c %Y.%s "$DELEGATE_STEER" > "$DELEGATE_STEER.seen"  # an old steer is not news
   : > "$dir/$tag.log"
   for try in 1 2 3 4; do
-    taskset -c "${DELEGATE_CORES:-0-3}" opencode run --standalone --auto -m "$model" "$msg" -f "$brief" >> "$dir/$tag.log" 2>&1
+    if [[ $model == codex/* ]]; then
+      # Codex (ChatGPT account): codex/gpt-6.2-astra reviews, codex/gpt-6.2-sol implements; the workspace-write sandbox
+      # confines writes to the repository on top of the guard
+      taskset -c "${DELEGATE_CORES:-0-3}" codex exec --skip-git-repo-check -s workspace-write -C "$PWD" \
+        -m "${model#codex/}" "$msg Brief ($brief):
+$(cat "$brief")" >> "$dir/$tag.log" 2>&1
+    else
+      taskset -c "${DELEGATE_CORES:-0-3}" opencode run --standalone --auto -m "$model" "$msg" -f "$brief" >> "$dir/$tag.log" 2>&1
+    fi
     rc=$?
     # transient API errors end the run without a RESULT block: resume (state on disk survives) after a pause
     tail -c 400 "$dir/$tag.log" | grep -qiE 'overloaded|rate limit|ECONNRESET|503|502' || break

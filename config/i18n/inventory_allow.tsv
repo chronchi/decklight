@@ -1,0 +1,12 @@
+# file	literal	reason
+# Literals that are deliberately not UI copy. The inventory gate ignores them; review a new row like any diff.
+web/app.js	decklight	brand name (product wordmark in Settings, the game-over score and the lobby header)
+web/app.js	used against other decks	mock primer note field, not rendered by any screen
+web/features/games/watch.js	w-ico w-fill	CSS class names on an icon
+web/render/card.js	EN	the language code in the English-fallback marker (abbr lang=en)
+web/index.html	decklight	brand name (page title and wordmark)
+web/index.html	Loading decklight	pre-JS boot label; app.js sets the catalog label at boot
+web/index.html	Card	pre-JS side label; app.js sets the catalog label at boot
+web/index.html	Game log	pre-JS side label; app.js sets the catalog label at boot
+web/features/ask/blocks.js	you won	compares the replay tool result's own `result` value (server data), never shown as text
+web/features/ask/blocks.js	you lost	compares the replay tool result's own `result` value (server data), never shown as text

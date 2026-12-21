@@ -1,7 +1,7 @@
 //! The reading tools (`docs/plans/2026-11-24-game-analysis-toolkit.md` step 3, `analysis-v1.md` §1-§2):
 //! `index`/`find`, `identify`, `timeline`, `decisions` and `card`.
 //!
-//! Each is a library function returning a serde value; `decklight-analyze` only prints. Every T0 tool takes a
+//! Each is a library function returning a serde value; `decklight analyze` only prints. Every T0 tool takes a
 //! seat and returns that seat's view (`view.rs`), so hidden information stays hidden.
 
 use std::collections::BTreeMap;
@@ -126,7 +126,7 @@ impl Filters {
 /// Parse an index file, refusing a repeated `game` (§5).
 pub fn read_index(path: &Path) -> Result<Vec<IndexRow>, String> {
     let text = fs::read_to_string(path)
-        .map_err(|e| format!("{}: cannot read the index: {e}; run `decklight-analyze index` first", path.display()))?;
+        .map_err(|e| format!("{}: cannot read the index: {e}; run `decklight analyze index` first", path.display()))?;
     let mut out: Vec<IndexRow> = Vec::new();
     let mut seen: BTreeMap<String, String> = BTreeMap::new();
     for (i, line) in text.lines().enumerate() {

@@ -1,0 +1,176 @@
+{
+  "cards": {
+    "14558127": "Ash Blossom & Joyous Spring",
+    "24224830": "Called by the Grave",
+    "40543231": "Mitsurugi no Mikoto, Aramasa",
+    "96701991": "Snake-Eye Ash"
+  },
+  "frames": [
+    {
+      "t": "state",
+      "prompt": {
+        "id": 7,
+        "kind": "place",
+        "min": 1,
+        "max": 1,
+        "text": "Choose a zone for Mitsurugi no Mikoto, Aramasa",
+        "msg": "view.prompt.place_card",
+        "args": { "card": 40543231 },
+        "options": [
+          {
+            "index": 0,
+            "verb": "place",
+            "label": "Your Monster Zone 3",
+            "msg": "view.zone.mzone",
+            "args": { "side": "you", "zone": "mzone", "seq": 2, "col": 3, "slot": null }
+          }
+        ]
+      },
+      "log": [
+        {
+          "n": 12,
+          "actor": "bot",
+          "kind": "activate",
+          "text": "Activates Ash Blossom & Joyous Spring",
+          "msg": "view.say.activate",
+          "args": { "card": 14558127 },
+          "neg": null
+        },
+        {
+          "n": 31,
+          "actor": "you",
+          "kind": "activate",
+          "text": "Activates Snake-Eye Ash",
+          "msg": "view.say.activate",
+          "args": { "card": 96701991 },
+          "neg": { "kind": "by", "card": { "code": 24224830, "name": "Called by the Grave" } }
+        }
+      ],
+      "stats": {
+        "moments": [
+          {
+            "turn": 4,
+            "kind": "negation",
+            "text": "Your Ash Blossom & Joyous Spring was negated",
+            "msg": "view.stats.negated_you",
+            "args": { "card": 14558127 },
+            "sub": "by Called by the Grave",
+            "sub_msg": "view.stats.by",
+            "sub_args": { "card": 24224830 }
+          }
+        ]
+      },
+      "caption": {
+        "actor": "Kai",
+        "text": "Special Summon Snake-Eye Ash",
+        "msg": "view.label.special_summon",
+        "args": { "card": 96701991 }
+      },
+      "title": {
+        "text": "Blue Eyes vs Branded · seed 4711 · decklight",
+        "msg": "view.title.replay",
+        "args": { "you": "Blue Eyes", "them": "Branded", "seed": 4711 }
+      }
+    },
+    {
+      "t": "review",
+      "decisions": [
+        {
+          "k": 3,
+          "choice": 9,
+          "turn": 4,
+          "phase": "main1",
+          "kind": "chain",
+          "mark": "missed",
+          "win_pts_lost": -4.2,
+          "missed_response": true,
+          "auto_passed": false,
+          "your": { "label": "Pass", "msg": "view.label.pass", "args": {}, "card": { "code": 0, "name": null } },
+          "agent": {
+            "label": "Activate Ash Blossom & Joyous Spring",
+            "msg": "view.label.activate",
+            "args": { "card": 14558127 },
+            "card": { "code": 14558127, "name": "Ash Blossom & Joyous Spring" }
+          },
+          "note": "You passed; the agent would activate Activate Ash Blossom & Joyous Spring (-4.2 pp)",
+          "note_msg": "server.review.missed_note",
+          "note_args": {
+            "agent": { "msg": "view.label.activate", "args": { "card": 14558127 } },
+            "pp": "-4.2"
+          }
+        }
+      ]
+    },
+    {
+      "t": "log",
+      "rows": [
+        { "n": 44, "actor": "system", "kind": "auto_pass", "text": "(auto-passed)", "msg": "view.event.auto_passed", "args": {} }
+      ]
+    },
+    { "t": "phase", "phase": "main1", "text": "Main 1", "msg": "view.phase.short.main1", "args": {} },
+    {
+      "t": "error",
+      "text": "Could not scan this network (timeout)",
+      "msg": "server.rooms.scan_failed",
+      "args": { "detail": "timeout" }
+    },
+    {
+      "t": "error",
+      "code": "loading",
+      "stage": "cards",
+      "text": "Loading the card search…",
+      "msg": "server.err.loading",
+      "args": { "stage": "cards" }
+    },
+    {
+      "t": "packs",
+      "packs": {
+        "state": "stock",
+        "message": {
+          "text": "No card pack is published at the pack address yet (HTTP 404). The built-in cards stay in use; try again later.",
+          "msg": "server.packs.not_published",
+          "args": {}
+        }
+      }
+    },
+    {
+      "t": "ask_error",
+      "message": { "text": "Stopped.", "msg": "ask.err.stopped", "args": {} },
+      "action": "none"
+    },
+    {
+      "t": "ask_data",
+      "key": "analysis_decisions",
+      "error": {
+        "text": "seat 0 has no decisions on turn 3",
+        "msg": "ask.analysis.err.no_turn",
+        "args": { "seat": 0, "turn": 3 }
+      }
+    },
+    {
+      "t": "rooms",
+      "rooms": [
+        {
+          "name": "kai",
+          "address": "192.0.2.20:7911",
+          "seats": null,
+          "rule": {
+            "text": "TCG · 8000 LP · Master Rule 5",
+            "msg": "server.room.rules",
+            "args": { "region": "tcg", "lp": 8000, "mode": "5" }
+          },
+          "client": null
+        }
+      ]
+    },
+    {
+      "t": "state",
+      "caption": { "actor": "Blue Eyes", "text": "Wins the duel", "msg": "view.caption.win", "args": {} },
+      "title": {
+        "text": "Snake-Eye vs Branded · seed 4711 · decklight",
+        "msg": "view.title.replay",
+        "args": { "you": "Snake-Eye", "them": "Branded", "seed": 4711 }
+      }
+    }
+  ]
+}

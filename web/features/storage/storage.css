@@ -1,0 +1,175 @@
+/* Storage (Settings > Storage) and the shared delete/keep sheets used by Games.
+   Source of truth for the look: docs/ui/mocks/storage/ and scripts/app/storage_mocks.py (approved 2026-12-12).
+   Night palette only; the screen reuses the Settings header/body, the sheets are shared by Games and Storage. */
+
+#settings .st-body { padding-top: 6px; }
+#settings .st-body section { margin-top: 12px; }
+#settings .st-total { margin-top: 2px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line-2);
+  background: linear-gradient(180deg, var(--accent-tint), transparent 78%), var(--raise); }
+#settings .st-used { font-size: 32px; font-weight: 300; line-height: 1.1; color: var(--text);
+  font-variant-numeric: tabular-nums; }
+#settings .st-usedl { margin-top: 3px; font-size: 12.5px; color: var(--muted); line-height: 1.4; }
+#settings .stlist { display: grid; gap: 6px; }
+#settings .stkind { display: grid; grid-template-columns: 1fr auto auto; gap: 1px 8px; align-items: center;
+  width: 100%; min-height: 44px; padding: 6px 12px; text-align: left; border-radius: 12px;
+  border: 1px solid var(--line-2); background: var(--raise); }
+#settings .stkind .nm { grid-column: 1; font-size: 14.5px; color: var(--text); }
+#settings .stkind .sz { grid-column: 2; font-size: 13.5px; color: var(--text); font-variant-numeric: tabular-nums; }
+#settings .stkind .ct { grid-column: 1; font-size: 11.5px; color: var(--muted); }
+#settings .stkind .busyflag { grid-column: 1; font-size: 12px; color: var(--accent); }
+#settings .stkind .go { grid-column: 3; grid-row: 1 / 3; align-self: center; }
+#settings .stkind .why { grid-column: 1 / -1; margin-top: 3px; font-size: 11.5px; color: var(--muted);
+  line-height: 1.35; }
+#settings .stkind .kep { grid-column: 1 / 3; font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+#settings .stkind.hasnotes .go { grid-row: 1 / span 4; }
+#settings .stkind[aria-disabled="true"] { cursor: default; }
+#settings .stkind[aria-disabled="true"] .go { opacity: 0.35; }
+#settings .stkind .chev { width: 16px; height: 16px; }
+#settings .st-hint { margin: 5px 2px 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
+#settings .st-action { display: grid; grid-template-columns: minmax(0, 1fr) 16px; gap: 1px 8px;
+  align-items: center; width: 100%; min-height: 54px; padding: 7px 12px; text-align: left;
+  border-radius: 12px; border: 1px solid rgba(var(--accent-rgb), 0.4); background: var(--accent-tint); }
+#settings .st-action .at { grid-column: 1; font-size: 14px; color: var(--text); }
+#settings .st-action .ah { grid-column: 1; font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+#settings .st-action .chev { grid-column: 2; grid-row: 1 / 3; }
+#settings .st-notice { margin: 8px 0 2px; padding: 11px 13px; border-radius: 12px;
+  border: 1px solid rgba(var(--accent-rgb), 0.38);
+  background: linear-gradient(180deg, var(--accent-tint), transparent 82%), var(--raise); }
+#settings .st-notice.warn { border-color: rgba(var(--danger-rgb), 0.5);
+  background: linear-gradient(180deg, rgba(var(--danger-rgb), 0.08), transparent 82%), var(--raise); }
+#settings .st-rh { display: flex; align-items: flex-start; gap: 10px; }
+#settings .st-rh svg { width: 20px; height: 20px; flex: none; margin-top: 1px; color: var(--accent);
+  fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+#settings .st-notice.warn .st-rh svg { color: var(--danger); }
+#settings .st-rt { font-size: 14px; color: var(--text); line-height: 1.4; }
+#settings .st-rp { margin: 4px 0 0 30px; font-size: 12.5px; color: var(--muted); line-height: 1.4; }
+#settings .st-racts { display: flex; gap: 8px; margin: 10px 0 0 30px; }
+#settings .st-racts .ak-btn { min-height: 36px; font-size: 13px; padding: 0 12px; }
+#settings .st-rlines { margin: 5px 0 0 30px; display: grid; gap: 2px; font-size: 12.5px; color: var(--text);
+  line-height: 1.4; }
+#settings .st-rlines .sk { color: var(--muted); }
+
+#settings .st-tools { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+#settings .st-tools .gm-chips { flex: 1; margin: 0; }
+#settings .st-tools .gm-chips button { min-height: 34px; font-size: 12.5px; padding: 0 10px; }
+#settings .st-select { min-height: 34px; flex: none; font-size: 12.5px; padding: 0 12px; }
+#settings .st-ageline { display: flex; margin-top: 7px; }
+#settings .st-age { min-height: 34px; font-size: 12.5px; padding: 0 12px; }
+.st-sheet .st-age { display: grid; gap: 5px; margin: 4px 0 2px; }
+.st-sheet .st-age .st-agel { font-size: 12.5px; color: var(--muted); }
+.st-sheet .st-age input { min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line-2);
+  background: var(--raise); color: var(--text); font: inherit; font-size: 14px; width: 100%; }
+#settings .st-presshint { margin: 3px 2px 0; font-size: 12px; color: var(--muted); }
+#settings .st-selbar { display: flex; align-items: center; gap: 8px; min-height: 50px; padding: 2px 0;
+  border-bottom: 1px solid var(--line); margin-top: 2px; }
+#settings .st-selt { flex: 1; font-size: 14.5px; color: var(--text); }
+#settings .st-selbar .ak-btn { min-height: 38px; flex: none; font-size: 13px; }
+#settings .st-row { display: grid; grid-template-columns: 22px 58px minmax(0, 1fr); gap: 9px; align-items: center;
+  width: 100%; min-height: 60px; padding: 6px 0; border-bottom: 1px solid var(--line); text-align: left; }
+#settings .st-row.sel { background: var(--accent-tint); border-radius: 10px; }
+#settings .st-row.nopick { grid-template-columns: 58px minmax(0, 1fr); }
+#settings .st-row .gm-res { width: 58px; font-size: 10px; }
+#settings .st-tx { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+#settings .st-ti { font-size: 13.5px; color: var(--text); overflow-wrap: anywhere; }
+#settings .st-mi { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+#settings .st-keep { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; font-size: 11px;
+  color: var(--accent); white-space: nowrap; vertical-align: 1px; }
+#settings .st-keep svg { width: 13px; height: 13px; fill: currentColor; }
+#settings .st-cb { width: 22px; height: 22px; border-radius: 6px; border: 1.5px solid var(--muted);
+  display: grid; place-items: center; }
+#settings .st-row.sel .st-cb { border-color: var(--accent); background: var(--accent); color: var(--bg); }
+#settings .st-cb .ak-ico { width: 16px; height: 16px; stroke-width: 2.4; }
+#settings .st-foot { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+#settings .st-foot .st-selt { font-size: 13px; }
+#settings .st-foot .ak-btn { min-height: 44px; flex: none; font-size: 13px; }
+
+#settings .st-lrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 9px; align-items: center;
+  min-height: 50px; padding: 6px 0; border-bottom: 1px solid var(--line); width: 100%; text-align: left; }
+#settings .st-lrow.ord { grid-template-columns: 54px minmax(0, 1fr) auto; }
+#settings .st-lrow .st-ord { font-size: 10.5px; letter-spacing: 0.06em; color: var(--muted); text-align: center;
+  padding: 3px 0; border: 1px solid var(--line-2); border-radius: 6px; }
+#settings .st-lrow .st-rt2 { font-size: 12px; color: var(--muted); text-align: right; }
+#settings .st-lrow .st-drop { color: var(--danger); border-color: rgba(var(--danger-rgb), 0.45); }
+#settings .st-lrow.dis, #settings .st-lrow.miss .st-ti { color: var(--danger); }
+#settings .st-lrow .st-mi2 { display: block; font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+#settings .st-dz { color: var(--danger); border-color: rgba(var(--danger-rgb), 0.5); }
+#settings .st-orphan { margin-top: 14px; padding: 11px 13px; border-radius: 12px; border: 1px solid var(--line-2);
+  background: var(--raise); }
+#settings .st-orphan .st-rt { font-size: 13.5px; }
+#settings .st-orphan .st-rp { margin-left: 0; margin-top: 3px; }
+#settings .st-orphan .st-racts { margin-left: 0; }
+#settings .st-jsum { margin: 6px 0 0; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line-2);
+  background: var(--raise); }
+#settings .st-jsum .jt { font-size: 14px; color: var(--text); }
+#settings .st-jsum .jm { margin-top: 2px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* Sheets: shared by Settings > Storage and Games (one implementation, storage/sheet.js). Fixed so both
+   placements behave the same; inside #settings the scrim already covers the screen. */
+.st-scrim { position: fixed; inset: 0; z-index: 3;
+  background: rgba(var(--shade-rgb), calc(0.6 * var(--shade-k))); }
+/* The owning screens' sheet (Card art, Describe, on-device models) dims the screen but leaves the panel's other
+   controls usable: an outside tap closes it through app.js's outside-click rule, then acts on what was tapped. */
+.st-scrim.pass { pointer-events: none; }
+.st-sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 4; max-width: 560px;
+  margin: 0 auto; max-height: min(calc(100% - 10px), calc(100dvh - env(safe-area-inset-top) - 8px)); overflow: hidden; background: var(--sheet);
+  border-radius: 18px 18px 0 0; border-top: 1px solid var(--line-2);
+  padding: 8px 18px calc(16px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; box-sizing: border-box; }
+.st-sheet > .grab, .st-sheet > h2, .st-sheet > .st-sub { flex: 0 0 auto; }
+.st-sheet > .sh-body { flex: 1 1 auto; }
+.st-sheet .grab { width: 36px; height: 4px; border-radius: 2px; background: var(--faint);
+  margin: 2px auto 9px; }
+.st-sheet h2 { font-size: 16px; font-weight: 500; margin: 0 0 3px; color: var(--text);
+  line-height: 1.3; }
+.st-sheet .st-sub { margin: 0 0 8px; font-size: 12px; color: var(--muted); line-height: 1.4; }
+.st-note { margin: 0 0 6px; font-size: 13px; color: var(--muted); line-height: 1.4; }
+.st-note b { color: var(--text); font-weight: 500; }
+.st-acts { display: flex; gap: 10px; margin-top: 12px; }
+.st-acts .ak-btn { flex: 1; min-height: 46px; display: inline-flex; align-items: center;
+  justify-content: center; gap: 8px; font-size: 14px; }
+.st-acts .ak-btn.confirm-del { color: var(--danger); border-color: rgba(var(--danger-rgb), 0.55);
+  font-size: 13.5px; padding: 0 8px; }
+.st-cons { list-style: none; margin: 7px 0 8px; padding: 0; display: grid; gap: 7px; }
+.st-cons li { position: relative; padding-left: 18px; font-size: 12.5px; color: var(--text);
+  line-height: 1.35; }
+.st-cons li::before { content: ""; position: absolute; left: 3px; top: 5px; width: 7px; height: 7px;
+  border-radius: 50%; border: 1.5px solid var(--danger); }
+.st-cons span { display: block; color: var(--muted); font-size: 11.5px; }
+.st-prot { margin: 0; padding: 8px 10px; border-radius: 10px; background: var(--raise);
+  border: 1px solid var(--line-2); font-size: 12px; color: var(--text); line-height: 1.4; }
+.st-cap { display: flex; flex-direction: column; margin: 0; }
+.st-cap .gx-row { min-height: 44px; padding: 4px 0; }
+.st-cap .gx-row:last-child { border-bottom: 0; }
+.st-cap-val { width: 70px; min-height: 32px; border-radius: 8px; display: inline-grid; place-items: center;
+  border: 1px solid var(--line-2); background: rgba(var(--well-rgb), calc(0.5 * var(--well-k)));
+  color: var(--muted); font-size: 13px; margin-left: auto; }
+.st-cap-note { margin: 7px 0 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
+.st-sheet .ak-btn.wide { width: 100%; min-height: 46px; margin-top: 12px; display: flex;
+  align-items: center; justify-content: center; }
+.st-prev { margin: 9px 0 0; padding: 9px 11px; border-radius: 10px;
+  border: 1px solid rgba(var(--danger-rgb), 0.35); background: rgba(var(--danger-rgb), 0.06); }
+.st-prevh { font-size: 13px; color: var(--text); font-weight: 500; }
+.st-prev p { margin: 3px 0 0; font-size: 12px; color: var(--text); line-height: 1.4; }
+.st-prev .st-small { color: var(--muted); font-size: 11.5px; }
+.st-mini { display: grid; gap: 1px; margin-top: 5px; }
+.st-mini span { font-size: 11.5px; color: var(--muted); }
+.st-sheet .st-h2s { margin: 10px 0 3px; font-size: 12px; font-weight: 500; color: var(--muted);
+  font-variant-caps: all-small-caps; letter-spacing: 0.12em; }
+.st-sheet .st-lrow { min-height: 50px; }
+.st-sheet .st-ti { font-size: 13.5px; color: var(--text); overflow-wrap: anywhere; }
+.st-sheet .st-mi2 { display: block; font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+.st-sheet .st-rt2 { font-size: 12px; color: var(--muted); text-align: right; }
+.st-sheet .st-row { display: grid; grid-template-columns: 22px 58px minmax(0, 1fr); gap: 9px; align-items: center;
+  width: 100%; min-height: 60px; padding: 6px 0; border-bottom: 1px solid var(--line); text-align: left; }
+.st-sheet .st-row.sel { background: var(--accent-tint); border-radius: 10px; }
+.st-sheet .st-cb { width: 22px; height: 22px; border-radius: 6px; border: 1.5px solid var(--muted);
+  display: grid; place-items: center; }
+.st-sheet .st-row.sel .st-cb { border-color: var(--accent); background: var(--accent); color: var(--bg); }
+.st-sheet .st-tx { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.st-sheet .st-list { display: grid; gap: 2px; }
+.st-sheet .st-selt { flex: 1; font-size: 14.5px; color: var(--text); }
+.st-sheet .st-selbar { display: flex; align-items: center; gap: 8px; min-height: 50px; padding: 2px 0;
+  border-bottom: 1px solid var(--line); margin-top: 2px; }
+.st-sheet .st-dz { color: var(--danger); border-color: rgba(var(--danger-rgb), 0.5); }
+.st-sheet .st-note { margin: 0 0 6px; font-size: 13px; color: var(--muted); line-height: 1.4; }
+#settings button.st-lrow { color: inherit; background: none; }
+#settings button.st-lrow:active { background: var(--raise); }

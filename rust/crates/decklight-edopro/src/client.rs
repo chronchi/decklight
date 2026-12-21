@@ -6,10 +6,10 @@
 //! sends at the end (`STOC_NEW_REPLAY`) and imports it with A2b-1 `to_record` (`source: "yrpx"`).
 //!
 //! Exit codes mirror `scripts/app/edopro_join.py`: 0 duel finished, 2 bad args/server-side error, 3 view/server
-//! disagreement (`MSG_RETRY`), 4 timeout or disconnect before the duel ended.
+//! disagreement (`MSG_RETRY`), 4 session interrupted before completion (see ALERT), 5 `--expect-duels` disagreed.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::net::TcpStream;
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -42,6 +42,8 @@ pub const OK: i32 = 0;
 pub const BAD_ARGS: i32 = 2;
 pub const RETRY: i32 = 3;
 pub const TIMEOUT: i32 = 4;
+/// `--expect-duels N` saw a different number of completed duels.
+pub const DUEL_COUNT: i32 = 5;
 
 pub const DEFAULT_RECORD_DIR: &str = "data/cache/edopro_client";
 
@@ -56,6 +58,8 @@ pub struct DuelRecord {
     pub winner: Option<(u8, u8)>,
     pub duel_end: bool,
     pub packets: BTreeMap<String, u64>,
+    /// TCP reads that left the tail of an EDOPro frame buffered.
+    pub partial_reads: u64,
     /// `"chain:<code>"` / `"summon:<code>"` counts, both players.
     pub events: BTreeMap<String, u64>,
     pub alerts: Vec<String>,
@@ -66,8 +70,9 @@ pub struct DuelRecord {
     /// Turn number (`MSG_NEW_TURN` count) and the finish reason of the last duel.
     pub turns: i32,
     pub win_reason: Option<u8>,
-    /// One entry per duel of the session (`{"seat", "winner", "reason", "turns"}`), as the Python client's
-    /// record and the audit scripts read it.
+    /// One entry per duel of the match, `{"index", "winner", "turns"}`: `index` counts the duels from 1,
+    /// `winner` is the winning seat (2 = draw, null when the duel ended without `MSG_WIN`), `turns` is that
+    /// duel's own turn count (plan §7.1, B2-2).
     pub games: Vec<Value>,
     /// Chat lines (`STOC_CHAT`), as the Python client keeps them. The bot never writes one.
     pub chat: Vec<Value>,
@@ -93,6 +98,7 @@ impl DuelRecord {
             "winner": winner,
             "duel_end": self.duel_end,
             "packets": self.packets,
+            "partial_reads": self.partial_reads,
             "events": self.events,
             "alerts": self.alerts,
             "exit_code": self.exit_code,
@@ -295,6 +301,8 @@ pub struct ClientConfig {
     /// The app's completion step for an imported `.yrpX` (see `record::RecordSink`): the client builds only the
     /// base v2 record. Without a sink the base record is written and marked incomplete.
     pub record_sink: Option<crate::record::RecordSink>,
+    /// When set, the session ends non-zero if its `games[]` count differs from this (`--expect-duels`).
+    pub expect_duels: Option<u32>,
 }
 
 impl Default for ClientConfig {
@@ -316,6 +324,7 @@ impl Default for ClientConfig {
             packet_log: None,
             proto: ProtocolConfig::default(),
             record_sink: None,
+            expect_duels: None,
         }
     }
 }
@@ -368,6 +377,11 @@ pub struct ClientSession<'e> {
     lobby_seat: Option<u8>,
     replay: Option<Vec<u8>>,
     view: Option<DuelView<'e>>,
+    /// The duel of the match the stream is in (1-based; `MSG_START` opens each one) and its own turn count.
+    duel_index: u32,
+    duel_turns: i32,
+    /// The current duel already has its `games[]` entry (its `MSG_WIN` was seen).
+    duel_accounted: bool,
     /// Every frame both ways, in order: (seconds since connect, "in"/"out", proto, payload).
     frames: Vec<(f64, &'static str, u8, Vec<u8>)>,
     t0: Instant,
@@ -438,6 +452,9 @@ impl<'e> ClientSession<'e> {
             lobby_seat: None,
             replay: None,
             view: None,
+            duel_index: 0,
+            duel_turns: 0,
+            duel_accounted: false,
             frames: Vec::new(),
             t0: Instant::now(),
         }
@@ -470,8 +487,10 @@ impl<'e> ClientSession<'e> {
     }
 
     fn send(&mut self, proto: u8, payload: &[u8]) -> Result<(), String> {
-        let Some(sock) = self.sock.as_mut() else { return Err("not connected".into()) };
-        sock.write_all(&pack_frame(proto, payload)).map_err(|e| e.to_string())?;
+        let context = || format!("socket write CTOS {proto:#04x} ({} payload bytes)", payload.len());
+        let sock = self.sock.as_mut().ok_or_else(|| format!("{}: no socket", context()))?;
+        sock.write_all(&pack_frame(proto, payload))
+            .map_err(|e| format!("{}: {:?}: {e}", context(), e.kind()))?;
         self.log.log("s", proto, payload);
         if self.cfg.stream_record {
             self.frames.push((self.t0.elapsed().as_secs_f64(), "out", proto, payload.to_vec()));
@@ -480,27 +499,19 @@ impl<'e> ClientSession<'e> {
         Ok(())
     }
 
-    /// Next frames: `Ok(None)` on timeout, `Ok(Some(vec![]))` on a clean close.
+    /// Wait for complete frames. Only EOF between frames is returned as `Ok(None)`.
     fn wait(&mut self) -> Result<Option<Vec<Frame>>, String> {
-        let Some(sock) = self.sock.as_mut() else { return Ok(Some(Vec::new())) };
-        let mut buf = [0u8; 65536];
-        match sock.read(&mut buf) {
-            Ok(0) => Ok(Some(Vec::new())),
-            Ok(n) => {
-                let frames = self.reader.feed(&buf[..n])?;
-                for f in &frames {
-                    self.log.log("r", f.proto, &f.payload);
-                    if self.cfg.stream_record {
-                        self.frames.push((self.t0.elapsed().as_secs_f64(), "in", f.proto, f.payload.clone()));
-                    }
+        let sock = self.sock.as_mut().ok_or("socket read: no socket")?;
+        let frames = read_frames(sock, &mut self.reader, &mut self.record.partial_reads)?;
+        if let Some(frames) = &frames {
+            for f in frames {
+                self.log.log("r", f.proto, &f.payload);
+                if self.cfg.stream_record {
+                    self.frames.push((self.t0.elapsed().as_secs_f64(), "in", f.proto, f.payload.clone()));
                 }
-                Ok(Some(frames))
             }
-            Err(e) => match e.kind() {
-                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => Ok(None),
-                _ => Ok(Some(Vec::new())),
-            },
         }
+        Ok(frames)
     }
 
     fn close(&mut self) {
@@ -546,13 +557,29 @@ impl<'e> ClientSession<'e> {
             Ok(pending) => self.duel_result(pending),
             Err(code) => code,
         };
+        let code = self.check_duel_count(code);
         self.finish(code)
+    }
+
+    /// `--expect-duels N`: the caller's score implies N duels; a different `games[]` length is a failure even
+    /// when the session itself ended cleanly (plan §13 G4, B2-2).
+    fn check_duel_count(&mut self, code: i32) -> i32 {
+        let Some(want) = self.cfg.expect_duels else { return code };
+        let got = self.record.games.len() as u32;
+        if got != want {
+            self.alert(&format!("expected {want} duels, recorded {got}"));
+            return if code == OK { DUEL_COUNT } else { code };
+        }
+        code
     }
 
     fn finish(&mut self, code: i32) -> i32 {
         let mut code = code;
         self.record.exit_code = code;
         self.close();
+        if let Err(e) = self.log.finish() {
+            self.alert(&format!("cannot finish packet log: {e}"));
+        }
         let stamp = now_stamp();
         let safe: String = self
             .cfg
@@ -621,7 +648,6 @@ impl<'e> ClientSession<'e> {
         if let Err(e) = std::fs::write(&path, format!("{text}\n")) {
             eprintln!("ALERT edopro_client: cannot write record: {e}");
         }
-        let _ = self.log.finish();
         code
     }
 
@@ -634,7 +660,9 @@ impl<'e> ClientSession<'e> {
         let name = format!("{base}.stream.jsonl.gz");
         let path = self.cfg.record_dir.join(&name);
         let f = std::fs::File::create(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let mut gz = GzEncoder::new(std::io::BufWriter::new(f), Compression::new(6));
+        // Directly over the file (no `BufWriter`), flushed after every line: a `SIGKILL` keeps each complete
+        // line, which is what a reread of a crashed log needs (plan §8.1, B2-4).
+        let mut gz = GzEncoder::new(f, Compression::new(6));
         let head = json!({
             "server": self.record.server, "name": self.cfg.name, "main": self.main, "extra": self.extra,
             "side": self.side, "pro_version": self.cfg.proto.pro_version,
@@ -644,9 +672,17 @@ impl<'e> ClientSession<'e> {
             ],
         });
         writeln!(gz, "{head}").map_err(|e| e.to_string())?;
+        gz.flush().map_err(|e| e.to_string())?;
         for (t, dir, proto, payload) in &self.frames {
-            let line = json!({"t": (t * 1000.0).round() / 1000.0, "dir": dir, "proto": proto, "hex": crate::log::hex(payload)});
+            // The room password of `CTOS_JOIN_GAME` (and `CTOS_CREATE_GAME`) is zeroed before logging; the line
+            // names the cut field (plan §8.1, A2-3/B2-3).
+            let (hex, redacted) = crate::log::redacted_hex(*proto, payload);
+            let mut line = json!({"t": (t * 1000.0).round() / 1000.0, "dir": dir, "proto": proto, "hex": hex});
+            if !redacted.is_empty() {
+                line["redacted"] = json!(redacted);
+            }
             writeln!(gz, "{line}").map_err(|e| e.to_string())?;
+            gz.flush().map_err(|e| e.to_string())?;
         }
         gz.finish().map_err(|e| e.to_string())?;
         Ok(name)
@@ -678,7 +714,7 @@ impl<'e> ClientSession<'e> {
             let frames = match self.wait() {
                 Ok(Some(frames)) => frames,
                 Ok(None) => {
-                    self.alert("lobby timed out waiting for the server");
+                    self.alert("lobby: server closed the connection (TCP EOF)");
                     return Err(TIMEOUT);
                 }
                 Err(e) => {
@@ -686,10 +722,6 @@ impl<'e> ClientSession<'e> {
                     return Err(TIMEOUT);
                 }
             };
-            if frames.is_empty() {
-                self.alert("server closed the connection in the lobby");
-                return Err(TIMEOUT);
-            }
             for (idx, f) in frames.iter().enumerate() {
                 self.record.count(format!("{:#x}", f.proto));
                 match f.proto {
@@ -846,28 +878,27 @@ impl<'e> ClientSession<'e> {
 
     // --- duel ---
 
-    /// The duel is over (STOC_DUEL_END, or the room closed after MSG_WIN): record the winner and close the stream
-    /// seat's game (`StreamAgent::end`), on either path.
-    fn finish_duel(&mut self) -> i32 {
-        if let Some(w) = self.view.as_ref().and_then(|v| v.winner()) {
-            self.record.winner = Some((w as u8, self.record.win_reason.unwrap_or(0)));
+    /// The duel's winner became known (`MSG_WIN`): append its `games[]` entry (`index`, `winner`, `turns`) once
+    /// and close this duel of the stream seat (`StreamAgent::end`). A match sends no `STOC_DUEL_END` between its
+    /// duels (Multirole goes to `Sidedecking`), so this is where every duel but the last is recorded;
+    /// `STOC_DUEL_END` calls it again for the last one, where `duel_accounted` makes it a no-op (plan §7.1, B2-2).
+    fn account_duel(&mut self) -> Result<(), String> {
+        if self.duel_accounted {
+            return Ok(());
         }
-        if self.record.winner.is_some() && self.record.games.is_empty() {
-            self.record.games.push(json!({
-                "seat": self.record.seat,
-                "winner": self.record.winner,
-                "reason": self.record.win_reason,
-                "turns": self.record.turns,
-            }));
-        }
+        let Some(w) = self.view.as_ref().and_then(|v| v.winner()) else { return Ok(()) };
+        self.duel_accounted = true;
+        self.record.winner = Some((w as u8, self.record.win_reason.unwrap_or(0)));
+        self.record.games.push(json!({
+            "index": self.duel_index,
+            "winner": w as u8,
+            "seat": self.record.seat,
+            "turns": self.duel_turns,
+        }));
         if let SeatAgent::Stream(a) = &mut self.agent {
-            let w = self.record.winner.map(|(w, _)| w as i32);
-            if let Err(e) = a.end(w, self.record.win_reason) {
-                self.alert(&e);
-                return TIMEOUT;
-            }
+            a.end(Some(w), self.record.win_reason)?;
         }
-        OK
+        Ok(())
     }
 
     fn duel_result(&mut self, pending: Vec<Frame>) -> i32 {
@@ -878,21 +909,22 @@ impl<'e> ClientSession<'e> {
             } else {
                 match self.wait() {
                     Ok(None) => {
-                        self.alert("timed out waiting for the server mid-duel");
+                        // A room may close right after MSG_WIN without STOC_DUEL_END (the Python client
+                        // treats a known winner as a finished duel too).
+                        if self.view.as_ref().and_then(|v| v.winner()).is_some() {
+                            if let Err(e) = self.account_duel() {
+                                self.alert(&e);
+                                return TIMEOUT;
+                            }
+                            return OK;
+                        }
+                        if self.record.duel_end {
+                            return OK;
+                        }
+                        self.alert("mid-duel: server closed the connection (TCP EOF)");
                         return TIMEOUT;
                     }
-                    Ok(Some(frames)) => {
-                        if frames.is_empty() {
-                            // A room may close right after MSG_WIN without STOC_DUEL_END (the Python client
-                            // treats a known winner as a finished duel too).
-                            if self.record.duel_end || self.view.as_ref().and_then(|v| v.winner()).is_some() {
-                                return self.finish_duel();
-                            }
-                            self.alert("server closed the connection mid-duel");
-                            return TIMEOUT;
-                        }
-                        frames
-                    }
+                    Ok(Some(frames)) => frames,
                     Err(e) => {
                         self.alert(&format!("duel read failed: {e}"));
                         return TIMEOUT;
@@ -912,10 +944,20 @@ impl<'e> ClientSession<'e> {
                     }
                     STOC_GAME_MSG => {
                         if f.payload.is_empty() {
-                            continue;
+                            self.alert("cannot decode STOC_GAME_MSG: missing game message type");
+                            return TIMEOUT;
                         }
                         let t = f.payload[0] as u32;
                         if t == C::MSG_START {
+                            // A new duel of the match: its own `games[]` entry and turn count start here (the
+                            // server announces the later duels with `STOC_DUEL_START` + a fresh `MSG_START`, not
+                            // with `STOC_DUEL_END`; plan §7.1, B2-2).
+                            self.duel_index += 1;
+                            self.duel_turns = 0;
+                            self.duel_accounted = false;
+                            self.record.turns = 0;
+                            self.record.win_reason = None;
+                            self.record.winner = None;
                             let seat = if f.payload.len() >= 2 { f.payload[1] & 0xF } else { self.record.seat.unwrap_or(0) };
                             self.record.seat = Some(seat);
                             let full: Vec<u32> = self.main.iter().chain(&self.extra).chain(&self.side).copied().collect();
@@ -926,7 +968,7 @@ impl<'e> ClientSession<'e> {
                                     let mut v =
                                         StreamObs::new(&self.main, &self.extra, self.cards, seat as u32, self.engine);
                                     if let Err(e) = v.feed(&f.payload) {
-                                        self.alert(&e);
+                                        self.alert(&format!("cannot decode MSG_START ({} bytes): {e}", f.payload.len()));
                                         return TIMEOUT;
                                     }
                                     DuelView::Stream(v)
@@ -949,7 +991,8 @@ impl<'e> ClientSession<'e> {
                             continue;
                         }
                         if t == C::MSG_NEW_TURN {
-                            self.record.turns += 1;
+                            self.duel_turns += 1;
+                            self.record.turns = self.duel_turns;
                         } else if t == C::MSG_WIN && f.payload.len() >= 3 {
                             self.record.win_reason = Some(f.payload[2]);
                         }
@@ -961,7 +1004,10 @@ impl<'e> ClientSession<'e> {
                             }
                         }
                         if let Err(e) = self.view.as_mut().unwrap().feed(&f.payload) {
-                            self.alert(&format!("cannot build a decision: {e}"));
+                            self.alert(&format!(
+                                "cannot build a decision: failed to decode game message {t:#04x} ({} bytes): {e}",
+                                f.payload.len()
+                            ));
                             return TIMEOUT;
                         }
                         if let Err(e) = self.agent_fed(&f.payload) {
@@ -1041,11 +1087,15 @@ impl<'e> ClientSession<'e> {
                                 }
                             }
                         }
-                        if let Some(w) = self.view.as_ref().and_then(|v| v.winner()) {
-                            self.record.winner = Some((w as u8, self.record.win_reason.unwrap_or(0)));
+                        if let Err(e) = self.account_duel() {
+                            self.alert(&e);
+                            return TIMEOUT;
                         }
                     }
                     STOC_REMATCH => {
+                        // The server asks once per single duel (`best_of <= 1`); decline and stay connected:
+                        // it answers with `STOC_DUEL_END` and closes the room. A match never reaches this (it
+                        // goes to `Sidedecking` between duels and to `Closing` after the decisive one).
                         if let Err(e) = self.send(CTOS_REMATCH_RESPONSE, &[0]) {
                             self.alert(&e);
                             return TIMEOUT;
@@ -1105,8 +1155,14 @@ impl<'e> ClientSession<'e> {
                         }
                     }
                     STOC_DUEL_END => {
+                        // The server ends a match with this frame (a match's earlier duels go to `Sidedecking`
+                        // instead); the last duel's entry is already in `games[]` from its `MSG_WIN`.
                         self.record.duel_end = true;
-                        return self.finish_duel();
+                        if let Err(e) = self.account_duel() {
+                            self.alert(&e);
+                            return TIMEOUT;
+                        }
+                        return OK;
                     }
                     STOC_CHAT => {
                         // Counted and kept (the bot never writes one); the audit reports the count.
@@ -1162,6 +1218,40 @@ impl<'e> ClientSession<'e> {
     }
 }
 
+fn read_frames(
+    socket: &mut impl Read,
+    reader: &mut FrameReader,
+    partial_reads: &mut u64,
+) -> Result<Option<Vec<Frame>>, String> {
+    let mut buf = [0u8; 65536];
+    loop {
+        let n = match socket.read(&mut buf) {
+            Ok(0) => {
+                reader.finish().map_err(|e| format!("TCP EOF while decoding a server packet: {e}"))?;
+                return Ok(None);
+            }
+            Ok(n) => n,
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                return Err(format!(
+                    "socket read timed out waiting for a server packet ({} buffered bytes): {e}",
+                    reader.buffered()
+                ));
+            }
+            Err(e) => {
+                return Err(format!("socket read {:?} ({} buffered bytes): {e}", e.kind(), reader.buffered()));
+            }
+        };
+        let frames = reader.feed(&buf[..n]).map_err(|e| format!("cannot decode server frame ({n} bytes read): {e}"))?;
+        if reader.buffered() > 0 {
+            *partial_reads += 1;
+        }
+        if !frames.is_empty() {
+            return Ok(Some(frames));
+        }
+    }
+}
+
 fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
 }
@@ -1175,6 +1265,44 @@ fn now_stamp() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fragmented_frame_after_msg_start_is_not_eof() {
+        let start = pack_frame(STOC_GAME_MSG, &[C::MSG_START as u8]);
+        let next = pack_frame(STOC_GAME_MSG, &[C::MSG_WAITING as u8]);
+        let mut reader = FrameReader::new();
+        let mut partial_reads = 0;
+        let mut socket = start.as_slice().chain(&next[..1]).chain(&next[1..3]).chain(&next[3..]);
+        let frames = read_frames(&mut socket, &mut reader, &mut partial_reads).unwrap().unwrap();
+        assert_eq!(frames[0].payload, [C::MSG_START as u8]);
+        let frames = read_frames(&mut socket, &mut reader, &mut partial_reads).unwrap().unwrap();
+        assert_eq!(frames[0].payload, [C::MSG_WAITING as u8]);
+        assert_eq!(partial_reads, 2);
+        assert!(read_frames(&mut socket, &mut reader, &mut partial_reads).unwrap().is_none());
+    }
+
+    #[test]
+    fn read_errors_distinguish_truncated_frame_bad_length_timeout_and_reset() {
+        let read_error = |mut input: &[u8]| read_frames(&mut input, &mut FrameReader::new(), &mut 0).unwrap_err();
+        assert!(read_error(&[4, 0, STOC_GAME_MSG]).contains("TCP EOF while decoding a server packet: truncated frame"));
+        assert!(read_error(&[0, 0]).contains("cannot decode server frame (2 bytes read): zero-length frame"));
+
+        struct FailedRead(ErrorKind);
+        impl Read for FailedRead {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(self.0.into())
+            }
+        }
+        for (kind, expected) in [
+            (ErrorKind::WouldBlock, "socket read timed out"),
+            (ErrorKind::ConnectionReset, "ConnectionReset"),
+        ] {
+            let mut socket = (&[4u8][..]).chain(FailedRead(kind));
+            let error = read_frames(&mut socket, &mut FrameReader::new(), &mut 0).unwrap_err();
+            assert!(error.contains(expected), "{error}");
+            assert!(error.contains("1 buffered bytes"), "{error}");
+        }
+    }
 
     #[test]
     fn record_json_shape() {

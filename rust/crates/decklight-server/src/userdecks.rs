@@ -11,7 +11,10 @@
 
 use std::collections::BTreeMap;
 
+use decklight_view::English;
 use serde_json::{Value, json};
+
+use crate::i18n;
 
 pub use decklight_deck::store::{
     Cover, DeckSource, DeckStore, EntryMeta, OpRecord, Record as StoredDeck, State, StoreError,
@@ -192,9 +195,9 @@ pub fn deck_summary_with_source(
     let pairs = |groups: &[(u32, usize)]| groups.iter().map(|&(c, n)| json!([c, n])).collect::<Vec<_>>();
     let origin = match source {
         Some(source) if source.kind == "live" => {
-            format!("Live tournament list · {} · {}", source.provider, source.id)
+            i18n::deck_live_source(&source.provider, &source.id).text
         }
-        _ => "Built in Decks".to_string(),
+        _ => i18n::deck_builtin().text,
     };
     json!({
         "arch": "",
@@ -240,17 +243,17 @@ pub fn legality(
 }
 
 /// Chain `{main,extra,side}` JSON (or a deck object) into a Deck.
-pub fn deck_from_value(v: &Value) -> Result<Deck, String> {
-    let codes = |key: &str| -> Result<Vec<u32>, String> {
+pub fn deck_from_value(v: &Value) -> Result<Deck, English> {
+    let codes = |key: &str| -> Result<Vec<u32>, English> {
         let Some(arr) = v.get(key) else { return Ok(Vec::new()) };
-        let Some(arr) = arr.as_array() else { return Err(format!("{key} must be an array of card codes")) };
+        let Some(arr) = arr.as_array() else { return Err(i18n::deck_import_array(key)) };
         let mut out = Vec::with_capacity(arr.len());
         for item in arr {
             let Some(n) = item.as_u64() else {
-                return Err(format!("{key} must contain positive card codes"));
+                return Err(i18n::deck_import_positive(key));
             };
             if n == 0 || n > u32::MAX as u64 {
-                return Err(format!("{key} must contain positive card codes"));
+                return Err(i18n::deck_import_positive(key));
             }
             out.push(n as u32);
         }

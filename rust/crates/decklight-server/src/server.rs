@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::io::Read;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -15,11 +15,11 @@ use axum::http::{HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use decklight_cards::{CardData, ScriptRef};
-use decklight_cards::pack::{PackStatus, PackStore};
+use decklight_cards::pack::{PackStatus, PackStore, Resolved};
 use decklight_cards::texts::Texts;
 use decklight_core::constants as C;
 use decklight_core::messages::{self as M, Body as MsgBody};
-use decklight_view::{Ctx, DuelStats};
+use decklight_view::{Ctx, DuelStats, English};
 use serde_json::{Value, json};
 use sha1::{Digest, Sha1};
 use tokio::sync::mpsc;
@@ -30,11 +30,15 @@ use decklight_search::select::{argmax_select, pairwise_sum};
 use crate::artsync::{ArtSync, ArtSyncOptions, MIN_FREE_BYTES, Network, deck_codes};
 use crate::cards_search::SearchIndex;
 use crate::decks::{DeckCatalog, DeckDirs, DeckSpec, check_deck, pretty_deck_name};
+use crate::i18n;
 use crate::images::{ImgThrottle, http_fetch, valid_jpeg};
 use crate::product::{ProductControl, ProductDriver, WcMap};
 use crate::raw::RawPolicy;
 use crate::record::{RecordEnv, RecordGame, ResponseRec, random_hex};
-use crate::room::{HostedRoom, Role, RoomCmd, RoomOut, RoomSession, RoomSpec};
+use crate::room::{
+    AskAnswer, Cmd, CreateSpec, Fair, HostedRoom, MatchPhase, Role, RoomOut, RoomSession, RoomSpec, SideDeck,
+    fair_play,
+};
 use crate::startup::{Stage, Startup};
 use crate::userdecks::{
     Cover, Deck, DeckSource, Format as DeckFormat, State as DeckState, StoredDeck, StoreError, UserDecks, deck_from_value,
@@ -119,6 +123,9 @@ pub struct Config {
     pub product_budget_s: f64,
     /// A5: installed card packs (active/previous markers live here).
     pub packs_dir: PathBuf,
+    /// v0.4.0 release mode: card data is stock only. The server never reads `config/app/pack_source.json`,
+    /// never resolves the pack store and refuses pack update/rollback commands; store files stay on disk.
+    pub stock_cards: bool,
     /// The user's saved decks (the Ask eval points this at a fixture copy).
     pub user_decks_dir: PathBuf,
     /// Where Ask API keys live; `None` = the OS credential store, opened on first use (tests and the eval pass one).
@@ -171,6 +178,7 @@ impl Config {
                 .unwrap_or(true),
             product_budget_s: env_num("DECKLIGHT_PRODUCT_BUDGET_S", 90.0),
             packs_dir: root.join("data/cards/packs"),
+            stock_cards: false,
             user_decks_dir: root.join("decks/user"),
             ask_dir: root.join("runs/app/ask"),
             secrets: None,
@@ -231,11 +239,18 @@ pub struct App {
     pub pics_dir: PathBuf,
     pub engine: &'static Engine,
     pub ctx: Ctx,
+    /// The per-locale card-text tables (`locale/<tag>/texts.cdb`): the active pack's, else the shipped unit's
+    /// (plan `docs/plans/i18n.md` §6). Empty = English card text only.
+    pub locales: decklight_cards::locale::CardLocales,
     pub cards: BTreeMap<u32, CardData>,
     pub emb_codes: BTreeSet<u32>,
     /// The card scripts the engine was built from (the product's Rust-core world engine needs the same ones).
     pub scripts: BTreeMap<String, ScriptRef>,
     pub records: RecordEnv,
+    pub storage: crate::storage::Owner,
+    pub assets: Arc<crate::storage_assets::Assets>,
+    pub(crate) ask_dir: PathBuf,
+    pub(crate) user_decks_dir: PathBuf,
     /// The analysis replay context: the same engine this server plays with, the cards and texts it already loaded.
     /// The phone has no repository checkout for `analysis::Ctx::load`, so the save path reuses these.
     pub analysis: &'static decklight_analysis::Ctx,
@@ -267,6 +282,8 @@ pub struct App {
     pub pack_update_busy: AtomicBool,
     /// The shipped update source (`config/app/pack_source.json`); absent = no "Check for updates" button.
     pub pack_source: Option<PackSource>,
+    /// Stock-only release mode (`Config::stock_cards`): pack status reports reason `release_stock`.
+    pub stock_cards: bool,
     /// Saved user decks (`decks/user/`) and the lazily built card-search index.
     pub user_decks: UserDecks,
     /// Ask provider keys (write-only to clients: only hints leave the server).
@@ -303,7 +320,7 @@ impl App {
     /// games and an imported `.yrpX`. Nothing reaches the disk when the gate fails.
     pub fn save_base(&self, mut rec: Value, path: &Path) -> Result<PathBuf, String> {
         decklight_analysis::complete_v2(&mut rec, self.analysis_ctx())?;
-        self.records.save(&rec, path)?;
+        self.storage.lock().save(self, &rec, path, true)?;
         Ok(path.to_path_buf())
     }
 
@@ -637,6 +654,8 @@ pub struct Inner {
     room: Option<RoomSession>,
     hosted: Option<HostedRoom>,
     room_out: RoomOut,
+    /// The newest `room_create_check` request id: a slower reply with an older id is dropped (R7).
+    create_check_seq: Arc<AtomicI64>,
     /// The live game's decks in human/bot order (Python's `game_decks` / `game_deck_names`).
     live_decks: Option<(DeckSpec, DeckSpec)>,
     live_deck_names: (String, String),
@@ -806,15 +825,18 @@ const KIND_NO: i32 = 13;
 const REVIEW_MAX_CANDS: usize = 5;
 
 /// `review.mark_for_win_pts_lost`: the review mark thresholds on `win_pts_lost` (plan §4, R5).
+///
+/// i18n Phase 0 (S1): the mark is an **enum** on the wire and in the review cache; the client renders
+/// `view.mark.*` and the Ask `review` tool still reads the English word from `i18n::mark_word` (model-facing).
 pub(crate) fn mark_for_win_pts_lost(win_pts_lost: f64) -> &'static str {
     if win_pts_lost >= -3.0 {
-        "Good"
+        "good"
     } else if win_pts_lost >= -7.0 {
-        "Inaccuracy"
+        "inaccuracy"
     } else if win_pts_lost >= -15.0 {
-        "Mistake"
+        "mistake"
     } else {
-        "Blunder"
+        "blunder"
     }
 }
 
@@ -1170,15 +1192,15 @@ impl Game {
     /// human's own observations reach the nets (the review's fairness rule).
     fn hint(&mut self, app: &App, winchance_on: bool) -> Vec<Value> {
         if !self.practice {
-            return Inner::error("Hints are only in practice mode");
+            return Inner::error(i18n::hints_practice_only());
         }
         // Python checks the env, not its own `finished`: a surrendered game is still at its last prompt, so a
         // hint there answers (the review's fairness rule only needs the human's observation).
         if self.env.done() || !self.need_human() || self.advancing {
-            return Inner::error("no prompt is waiting for you right now");
+            return Inner::error(i18n::no_prompt());
         }
         if self.value.is_none() {
-            return Inner::error("Hints need the full bot");
+            return Inner::error(i18n::hints_need_bot());
         }
         let calib = if winchance_on {
             if self.wc_map.is_none() {
@@ -1200,28 +1222,39 @@ impl Game {
             Ok(o) => o,
             Err(e) => {
                 eprintln!("ALERT web: hint crashed: {e}");
-                return Inner::error(format!("hint failed: {e} (see server log)"));
+                return Inner::error(i18n::hint_failed(&e));
             }
         };
         let ms = (t0.elapsed().as_secs_f64() * 1000.0 * 10.0).round() / 10.0;
         let pid = self.prompt_id;
-        let labels: HashMap<i64, String> = app
+        // S6: each hint row carries the option's own `{msg, args}`, like the prompt it comes from.
+        let options_by_index: HashMap<i64, Value> = app
             .ctx
             .build_prompt(&self.env, self.human_seat, pid)
             .and_then(|p| p.get("options").and_then(Value::as_array).cloned())
             .unwrap_or_default()
             .into_iter()
-            .filter_map(|o| Some((o.get("index")?.as_i64()?, o.get("label")?.as_str()?.to_string())))
+            .filter_map(|o| Some((o.get("index")?.as_i64()?, o)))
             .collect();
         let options: Vec<Value> = out
             .into_iter()
             .map(|(i, p, est)| {
-                json!({
-                    "index": i,
-                    "label": labels.get(&(i as i64)).cloned().unwrap_or_else(|| format!("option {i}")),
-                    "p": p,
-                    "est": est,
-                })
+                let mut row = json!({"index": i, "p": p, "est": est});
+                match options_by_index.get(&(i as i64)) {
+                    Some(o) => {
+                        row["label"] = json!(o.get("label").and_then(Value::as_str).unwrap_or(""));
+                        if let Some(m) = o.get("msg") {
+                            row["msg"] = m.clone();
+                            row["args"] = o.get("args").cloned().unwrap_or_else(|| json!({}));
+                        }
+                    }
+                    None => {
+                        row["label"] = json!(format!("option {i}"));
+                        row["msg"] = json!("view.label.option_fallback");
+                        row["args"] = json!({"index": i});
+                    }
+                }
+                row
             })
             .collect();
         self.hints_used += 1;
@@ -1553,25 +1586,25 @@ impl Game {
     /// Port of `Server.on_review_frame`: the board and options at reviewed decision `k`, with its review entry.
     fn review_frame(&mut self, app: &App, msg: &Value) -> Vec<Value> {
         if !self.finished {
-            return Inner::error("no finished game to review (finish a game first)");
+            return Inner::error(i18n::no_finished_game());
         }
         let Some(k) = int_field(msg, "k") else {
-            return Inner::error("review_frame.k must be a decision number");
+            return Inner::error(i18n::review_frame_k());
         };
         let Some(review) = self.review.as_ref() else {
-            return Inner::error("no review yet (send review first)");
+            return Inner::error(i18n::no_review());
         };
         let decs = review.get("decisions").and_then(Value::as_array).cloned().unwrap_or_default();
         let dlist = match self.review_decisions(app, false) {
             Ok(d) => d,
-            Err(e) => return Inner::error(format!("review_frame failed: {e}")),
+            Err(e) => return Inner::error(i18n::review_frame_failed(&e)),
         };
         let Some(d) = dlist.get(k as usize) else {
-            return Inner::error(format!("unknown decision {k}"));
+            return Inner::error(i18n::unknown_decision(k));
         };
         // Auto-passed decisions are not in the review; `k` is their original decision number.
         let Some(entry) = decs.iter().find(|e| e.get("k").and_then(Value::as_i64) == Some(k)).cloned() else {
-            return Inner::error(format!("unknown decision {k}"));
+            return Inner::error(i18n::unknown_decision(k));
         };
         let replayed = (|| -> Result<Env<'static>, String> {
             let mut env = Env::new(app.engine, &self.cfg, false)?;
@@ -1581,7 +1614,7 @@ impl Game {
         })();
         let env = match replayed {
             Ok(e) => e,
-            Err(e) => return Inner::error(format!("review_frame failed: {e}")),
+            Err(e) => return Inner::error(i18n::review_frame_failed(&e)),
         };
         let view = app.ctx.build_view(&env, self.human_seat, false);
         let opts = app
@@ -1734,10 +1767,14 @@ impl Game {
         for e in log.iter_mut() {
             let n = e.get("n").and_then(Value::as_u64).unwrap_or(0) as usize;
             if self.auto_passed.contains(&n) {
+                let auto = i18n::event_auto_passed();
                 e["actor"] = json!("system");
-                e["text"] = json!("(auto-passed)");
+                e["text"] = json!(auto.text);
                 e["card"] = Value::Null;
                 e["kind"] = json!("auto_pass");
+                if let Some(o) = e.as_object_mut() {
+                    o.extend(auto.fields());
+                }
             }
         }
         let cues: Vec<Value> = if peek {
@@ -2105,12 +2142,7 @@ impl Game {
             Ok(path) => self.record_path = Some(path),
             Err(e) => {
                 eprintln!("ALERT web: could not write match record: {e}");
-                frames.push(json!({
-                    "t": "error",
-                    "text": format!(
-                        "this game could not be saved, so it will not appear in Games: {e}. Copy this message into a bug report so the record format can be fixed"
-                    ),
-                }));
+                frames.push(error_json("text", i18n::save_failed(&e)));
             }
         }
     }
@@ -2174,8 +2206,9 @@ pub(crate) fn review_game(
     let mut val_ms = 0.0;
     let mut entries: Vec<Value> = Vec::new();
     let mut lost: Vec<f64> = Vec::new();
+    // S5: the counts are keyed by the mark enum, so the client renders the words.
     let mut counts: BTreeMap<&str, i64> =
-        ["Good", "Inaccuracy", "Mistake", "Blunder", "Missed response"].into_iter().map(|m| (m, 0)).collect();
+        ["good", "inaccuracy", "mistake", "blunder", "missed"].into_iter().map(|m| (m, 0)).collect();
     let mut missed_n = 0;
     let total = decisions.len();
     for (k, d) in decisions.iter().enumerate() {
@@ -2238,7 +2271,7 @@ pub(crate) fn review_game(
             .enumerate()
             .any(|(j, &c)| d.opt_kinds.get(c) == Some(&KIND_ACTIVATE) && est[j] > human_p);
         let missed = d.is_chain && had_act && human_pass && p_activate >= 0.5 && act_better;
-        let mark = if missed { "Missed response" } else { mark_for_win_pts_lost(win_pts_lost) };
+        let mark = if missed { "missed" } else { mark_for_win_pts_lost(win_pts_lost) };
         let opt = |i: usize| d.options.iter().find(|o| o.get("index").and_then(Value::as_u64) == Some(i as u64));
         let label = |i: usize| {
             opt(i).and_then(|o| o.get("label")?.as_str().map(str::to_string)).unwrap_or_else(|| format!("option {i}"))
@@ -2250,11 +2283,35 @@ pub(crate) fn review_game(
                 "name": c.and_then(|c| c.get("name")).cloned().unwrap_or(Value::Null),
             })
         };
-        let note = if missed {
-            let agent_label = opt(agent_idx).and_then(|o| o.get("label")?.as_str()).unwrap_or("");
-            format!("You passed; the agent would activate {agent_label} ({win_pts_lost:+.1} pp)")
+        // S4: the option's own `{msg, args}` travels with its label, so a language switch needs no re-review.
+        let slot = |i: usize| -> Value {
+            let mut v = json!({"label": label(i), "card": card(i)});
+            match opt(i) {
+                Some(o) => {
+                    if let Some(m) = o.get("msg") {
+                        v["msg"] = m.clone();
+                        v["args"] = o.get("args").cloned().unwrap_or_else(|| json!({}));
+                    }
+                }
+                None => {
+                    v["msg"] = json!("view.label.option_fallback");
+                    v["args"] = json!({"index": i});
+                }
+            }
+            v
+        };
+        let (note, note_msg, note_args) = if missed {
+            let agent = slot(agent_idx);
+            let agent_label = agent["label"].as_str().unwrap_or("").to_string();
+            let message = json!({"msg": agent["msg"], "args": agent["args"]});
+            let english = i18n::review_missed_note(message.clone(), &agent_label, win_pts_lost);
+            let (msg, args) = match &english.msg {
+                Some(text) => (text.msg.to_string(), Value::Object(text.args.clone())),
+                None => (String::new(), json!({})),
+            };
+            (english.text, msg, args)
         } else {
-            String::new()
+            (String::new(), String::new(), json!({}))
         };
         entries.push(json!({
             "k": k,
@@ -2265,13 +2322,15 @@ pub(crate) fn review_game(
             "kind": d.kind,
             "mark": mark,
             "win_pts_lost": win_pts_lost,
-            "your": {"label": label(d.choice), "card": card(d.choice)},
-            "agent": {"label": label(agent_idx), "card": card(agent_idx)},
+            "your": slot(d.choice),
+            "agent": slot(agent_idx),
             "policy_p_yours": round4(probs[d.choice]),
             "policy_p_agent": round4(probs[agent_idx]),
             "missed_response": missed,
             "auto_passed": false,
             "note": note,
+            "note_msg": note_msg,
+            "note_args": note_args,
             "est_yours": round4(human_p),
             "est_agent": round4(agent_p),
         }));
@@ -2309,38 +2368,53 @@ const BASE_MODEL_LABEL: &str = "Base model";
 
 /// The review cache's geometry: `2` added `choice`, excluded auto-passed decisions from marks/counts and stored the
 /// estimator's model key; `3` renamed the entry and summary fields (`win_pts_lost`, `winchance_kept`), so a `2` cache
-/// has no numbers the client can read and is recomputed. Bump it whenever the marks or fields would change.
-pub(crate) const REVIEW_FORMAT: u32 = 3;
+/// has no numbers the client can read and is recomputed; `4` (i18n Phase 0, §6) stores the structure — `mark` is the
+/// enum, `your`/`agent` carry `{msg, args}` — so a language switch needs no invalidation. Bump it whenever the marks
+/// or fields would change.
+pub(crate) const REVIEW_FORMAT: u32 = 4;
 /// A model key's version tag (part of `App::review_model_key`).
 const REVIEW_MODEL_VERSION: &str = "review-estimator-2";
 
 // ---------------------------------------------------------------- message handling
 
 impl Inner {
-    fn error(text: impl Into<String>) -> Vec<Value> {
-        vec![json!({"t": "error", "text": text.into()})]
+    /// An error frame: the English `text` stays byte-identical and gains the `{msg, args}` pair (§1.7).
+    fn error(english: English) -> Vec<Value> {
+        vec![error_json("text", english)]
     }
 
     /// A staged start's refusal for the socket loop: the stage is still loading.
-    fn error_loading(stage: &str, text: impl Into<String>) -> Vec<Value> {
-        vec![json!({"t": "error", "code": "loading", "stage": stage, "text": text.into()})]
+    fn error_loading(stage: &str, english: English) -> Vec<Value> {
+        let mut frame = error_json("text", english);
+        frame["code"] = json!("loading");
+        frame["stage"] = json!(stage);
+        vec![frame]
     }
 
     fn lobby(&self, app: &App) -> Value {
         json!({
             "t": "lobby",
+            "version": env!("CARGO_PKG_VERSION"),
             "decks": app.lobby_decks(self),
             "names": saved_names(app),
             // The Rust server serves one general model: it is the "base" kind to the client (Python get_models), so
             // its manifest label ("r1") is never shown as if it were a deck-tuned model.
             "models": app.models.iter()
-                .map(|(id, label)| json!({"id": id, "label": BASE_MODEL_LABEL, "kind": "base", "short": label}))
+                .map(|(id, label)| {
+                    let base = i18n::model_base();
+                    let mut row = json!({"id": id, "kind": "base", "short": label});
+                    row["label"] = json!(base.text);
+                    decklight_view::msg::attach(row, &base)
+                })
                 .collect::<Vec<_>>(),
             "model_default": app.model_id,
             // Card art on by default (user 2026-11-12: "the default on the app should be card art on"); the client
             // applies it only when the player never chose in Settings.
             "card_art": true,
-            "packs": app.pack_status.lock().unwrap().clone(),
+            // The card-text languages this install has (plan §6): the client offers its app language and marks the
+            // English fallback per field; an empty list means English only.
+            "card_locales": app.locales.available(),
+            "packs": pack_status_json(&app.pack_status.lock().unwrap(), app.stock_cards),
             "pack_update_url": app.pack_source.as_ref().map(|s| s.url.clone()),
             "duel_running": self.duel_running(),
         })
@@ -2349,7 +2423,7 @@ impl Inner {
     fn handle(&mut self, app: &Arc<App>, text: &str) -> Vec<Value> {
         let msg: Value = match serde_json::from_str(text) {
             Ok(v) => v,
-            Err(_) => return Self::error("not JSON"),
+            Err(_) => return Self::error(i18n::not_json()),
         };
         let t = msg.get("t").and_then(Value::as_str);
         self.reap_product();
@@ -2360,7 +2434,7 @@ impl Inner {
             && (!app.belief_loaded() || !app.raw_ready())
             && !app.startup_blocked()
         {
-            return Self::error_loading("bot", "the bot is still loading (undo needs it)");
+            return Self::error_loading("bot", i18n::bot_loading_undo());
         }
         // Card-art sync control works in the lobby and during a duel, before every game message.
         match t {
@@ -2382,10 +2456,6 @@ impl Inner {
                 app.art.allow_data();
                 return Vec::new();
             }
-            Some("art_sync_delete") => {
-                app.art.delete_all();
-                return Vec::new();
-            }
             _ => {}
         }
         if let Some(frames) = app.ask.handle(app, t, &msg) {
@@ -2403,6 +2473,9 @@ impl Inner {
         if let Some(frames) = self.handle_cards_decks(app, t, &msg) {
             return frames;
         }
+        if let Some(frames) = self.handle_online(app, t, &msg) {
+            return frames;
+        }
         if let Some(frames) = self.handle_room(app, t, &msg) {
             return frames;
         }
@@ -2410,7 +2483,7 @@ impl Inner {
             match t {
                 Some("surrender") => {
                     if self.product.as_ref().is_some_and(|p| p.control.game_over.load(Ordering::SeqCst)) {
-                        return Self::error("no active game (send new_game first)");
+                        return Self::error(i18n::no_active_game());
                     }
                     // Cuts through a running search; the thread records the surrender and stays for the review.
                     if let Some(p) = self.product.as_ref() {
@@ -2425,7 +2498,7 @@ impl Inner {
                         _ => None,
                     };
                     let Some(index) = index else {
-                        return Self::error("index must be an option number");
+                        return Self::error(i18n::option_index());
                     };
                     let prompt = msg.get("prompt").and_then(Value::as_i64).unwrap_or(-1);
                     if let Some(p) = self.product.as_ref() {
@@ -2436,10 +2509,10 @@ impl Inner {
                 Some("resync") => return self.send_product(ProductCmd::Resync),
                 // While the bot plays, answer at once like the Python server (its `advancing` checks come first).
                 Some("hint") if self.product_advancing() => {
-                    return Self::error("no prompt is waiting for you right now");
+                    return Self::error(i18n::no_prompt());
                 }
-                Some("undo") if self.product_advancing() => return Self::error("Wait for the bot to finish"),
-                Some("cancel") if self.product_advancing() => return Self::error("Wait for the bot to finish"),
+                Some("undo") if self.product_advancing() => return Self::error(i18n::wait_bot()),
+                Some("cancel") if self.product_advancing() => return Self::error(i18n::wait_bot()),
                 Some("cancel") => {
                     if let Some(p) = self.product.as_ref() {
                         p.control.advancing.fetch_add(1, Ordering::SeqCst);
@@ -2451,7 +2524,7 @@ impl Inner {
                     let on = match msg.get("on") {
                         Some(Value::Bool(b)) => *b,
                         Some(Value::Null) | None => true,
-                        _ => return Self::error("pass_turn.on must be true|false"),
+                        _ => return Self::error(i18n::pass_turn_bool()),
                     };
                     if on && let Some(p) = self.product.as_ref() {
                         p.control.advancing.fetch_add(1, Ordering::SeqCst);
@@ -2468,18 +2541,18 @@ impl Inner {
                     let has_chain = msg.get("chain").is_some();
                     let has_wc = msg.get("winchance").is_some();
                     if !has_chain && !has_wc {
-                        return Self::error("settings.chain must be auto|all");
+                        return Self::error(i18n::chain_setting());
                     }
                     if has_chain {
                         match msg.get("chain").and_then(Value::as_str) {
                             Some(v @ ("auto" | "all")) => self.chain_mode = v.to_string(),
-                            _ => return Self::error("settings.chain must be auto|all"),
+                            _ => return Self::error(i18n::chain_setting()),
                         }
                     }
                     if has_wc {
                         match msg.get("winchance") {
                             Some(Value::Bool(b)) => self.winchance_on = *b,
-                            _ => return Self::error("settings.winchance must be true|false"),
+                            _ => return Self::error(i18n::winchance_setting()),
                         }
                     }
                     return self.send_product(ProductCmd::Settings {
@@ -2502,7 +2575,7 @@ impl Inner {
                     return self.send_product(ProductCmd::WhatIf(msg.clone()));
                 }
                 _ => {
-                    return Self::error(format!("unknown message {}", py_repr(t)));
+                    return Self::error(i18n::unknown_message(&py_repr(t)));
                 }
             }
         }
@@ -2531,13 +2604,13 @@ impl Inner {
                 let on = match msg.get("on") {
                     Some(Value::Bool(b)) => *b,
                     Some(Value::Null) | None => true,
-                    _ => return Self::error("pass_turn.on must be true|false"),
+                    _ => return Self::error(i18n::pass_turn_bool()),
                 };
                 let Some(g) = self.game.as_mut() else {
-                    return Self::error("no active game (send new_game first)");
+                    return Self::error(i18n::no_active_game());
                 };
                 if g.finished {
-                    return Self::error("no active game (send new_game first)");
+                    return Self::error(i18n::no_active_game());
                 }
                 g.set_pass_turn(on);
                 let mut frames = Vec::new();
@@ -2550,9 +2623,9 @@ impl Inner {
             }
             Some("hint") => self.on_hint_local(),
             Some("undo") => self.on_undo_local(),
-            Some("cancel") => Self::error("Cancel needs the full bot"),
+            Some("cancel") => Self::error(i18n::cancel_needs_bot()),
             Some(t @ ("review" | "review_frame" | "whatif")) => self.on_review_local(t, &msg),
-            _ => Self::error(format!("unknown message {}", py_repr(t))),
+            _ => Self::error(i18n::unknown_message(&py_repr(t))),
         }
     }
 
@@ -2562,21 +2635,22 @@ impl Inner {
     fn handle_packs(&mut self, app: &Arc<App>, t: Option<&str>, _msg: &Value) -> Option<Vec<Value>> {
         let update_url = app.pack_source.as_ref().map(|s| s.url.clone());
         let frame = |status: &PackStatus| {
-            json!({"t": "packs", "packs": status, "update_url": update_url})
+            json!({"t": "packs", "packs": pack_status_json(status, app.stock_cards), "update_url": update_url})
         };
         match t? {
             "packs" => Some(vec![frame(&app.pack_status.lock().unwrap().clone())]),
             "packs_update" => {
+                if app.stock_cards {
+                    return Some(Self::error(i18n::pack_no_source()));
+                }
                 let Some(src) = app.pack_source.clone() else {
-                    return Some(Self::error("no card-pack update source is configured"));
+                    return Some(Self::error(i18n::pack_no_source()));
                 };
                 if self.duel_running() {
-                    return Some(Self::error(
-                        "finish the duel first: a card-pack update only runs while no duel is running",
-                    ));
+                    return Some(Self::error(i18n::pack_duel_running()));
                 }
                 if app.pack_update_busy.swap(true, Ordering::SeqCst) {
-                    return Some(Self::error("a card-pack update is already running"));
+                    return Some(Self::error(i18n::pack_running()));
                 }
                 let app2 = app.clone();
                 let tx = self.conn_tx.clone();
@@ -2585,33 +2659,36 @@ impl Inner {
                     let progress_tx = tx.clone();
                     let progress_status = app2.pack_status.lock().unwrap().clone();
                     let progress_url = frame_url.clone();
-                    let result = download_pack_with_progress(&src.url, &mut |bytes, total| {
+                    let result = download_pack_with_progress(&src.url, &app2.root.join("downloads/card-packs"), &mut |bytes, total| {
                         if let Some(tx) = &progress_tx {
                             let _ = tx.send(Outgoing::Frame(json!({
-                                "t": "packs", "packs": progress_status.clone(), "update_url": progress_url,
+                                "t": "packs", "packs": pack_status_json(&progress_status, app2.stock_cards), "update_url": progress_url,
                                 "progress": {"bytes": bytes, "total": total}
                             })));
                         }
                     })
                     .and_then(|p| {
                         let r = app2.packs.install_zip(&p, src.manifest_sha256.as_deref());
-                        let _ = std::fs::remove_file(&p);
+                        if let Err(e) = decklight_storage::policy::durable_unlink(&p) {
+                            eprintln!("ALERT storage: could not remove pack download {}: {e}", p.display());
+                        }
                         r
                     });
                     app2.pack_update_busy.store(false, Ordering::SeqCst);
                     let frame = match result {
                         Ok(r) => {
                             *app2.pack_status.lock().unwrap() = r.status.clone();
-                            json!({"t": "packs", "packs": r.status, "update_url": frame_url, "installed": true})
+                            json!({"t": "packs", "packs": pack_status_json(&r.status, app2.stock_cards), "update_url": frame_url,
+                                   "installed": true})
                         }
                         Err(e) => {
                             // Say what happened and what the user can do (AGENTS); a draft release has no asset yet.
-                            let text = if e.contains("HTTP 404") {
-                                "No card pack is published at the pack address yet (HTTP 404). The built-in cards stay in use; try again later.".to_string()
+                            let english = if e.contains("HTTP 404") {
+                                i18n::pack_not_published()
                             } else {
-                                format!("Card pack update failed: {e}. The cards already on this device stay in use; try again later.")
+                                i18n::pack_update_failed(&e)
                             };
-                            json!({"t": "error", "text": text})
+                            error_json("text", english)
                         }
                     };
                     if let Some(tx) = tx {
@@ -2620,22 +2697,28 @@ impl Inner {
                 });
                 if spawned.is_err() {
                     app.pack_update_busy.store(false, Ordering::SeqCst);
-                    return Some(Self::error("could not start the card-pack update"));
+                    return Some(Self::error(i18n::pack_start()));
                 }
                 Some(vec![json!({
-                    "t": "packs", "packs": app.pack_status.lock().unwrap().clone(),
+                    "t": "packs", "packs": pack_status_json(&app.pack_status.lock().unwrap(), app.stock_cards),
                     "update_url": update_url, "busy": true
                 })])
             }
-            "packs_rollback" => match app.packs.rollback() {
-                Ok(r) => {
-                    *app.pack_status.lock().unwrap() = r.status.clone();
-                    Some(vec![json!({
-                        "t": "packs", "packs": r.status, "update_url": update_url, "rolled_back": true
-                    })])
+            "packs_rollback" => {
+                if app.stock_cards {
+                    return Some(Self::error(i18n::pack_no_source()));
                 }
-                Err(e) => Some(Self::error(format!("card pack rollback failed: {e}"))),
-            },
+                match app.packs.rollback() {
+                    Ok(r) => {
+                        *app.pack_status.lock().unwrap() = r.status.clone();
+                        Some(vec![json!({
+                            "t": "packs", "packs": pack_status_json(&r.status, app.stock_cards), "update_url": update_url,
+                            "rolled_back": true
+                        })])
+                    }
+                    Err(e) => Some(Self::error(i18n::pack_rollback_failed(&e))),
+                }
+            }
             _ => None,
         }
     }
@@ -2655,23 +2738,22 @@ impl Inner {
                     }),
                     None => Arc::new(|_v: Value| {}),
                 };
-                match state.start(sink) {
+                let lease = match app.assets.lease(false) {
+                    Ok(lease) => lease,
+                    Err(e) => return Some(vec![error_with_req(&req, e.0)]),
+                };
+                match state.start(lease, sink) {
                     Ok(()) => {
                         let st = state.status();
                         let frame = with_req(st, &req);
                         // `start` returns before the worker's first status; tell the client it is running.
                         Some(vec![frame])
                     }
-                    Err(e) => Some(vec![error_with_req(&req, e)]),
+                    Err(e) => Some(vec![error_with_req(&req, i18n::upstream(e))]),
                 }
             }
             "describe_cancel" => {
                 state.cancel();
-                Some(vec![with_req(state.status(), &req)])
-            }
-            "describe_remove" => {
-                state.remove();
-                app.describe.drop_encoder();
                 Some(vec![with_req(state.status(), &req)])
             }
             _ => None,
@@ -2689,17 +2771,16 @@ impl Inner {
         let r = match t? {
             "device_status" => Ok(()),
             "device_download" => {
+                let _lease = match app.assets.lease(false) {
+                    Ok(lease) => lease,
+                    Err(e) => return Some(vec![error_with_req(&req, e.0)]),
+                };
                 let a = Arc::clone(app);
                 models.start(id, Arc::new(move |v: Value| a.ask.emit(v)))
             }
             "device_pause" => {
                 models.pause();
                 Ok(())
-            }
-            "device_remove" => {
-                // The engine may hold this model's file open on the GPU.
-                app.ondevice.unload();
-                models.remove(id)
             }
             "device_wifi" => {
                 models.wifi_only.store(msg.get("on").and_then(Value::as_bool).unwrap_or(true), Ordering::SeqCst);
@@ -2709,7 +2790,7 @@ impl Inner {
         };
         Some(vec![match r {
             Ok(()) => with_req(models.status(), &req),
-            Err(e) => error_with_req(&req, e),
+            Err(e) => error_with_req(&req, i18n::upstream(e)),
         }])
     }
 
@@ -2736,6 +2817,8 @@ impl Inner {
             "deck_list" => Self::on_deck_list(app, &req),
             "deck_get" => Self::on_deck_get(app, msg, &req),
             "deck_save" => Self::on_deck_save(app, msg, &req),
+            "deck_banlist" => Self::on_deck_banlist(app, msg, &req),
+            "deck_keep" => Self::on_deck_keep(app, msg, &req),
             "deck_state" => Self::on_deck_state(app, msg, &req),
             "deck_delete" => Self::on_deck_delete(app, msg, &req),
             "deck_import" => Self::on_deck_import(app, msg, &req),
@@ -2757,9 +2840,9 @@ impl Inner {
 
     fn on_cards_search(&self, app: &App, msg: &Value, req: &Option<Value>) -> Value {
         match msg.get("mode").and_then(Value::as_str) {
-            Some("describe") => return error_with_req(req, "describe mode not installed"),
+            Some("describe") => return error_with_req(req, i18n::describe_not_installed()),
             Some("names_text") | None => {}
-            Some(other) => return error_with_req(req, format!("unknown search mode {other:?}")),
+            Some(other) => return error_with_req(req, i18n::search_mode(&format!("{other:?}"))),
         }
         let q = msg.get("q").and_then(Value::as_str).unwrap_or("");
         let filters = msg.get("filters").cloned().unwrap_or(Value::Null);
@@ -2768,13 +2851,13 @@ impl Inner {
         match app.search_index() {
             Ok(index) => match index.search(q, &filters, offset, limit) {
                 Ok(result) => cards_frame(q, &result, req),
-                Err(e) => error_with_req(req, e),
+                Err(e) => error_with_req(req, i18n::upstream(e)),
             },
             // Staged start: the Cards stage has not installed the index yet.
             Err(e) => match app.startup_error(Stage::Cards) {
-                Some(e) => error_with_req(req, e),
-                None if app.staged() => loading_with_req(req, "cards", "Card search is still preparing…"),
-                None => error_with_req(req, e),
+                Some(e) => error_with_req(req, i18n::upstream(e)),
+                None if app.staged() => loading_with_req(req, "cards", i18n::preparing_cards()),
+                None => error_with_req(req, i18n::upstream(e)),
             },
         }
     }
@@ -2783,20 +2866,27 @@ impl Inner {
     /// duel/message loop. The reply (with `req`) arrives through the connection channel when ranking is done.
     fn on_cards_search_describe(&self, app: &Arc<App>, msg: &Value, req: &Option<Value>) -> Vec<Value> {
         if !app.describe.state.installed() {
-            return vec![error_with_req(req, "describe mode not installed")];
+            return vec![error_with_req(req, i18n::describe_not_installed())];
         }
         let q = msg.get("q").and_then(Value::as_str).unwrap_or("").to_string();
         let filters = msg.get("filters").cloned().unwrap_or(Value::Null);
         let offset = msg.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
         let limit = msg.get("limit").and_then(Value::as_u64).unwrap_or(40).min(200) as usize;
         let Some(tx) = self.conn_tx.clone() else {
-            return Self::error("no client connection");
+            return Self::error(i18n::no_client());
         };
         let app2 = app.clone();
         let req2 = req.clone();
         let spawned = std::thread::Builder::new().name("cards-describe".into()).spawn(move || {
+            let _lease = match app2.assets.read_lease() {
+                Ok(lease) => lease,
+                Err(e) => {
+                    let _ = tx.send(Outgoing::Frame(error_with_req(&req2, e.0)));
+                    return;
+                }
+            };
             let frame = match app2.describe.embeddings() {
-                Err(e) => error_with_req(&req2, format!("card embeddings could not be loaded: {e}")),
+                Err(e) => error_with_req(&req2, i18n::embeddings_load(&e)),
                 Ok(emb) => match app2.search_index() {
                     Ok(index) => {
                         let result = index.search_describe(&q, &filters, offset, limit, &emb, |clause| {
@@ -2804,21 +2894,21 @@ impl Inner {
                         });
                         match result {
                             Ok(r) => cards_frame(&q, &r, &req2),
-                            Err(e) => error_with_req(&req2, e),
+                            Err(e) => error_with_req(&req2, i18n::upstream(e)),
                         }
                     }
                     Err(_) if app2.staged() => match app2.startup_error(Stage::Cards) {
-                        Some(e) => error_with_req(&req2, e),
-                        None => loading_with_req(&req2, "cards", "Card search is still preparing…"),
+                        Some(e) => error_with_req(&req2, i18n::upstream(e)),
+                        None => loading_with_req(&req2, "cards", i18n::preparing_cards()),
                     },
-                    Err(e) => error_with_req(&req2, e),
+                    Err(e) => error_with_req(&req2, i18n::upstream(e)),
                 },
             };
             let _ = tx.send(Outgoing::Frame(frame));
         });
         match spawned {
             Ok(_) => Vec::new(),
-            Err(e) => Self::error(format!("could not start the semantic search: {e}")),
+            Err(e) => Self::error(i18n::semantic_search(&e.to_string())),
         }
     }
 
@@ -2828,13 +2918,10 @@ impl Inner {
     fn on_deck_import_live_search(&self, app: &Arc<App>, msg: &Value, req: &Option<Value>) -> Vec<Value> {
         let q = match msg.get("q").and_then(Value::as_str).map(str::trim) {
             Some(q) if !q.is_empty() => q.to_string(),
-            _ => return vec![error_with_req(req, "deck_import_live_search.q must be a deck name or archetype")],
+            _ => return vec![error_with_req(req, i18n::live_search_q())],
         };
         if q.chars().count() > LIVE_QUERY_CHARS {
-            return vec![error_with_req(
-                req,
-                format!("the search text is longer than {LIVE_QUERY_CHARS} characters; use a shorter deck name"),
-            )];
+            return vec![error_with_req(req, i18n::search_text_long(LIVE_QUERY_CHARS as i64))];
         }
         let limit = msg
             .get("limit")
@@ -2842,7 +2929,7 @@ impl Inner {
             .unwrap_or(LIVE_IMPORT_ROWS as u64)
             .clamp(1, LIVE_IMPORT_ROWS as u64) as usize;
         let Some(tx) = self.conn_tx.clone() else {
-            return vec![error_with_req(req, "no client connection")];
+            return vec![error_with_req(req, i18n::no_client())];
         };
         let req2 = req.clone();
         let spawned = std::thread::Builder::new().name("deck-live-search".into()).spawn(move || {
@@ -2890,13 +2977,13 @@ impl Inner {
                         &req2,
                     )
                 }
-                Err(e) => error_with_req(&req2, live_error_text("search", e)),
+                Err(e) => error_with_req(&req2, live_error("search", e)),
             };
             let _ = tx.send(Outgoing::Frame(frame));
         });
         match spawned {
             Ok(_) => Vec::new(),
-            Err(e) => vec![error_with_req(req, format!("could not start the live search: {e}"))],
+            Err(e) => vec![error_with_req(req, i18n::live_search_start(&e.to_string()))],
         }
     }
 
@@ -2904,13 +2991,13 @@ impl Inner {
     fn on_deck_import_live_show(&self, app: &Arc<App>, msg: &Value, req: &Option<Value>) -> Vec<Value> {
         let id = match msg.get("id").and_then(Value::as_str).map(str::trim) {
             Some(id) if id.chars().count() > 120 => {
-                return vec![error_with_req(req, "the tournament list id is too long")];
+                return vec![error_with_req(req, i18n::tournament_id_long())];
             }
             Some(id) if !id.is_empty() => id.to_string(),
-            _ => return vec![error_with_req(req, "deck_import_live_show.id must be a tournament list id")],
+            _ => return vec![error_with_req(req, i18n::live_show_id())],
         };
         let Some(tx) = self.conn_tx.clone() else {
-            return vec![error_with_req(req, "no client connection")];
+            return vec![error_with_req(req, i18n::no_client())];
         };
         let req2 = req.clone();
         let app2 = app.clone();
@@ -2967,13 +3054,13 @@ impl Inner {
                         &req2,
                     )
                 }
-                Err(e) => error_with_req(&req2, live_error_text("lookup", e)),
+                Err(e) => error_with_req(&req2, live_error("lookup", e)),
             };
             let _ = tx.send(Outgoing::Frame(frame));
         });
         match spawned {
             Ok(_) => Vec::new(),
-            Err(e) => vec![error_with_req(req, format!("could not start the live lookup: {e}"))],
+            Err(e) => vec![error_with_req(req, i18n::live_lookup_start(&e.to_string()))],
         }
     }
 
@@ -2983,18 +3070,15 @@ impl Inner {
     fn on_deck_import_live(&mut self, app: &Arc<App>, msg: &Value, req: &Option<Value>) -> Vec<Value> {
         let id = match msg.get("id").and_then(Value::as_str).map(str::trim) {
             Some(id) if id.chars().count() > 120 => {
-                return vec![error_with_req(req, "the tournament list id is too long")];
+                return vec![error_with_req(req, i18n::tournament_id_long())];
             }
             Some(id) if !id.is_empty() => id.to_string(),
-            _ => return vec![error_with_req(req, "deck_import_live.id must be a tournament list id")],
+            _ => return vec![error_with_req(req, i18n::live_id())],
         };
         let expected = match msg.get("list_sha256").and_then(Value::as_str).map(str::trim) {
             Some(hash) if is_sha256(hash) => hash.to_string(),
             _ => {
-                return vec![error_with_req(
-                    req,
-                    "deck_import_live.list_sha256 must be the 64-character hash the list showed",
-                )];
+                return vec![error_with_req(req, i18n::live_hash())];
             }
         };
         let name = msg
@@ -3007,14 +3091,11 @@ impl Inner {
             None => None,
             Some(op) if valid_import_op(op) => Some(op.to_string()),
             Some(_) => {
-                return vec![error_with_req(
-                    req,
-                    "deck_import_live.op must be 1-120 letters, digits, ':' '-' '_'",
-                )];
+                return vec![error_with_req(req, i18n::live_op())];
             }
         };
         let Some(tx) = self.conn_tx.clone() else {
-            return vec![error_with_req(req, "no client connection")];
+            return vec![error_with_req(req, i18n::no_client())];
         };
         // The catalogue rows do not change during an import; taking the snapshot now lets the
         // background thread refresh the lobby pickers without touching the global `Inner` lock.
@@ -3027,10 +3108,7 @@ impl Inner {
                 Ok(fetched) => {
                     let actual = decklight_catalog::list_sha256(&fetched.sections);
                     if !expected.eq_ignore_ascii_case(&actual) {
-                        let mut frame = error_with_req(
-                            &req2,
-                            "the live list changed upstream: search again and pick the current list",
-                        );
+                        let mut frame = error_with_req(&req2, i18n::live_list_changed());
                         frame["code"] = json!("live_list_changed");
                         let _ = tx.send(Outgoing::Frame(frame));
                         return;
@@ -3081,28 +3159,25 @@ impl Inner {
                             let _ = tx.send(Outgoing::Frame(lobby));
                         }
                         Err(e) => {
-                            let _ = tx.send(Outgoing::Frame(error_with_req(&req2, e.to_string())));
+                            let _ = tx.send(Outgoing::Frame(error_with_req(&req2, i18n::upstream(e.to_string()))));
                         }
                     }
                 }
                 Err(e) => {
-                    let _ = tx.send(Outgoing::Frame(error_with_req(
-                        &req2,
-                        live_error_text("import", e),
-                    )));
+                    let _ = tx.send(Outgoing::Frame(error_with_req(&req2, live_error("import", e))));
                 }
             }
         });
         match spawned {
             Ok(_) => Vec::new(),
-            Err(e) => vec![error_with_req(req, format!("could not start the live import: {e}"))],
+            Err(e) => vec![error_with_req(req, i18n::live_import_start(&e.to_string()))],
         }
     }
 
     fn on_card_get(app: &App, msg: &Value, req: &Option<Value>) -> Value {
         let Some(code) = msg.get("code").and_then(Value::as_u64).filter(|n| *n > 0 && *n <= u32::MAX as u64)
         else {
-            return error_with_req(req, "card_get.code must be a positive card code");
+            return error_with_req(req, i18n::card_get_code());
         };
         let card = match app.search_index() {
             Ok(index) => index.card_json(code as u32),
@@ -3113,7 +3188,7 @@ impl Inner {
                 if let Some(card) = app.card_json_direct(code as u32) {
                     Some(card)
                 } else if app.staged() && app.startup_error(Stage::Cards).is_none() {
-                    return loading_with_req(req, "cards", "Card search is still preparing…");
+                    return loading_with_req(req, "cards", i18n::preparing_cards());
                 } else {
                     None
                 }
@@ -3124,7 +3199,7 @@ impl Inner {
                 card["t"] = json!("card");
                 with_req(card, req)
             }
-            None => error_with_req(req, format!("unknown card {code}")),
+            None => error_with_req(req, i18n::unknown_card(code as i64)),
         }
     }
 
@@ -3133,7 +3208,7 @@ impl Inner {
         let names = app.ctx.texts.names();
         let stored = match app.user_decks.try_list() {
             Ok(decks) => decks,
-            Err(e) => return error_with_req(req, e),
+            Err(e) => return error_with_req(req, i18n::upstream(e)),
         };
         let mut name_map = serde_json::Map::new();
         for record in &stored {
@@ -3154,6 +3229,7 @@ impl Inner {
                     "cover": crate::userdecks::UserDecks::cover_of(record),
                     "state": record.meta.state.as_str(),
                     "rev": record.meta.rev,
+                    "banlist_id": record.meta.banlist_id,
                     "counts": {
                         "main": record.deck.main.len(),
                         "extra": record.deck.extra.len(),
@@ -3187,10 +3263,14 @@ impl Inner {
     fn on_deck_get(app: &App, msg: &Value, req: &Option<Value>) -> Value {
         let id = match Self::deck_id(msg) {
             Ok(id) => id,
-            Err(e) => return error_with_req(req, e["error"].as_str().unwrap_or("bad id")),
+            Err(e) => return error_with_req(req, i18n::upstream(e["error"].as_str().unwrap_or("bad id").to_string())),
         };
         let stored = match app.user_decks.get(&id) {
             Ok(d) => d,
+            Err(e) => return error_with_req(req, i18n::upstream(e)),
+        };
+        let preview = match list_choice(msg, "preview_list") {
+            Ok(list) => list.unwrap_or(&stored.meta.banlist_id),
             Err(e) => return error_with_req(req, e),
         };
         let format = DeckFormat::default();
@@ -3209,13 +3289,53 @@ impl Inner {
                     "cover": crate::userdecks::UserDecks::cover_of(&stored),
                     "state": stored.meta.state.as_str(),
                     "rev": stored.meta.rev,
+                    "banlist_id": stored.meta.banlist_id,
                     "sources": stored.meta.sources,
                 },
                 "legal": legal_full(&legal),
+                "banlist": deck_banlist(app, &stored.deck, preview),
                 "unknown": unknown,
             }),
             req,
         )
+    }
+
+    fn on_deck_banlist(app: &App, msg: &Value, req: &Option<Value>) -> Value {
+        let list = match list_choice(msg, "list") {
+            Ok(Some(list)) => list,
+            _ => return error_with_req(req, i18n::deck_list_invalid()),
+        };
+        let deck = match deck_from_value(msg) {
+            Ok(deck) => deck,
+            Err(e) => return error_with_req(req, e),
+        };
+        with_req(json!({"t": "deck_banlist", "banlist": deck_banlist(app, &deck, list)}), req)
+    }
+
+    fn on_deck_keep(app: &App, msg: &Value, req: &Option<Value>) -> Value {
+        let id = match Self::deck_id(msg) {
+            Ok(id) => id,
+            Err(_) => return error_with_req(req, i18n::deck_keep_invalid()),
+        };
+        let (Some(code), Some(keep), Ok(rev)) = (
+            msg["code"].as_u64().and_then(|code| u32::try_from(code).ok()).filter(|&code| code != 0),
+            msg["keep"].as_u64().and_then(|copies| usize::try_from(copies).ok()),
+            Self::expect_rev(msg, "deck_keep"),
+        ) else { return error_with_req(req, i18n::deck_keep_invalid()); };
+        let mut current = match app.user_decks.get(&id) {
+            Ok(record) => record,
+            Err(e) => return error_with_req(req, i18n::upstream(e)),
+        };
+        if current.meta.rev != rev {
+            return stale_deck_error(req, &current);
+        }
+        keep_printed(&mut current.deck, code, keep);
+        let check = |d: &Deck| deck_check(app, d);
+        match app.user_decks.store.update(&id, rev, None, &current.deck, Cover::Keep, None, &check) {
+            Ok(record) => Self::deck_saved(app, req, &record),
+            Err(StoreError::Stale { current, .. }) => stale_deck_error(req, &current),
+            Err(e) => error_with_req(req, i18n::upstream(e.to_string())),
+        }
     }
 
     fn on_deck_save(app: &App, msg: &Value, req: &Option<Value>) -> Value {
@@ -3226,7 +3346,7 @@ impl Inner {
         let id = match msg.get("id") {
             None | Some(Value::Null) => None,
             Some(Value::String(s)) if !s.is_empty() => Some(s.as_str()),
-            _ => return error_with_req(req, "deck_save.id must be a deck id"),
+            _ => return error_with_req(req, i18n::deck_save_id()),
         };
         let name = msg.get("name").and_then(Value::as_str);
         let cover = match msg.get("cover") {
@@ -3234,20 +3354,24 @@ impl Inner {
             Some(Value::Null) => Cover::Clear,
             Some(v) => match v.as_u64() {
                 Some(n) if n > 0 && n <= u32::MAX as u64 => Cover::Set(n as u32),
-                _ => return error_with_req(req, "deck_save.cover must be a positive card code"),
+                _ => return error_with_req(req, i18n::deck_save_cover()),
             },
+        };
+        let banlist = match list_choice(msg, "banlist_id") {
+            Ok(list) => list,
+            Err(e) => return error_with_req(req, e),
         };
         let check = |d: &Deck| deck_check(app, d);
         let stored = match id {
             Some(id) => {
                 let base_rev = match Self::expect_rev(msg, "deck_save") {
                     Ok(rev) => rev,
-                    Err(e) => return error_with_req(req, e["error"].as_str().unwrap_or("bad revision")),
+                    Err(e) => return error_with_req(req, i18n::upstream(e["error"].as_str().unwrap_or("bad revision").to_string())),
                 };
-                match app.user_decks.store.update(id, base_rev, name, &deck, cover, None, &check) {
+                match app.user_decks.store.update_with_banlist(id, base_rev, name, &deck, cover, None, &check, banlist) {
                     Ok(record) => record,
                     Err(StoreError::Stale { current, .. }) => return stale_deck_error(req, &current),
-                    Err(e) => return error_with_req(req, e.to_string()),
+                    Err(e) => return error_with_req(req, i18n::upstream(e.to_string())),
                 }
             }
             None => {
@@ -3255,9 +3379,9 @@ impl Inner {
                     Cover::Set(c) => Some(c),
                     Cover::Keep | Cover::Clear => None,
                 };
-                match app.user_decks.store.create(name.unwrap_or(""), &deck, cover, None) {
+                match app.user_decks.store.create_with_banlist(name.unwrap_or(""), &deck, cover, banlist.unwrap_or("tcg")) {
                     Ok(record) => record,
-                    Err(e) => return error_with_req(req, e.to_string()),
+                    Err(e) => return error_with_req(req, i18n::upstream(e.to_string())),
                 }
             }
         };
@@ -3267,29 +3391,26 @@ impl Inner {
     fn on_deck_state(app: &App, msg: &Value, req: &Option<Value>) -> Value {
         let id = match Self::deck_id(msg) {
             Ok(id) => id,
-            Err(e) => return error_with_req(req, e["error"].as_str().unwrap_or("bad id")),
+            Err(e) => return error_with_req(req, i18n::upstream(e["error"].as_str().unwrap_or("bad id").to_string())),
         };
         let Some(state) = msg.get("state").and_then(Value::as_str).and_then(DeckState::parse) else {
-            return error_with_req(req, r#"deck_state.state must be "draft" or "ready""#);
+            return error_with_req(req, i18n::deck_state());
         };
         let base_rev = match Self::expect_rev(msg, "deck_state") {
             Ok(rev) => rev,
-            Err(e) => return error_with_req(req, e["error"].as_str().unwrap_or("bad revision")),
+            Err(e) => return error_with_req(req, i18n::upstream(e["error"].as_str().unwrap_or("bad revision").to_string())),
         };
         let check = |d: &Deck| deck_check(app, d);
         match app.user_decks.store.set_state(&id, base_rev, state, None, &check) {
             Ok(record) => Self::deck_saved(app, req, &record),
             Err(StoreError::Stale { current, .. }) => stale_deck_error(req, &current),
             Err(StoreError::Refused { problems }) => {
-                let mut frame = error_with_req(
-                    req,
-                    format!("the deck cannot be marked ready: {}", problems.join("; ")),
-                );
+                let mut frame = error_with_req(req, i18n::deck_not_ready(&problems.join("; ")));
                 frame["code"] = json!("deck_not_ready");
                 frame["problems"] = json!(problems);
                 frame
             }
-            Err(e) => error_with_req(req, e.to_string()),
+            Err(e) => error_with_req(req, i18n::upstream(e.to_string())),
         }
     }
 
@@ -3302,6 +3423,11 @@ impl Inner {
                 "id": stored.id,
                 "state": stored.meta.state.as_str(),
                 "rev": stored.meta.rev,
+                "banlist_id": stored.meta.banlist_id,
+                "banlist": deck_banlist(app, &stored.deck, &stored.meta.banlist_id),
+                "main": stored.deck.main,
+                "extra": stored.deck.extra,
+                "side": stored.deck.side,
                 "updated": stored.meta.updated,
                 "legal": legal_text(&legal),
                 "sources": stored.meta.sources,
@@ -3313,22 +3439,22 @@ impl Inner {
     fn on_deck_delete(app: &App, msg: &Value, req: &Option<Value>) -> Value {
         let id = match Self::deck_id(msg) {
             Ok(id) => id,
-            Err(e) => return error_with_req(req, e["error"].as_str().unwrap_or("bad id")),
+            Err(e) => return error_with_req(req, i18n::upstream(e["error"].as_str().unwrap_or("bad id").to_string())),
         };
         let base_rev = match Self::expect_rev(msg, "deck_delete") {
             Ok(rev) => rev,
-            Err(e) => return error_with_req(req, e["error"].as_str().unwrap_or("bad revision")),
+            Err(e) => return error_with_req(req, i18n::upstream(e["error"].as_str().unwrap_or("bad revision").to_string())),
         };
         match app.user_decks.store.delete(&id, base_rev) {
             Ok(()) => with_req(json!({"t": "deck_deleted", "id": id}), req),
             Err(StoreError::Stale { current, .. }) => stale_deck_error(req, &current),
-            Err(e) => error_with_req(req, e.to_string()),
+            Err(e) => error_with_req(req, i18n::upstream(e.to_string())),
         }
     }
 
     fn on_deck_import(app: &App, msg: &Value, req: &Option<Value>) -> Value {
         let Some(ydk) = msg.get("ydk").and_then(Value::as_str) else {
-            return error_with_req(req, "deck_import.ydk must be the .ydk text");
+            return error_with_req(req, i18n::deck_import_ydk());
         };
         let parsed = crate::userdecks::parse_ydk(ydk);
         let name = msg
@@ -3340,7 +3466,7 @@ impl Inner {
             .unwrap_or_else(|| "Imported deck".to_string());
         let stored = match app.user_decks.store.create(&name, &parsed.deck, None, None) {
             Ok(d) => d,
-            Err(e) => return error_with_req(req, e.to_string()),
+            Err(e) => return error_with_req(req, i18n::upstream(e.to_string())),
         };
         let legal =
             crate::userdecks::legality(&stored.deck, &app.cards, app.ctx.texts.names(), &DeckFormat::default());
@@ -3355,11 +3481,11 @@ impl Inner {
     fn on_deck_export(app: &App, msg: &Value, req: &Option<Value>) -> Value {
         let id = match Self::deck_id(msg) {
             Ok(id) => id,
-            Err(e) => return error_with_req(req, e["error"].as_str().unwrap_or("bad id")),
+            Err(e) => return error_with_req(req, i18n::upstream(e["error"].as_str().unwrap_or("bad id").to_string())),
         };
         let stored = match app.user_decks.get(&id) {
             Ok(d) => d,
-            Err(e) => return error_with_req(req, e),
+            Err(e) => return error_with_req(req, i18n::upstream(e)),
         };
         with_req(
             json!({
@@ -3373,6 +3499,42 @@ impl Inner {
         )
     }
 
+    /// Online servers and room lists (plan §6.1/§6.2). The fetch runs on a named thread and answers through the
+    /// socket channel, so the command loop never waits on a public server.
+    fn handle_online(&mut self, app: &Arc<App>, t: Option<&str>, msg: &Value) -> Option<Vec<Value>> {
+        let frames = match t? {
+            "online_servers" => vec![crate::online::servers_reply(&app.root)],
+            "online_server_add" => crate::online::add_reply(&app.root, msg),
+            "online_server_remove" => crate::online::remove_reply(&app.root, msg),
+            "online_rooms" => self.on_online_rooms(app, msg),
+            _ => return None,
+        };
+        Some(frames)
+    }
+
+    fn on_online_rooms(&self, app: &Arc<App>, msg: &Value) -> Vec<Value> {
+        let Some(tx) = self.conn_tx.clone() else {
+            return Self::error(i18n::no_client());
+        };
+        let server = msg
+            .get("server")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let app = Arc::clone(app);
+        let msg = msg.clone();
+        let spawned = std::thread::Builder::new()
+            .name("online-rooms".into())
+            .spawn(move || {
+                let frame = crate::online::rooms_reply(&app, &server, &msg);
+                let _ = tx.send(Outgoing::Frame(frame));
+            });
+        match spawned {
+            Ok(_) => Vec::new(),
+            Err(e) => Self::error(i18n::upstream(e.to_string())),
+        }
+    }
+
     /// Room messages (A2b-3c), and the bot-duel messages a room takes over while it is open. `None` = not a room
     /// matter.
     fn handle_room(&mut self, app: &Arc<App>, t: Option<&str>, msg: &Value) -> Option<Vec<Value>> {
@@ -3380,28 +3542,45 @@ impl Inner {
         let frames = match t? {
             "room_host" => self.on_room_host(app, msg),
             "room_join" => self.on_room_join(app, msg),
+            "room_create" => self.on_room_create(app, msg),
+            "room_create_check" => self.on_room_create_check(app, msg),
             "room_scan" => self.on_room_scan(),
+            "room_recreate" => self.send_room(Cmd::Recreate),
             "room_leave" => {
                 self.close_room();
                 vec![json!({"t": "room", "state": "closed"}), self.lobby(app)]
             }
-            "room_back" => self.on_room_back(app),
+            "room_back" => {
+                // A new match replaces this one, so it is never reachable while the match is live (plan §7.1).
+                if self.room_phase().is_some_and(|p| matches!(p, MatchPhase::Duel | MatchPhase::Siding)) {
+                    Self::error(i18n::room_match_live())
+                } else if self.room.as_ref().is_some_and(|r| r.spec.role.create().is_some()) {
+                    // R3: the remote room is gone; Back is Create again with the same rules and lock.
+                    self.send_room(Cmd::Recreate)
+                } else {
+                    self.on_room_back(app)
+                }
+            }
             "room_ready" => match msg.get("ready") {
-                Some(Value::Bool(b)) => self.send_room(RoomCmd::Ready(*b)),
-                _ => Self::error("room_ready.ready must be true|false"),
+                Some(Value::Bool(b)) => self.send_room(Cmd::Ready(*b)),
+                _ => Self::error(i18n::room_ready_bool()),
             },
-            "room_start" => self.send_room(RoomCmd::Start),
+            "room_start" => self.send_room(Cmd::Start),
             "room_rps" => match msg.get("hand").and_then(Value::as_u64) {
-                Some(h @ 1..=3) => self.send_room(RoomCmd::Rps(h as u8)),
-                _ => Self::error("room_rps.hand must be 1 (scissors), 2 (rock) or 3 (paper)"),
+                Some(h @ 1..=3) => self.send_room(Cmd::Answer(AskAnswer::Rps(h as u8))),
+                _ => Self::error(i18n::room_rps_hand()),
             },
             "room_first" => match msg.get("first") {
-                Some(Value::Bool(b)) => self.send_room(RoomCmd::First(*b)),
-                _ => Self::error("room_first.first must be true|false"),
+                Some(Value::Bool(b)) => self.send_room(Cmd::Answer(AskAnswer::First(*b))),
+                _ => Self::error(i18n::room_first_bool()),
             },
             "rematch" => match msg.get("yes") {
-                Some(Value::Bool(b)) => self.send_room(RoomCmd::Rematch(*b)),
-                _ => Self::error("rematch.yes must be true|false"),
+                Some(Value::Bool(b)) => self.send_room(Cmd::Answer(AskAnswer::Rematch(*b))),
+                _ => Self::error(i18n::rematch_bool()),
+            },
+            "room_side" if in_room => match side_deck(msg) {
+                Some(deck) => self.send_room(Cmd::UpdateDeck(deck)),
+                None => Self::error(i18n::room_side_bad()),
             },
             "choose" if in_room => {
                 let index = match msg.get("index") {
@@ -3410,23 +3589,35 @@ impl Inner {
                     _ => None,
                 };
                 let Some(index) = index else {
-                    return Some(Self::error("index must be an option number"));
+                    return Some(Self::error(i18n::option_index()));
                 };
                 let prompt = msg.get("prompt").and_then(Value::as_i64).unwrap_or(-1);
-                self.send_room(RoomCmd::Choose { prompt, index })
+                self.send_room(Cmd::Choose { prompt, index })
             }
-            "surrender" if in_room => self.send_room(RoomCmd::Surrender),
-            "resync" if in_room => self.send_room(RoomCmd::Resync),
-            "new_game" if in_room => Self::error("leave the room first"),
+            "surrender" if in_room => self.send_room(Cmd::Surrender),
+            "resync" if in_room => self.send_room(Cmd::Resync),
+            "new_game" if in_room => Self::error(i18n::leave_room_first()),
             "settings" if in_room => Vec::new(),
-            "hint" | "undo" | "cancel" | "whatif" | "review" | "review_frame" | "study" | "pass_turn"
+            // Fair play is keyed to the phase the room thread publishes (plan §9): assists are off in every room
+            // while the match runs, and after it ends Review answers `review_needs_bot` instead (a seat record has no
+            // local bot game), while Ask reads the saved record and Study builds its primer.
+            t @ ("hint" | "undo" | "cancel" | "whatif" | "review" | "review_frame" | "study" | "pass_turn")
                 if in_room =>
             {
-                Self::error("Off in rooms")
+                match fair_play(t, self.room_phase() == Some(MatchPhase::Ended)) {
+                    Fair::Refused => Self::error(i18n::off_in_rooms()),
+                    Fair::NeedsBot => Self::error(i18n::review_needs_bot()),
+                    Fair::Pass => return None,
+                }
             }
             _ => return None,
         };
         Some(frames)
+    }
+
+    /// The open room's match phase, as its thread last published it (plan §9). `None` without a room.
+    fn room_phase(&self) -> Option<MatchPhase> {
+        self.room.as_ref().map(RoomSession::phase)
     }
 
     fn product_advancing(&self) -> bool {
@@ -3450,7 +3641,7 @@ impl Inner {
         let want = py_str_value(&pid);
         let Some(found) = load_puzzles(app).into_iter().find(|p| py_str_value(p.get("id").unwrap_or(&Value::Null)) == want)
         else {
-            return Self::error(format!("unknown puzzle {}", py_value_repr(&pid)));
+            return Self::error(i18n::puzzle_unknown(&py_value_repr(&pid)));
         };
         let deck_names: Vec<String> = found
             .get("decks")
@@ -3458,20 +3649,20 @@ impl Inner {
             .map(|a| a.iter().map(|d| d.as_str().unwrap_or("").to_string()).collect())
             .unwrap_or_default();
         if deck_names.len() < 2 {
-            return Self::error("puzzle decks unavailable: 'decks'");
+            return Self::error(i18n::puzzle_no_decks());
         }
         let mut decks = Vec::new();
         for name in &deck_names {
             match load_puzzle_deck(&app.root, name) {
                 Ok(d) => decks.push(d),
-                Err(e) => return Self::error(format!("puzzle decks unavailable: {e}")),
+                Err(e) => return Self::error(i18n::puzzle_decks(&e)),
             }
         }
         let Some(seat) = int_val(found.get("seat"), None) else {
-            return Self::error(format!("bad puzzle {}: 'seat'", py_value_repr(&pid)));
+            return Self::error(i18n::puzzle_bad(&py_value_repr(&pid), "seat"));
         };
         let Some(start_turn) = int_val(found.get("turn"), None) else {
-            return Self::error(format!("bad puzzle {}: 'turn'", py_value_repr(&pid)));
+            return Self::error(i18n::puzzle_bad(&py_value_repr(&pid), "turn"));
         };
         let prefix: Vec<i32> = found
             .get("prefix")
@@ -3487,39 +3678,39 @@ impl Inner {
         // fail when the game starts. Legacy builds keep their lazy `ensure_raw` (below).
         if app.staged() {
             if let Some(e) = app.raw_error() {
-                return Self::error(format!("could not start the fast opponent: {e}"));
+                return Self::error(i18n::fast_opponent(&e));
             }
             if !app.raw_ready() {
-                return Self::error_loading("bot", "the bot is still loading (the fast opponent's model)");
+                return Self::error_loading("bot", i18n::bot_loading_fast());
             }
         }
         // Host-space replay of the stored prefix (Python's first PyEnv check).
         {
             let mut env = match Env::new(app.engine, &cfg, false) {
                 Ok(e) => e,
-                Err(e) => return Self::error(format!("could not start the puzzle duel: {e}")),
+                Err(e) => return Self::error(i18n::puzzle_duel(&e)),
             };
             let mut obs = Obs::zeroed();
             if let Err(e) = env.reset(&mut obs) {
-                return Self::error(format!("could not start the puzzle duel: {e}"));
+                return Self::error(i18n::puzzle_duel(&e));
             }
             for &c in &prefix {
                 if env.done() {
                     break;
                 }
                 if let Err(e) = env.step(c, &mut obs) {
-                    return Self::error(format!("replay failed: {e}"));
+                    return Self::error(i18n::replay_failed(&e));
                 }
             }
             if env.done() {
-                return Self::error("the puzzle position is already game over");
+                return Self::error(i18n::puzzle_over());
             }
         }
         let bot = if app.test_stream {
             Bot::Stream(SplitMix(app.fixed_seed.unwrap_or(0)))
         } else {
             if let Err(e) = app.ensure_raw() {
-                return Self::error(format!("could not start the fast opponent: {e}"));
+                return Self::error(i18n::fast_opponent(&e));
             }
             Bot::Raw
         };
@@ -3538,7 +3729,7 @@ impl Inner {
             (Vec::new(), Vec::new()),
         ) {
             Ok(g) => g,
-            Err(e) => return Self::error(format!("could not start the puzzle duel: {e}")),
+            Err(e) => return Self::error(i18n::puzzle_duel(&e)),
         };
         let replayed = (|| -> Result<(), String> {
             for &c in &prefix {
@@ -3558,7 +3749,7 @@ impl Inner {
         })();
         if let Err(e) = replayed {
             eprintln!("ALERT web: puzzle replay failed: {e}");
-            return Self::error(format!("replay failed: {e}"));
+            return Self::error(i18n::replay_failed(&e));
         }
         game.practice = true;
         game.hints_used = 0;
@@ -3598,7 +3789,7 @@ impl Inner {
         let want = py_str_value(&pid);
         let Some(found) = load_puzzles(app).into_iter().find(|p| py_str_value(p.get("id").unwrap_or(&Value::Null)) == want)
         else {
-            return Self::error(format!("unknown puzzle {}", py_value_repr(&pid)));
+            return Self::error(i18n::puzzle_unknown(&py_value_repr(&pid)));
         };
         let deck_names: Vec<String> = found
             .get("decks")
@@ -3609,11 +3800,11 @@ impl Inner {
         for name in &deck_names {
             match load_puzzle_deck(&app.root, name) {
                 Ok(d) => decks.push(d),
-                Err(e) => return Self::error(format!("puzzle solution failed: {e}")),
+                Err(e) => return Self::error(i18n::puzzle_solution(&e)),
             }
         }
         if decks.len() < 2 {
-            return Self::error("puzzle solution failed: 'decks'");
+            return Self::error(i18n::puzzle_solution_decks());
         }
         let seed = int_val(found.get("seed"), Some(0)).unwrap_or(0) as u64;
         let prefix: Vec<i32> = found
@@ -3641,7 +3832,7 @@ impl Inner {
             }
             Err(e) => {
                 eprintln!("ALERT web: puzzle_solution crashed: {e}");
-                Self::error(format!("puzzle solution failed: {e} (see server log)"))
+                Self::error(i18n::puzzle_solution_log(&e))
             }
         }
     }
@@ -3653,21 +3844,21 @@ impl Inner {
         let my_deck;
         if let Some(spec) = msg.get("deck").filter(|v| !v.is_null()) {
             let (b, berr) = self.deck_catalog.resolve(spec);
-            let Some(b) = b else { return Self::error(berr.unwrap_or_else(|| "unknown deck".into())) };
+            let Some(b) = b else { return Self::error(berr.unwrap_or_else(i18n::unknown_deck_plain)) };
             bot_deck = b;
             if let Some(my_spec) = msg.get("my_deck").filter(|v| !v.is_null()) {
                 let (m, merr) = self.deck_catalog.resolve(my_spec);
-                let Some(m) = m else { return Self::error(merr.unwrap_or_else(|| "unknown deck".into())) };
+                let Some(m) = m else { return Self::error(merr.unwrap_or_else(i18n::unknown_deck_plain)) };
                 my_deck = m;
             } else if let Some((m, _)) = self.live_decks.as_ref() {
                 my_deck = m.clone();
             } else {
-                return Self::error("primer needs my_deck");
+                return Self::error(i18n::primer_needs_deck());
             }
             bot_name = if spec.is_string() { pretty_deck_name(spec.as_str().unwrap_or("")) } else { "Pasted deck".into() };
         } else {
             let Some((_, b)) = self.live_decks.as_ref() else {
-                return Self::error("no active game (send new_game first)");
+                return Self::error(i18n::no_active_game());
             };
             bot_deck = b.clone();
             my_deck = self.live_decks.as_ref().map(|(h, _)| h.clone()).unwrap_or_default();
@@ -3689,7 +3880,7 @@ impl Inner {
     fn on_study(&mut self, app: &Arc<App>, msg: &Value) -> Vec<Value> {
         let (deck, deck_name, text) = if let Some(spec) = msg.get("deck").filter(|v| !v.is_null()) {
             let (d, err) = self.deck_catalog.resolve(spec);
-            let Some(d) = d else { return Self::error(err.unwrap_or_else(|| "unknown deck".into())) };
+            let Some(d) = d else { return Self::error(err.unwrap_or_else(i18n::unknown_deck_plain)) };
             let deck_name = if spec.is_string() { pretty_deck_name(spec.as_str().unwrap_or("")) } else { "Pasted deck".into() };
             let text = if let Some(t) = spec.get("ydk").and_then(Value::as_str) {
                 Some(t.to_string())
@@ -3703,11 +3894,11 @@ impl Inner {
             } else {
                 None
             };
-            let Some(text) = text else { return Self::error(format!("unknown deck {}", py_value_repr(spec))) };
+            let Some(text) = text else { return Self::error(i18n::unknown_deck(&py_value_repr(spec))) };
             (d, deck_name, text)
         } else {
             let Some((_, b)) = self.live_decks.as_ref() else {
-                return Self::error("no active game (send new_game first)");
+                return Self::error(i18n::no_active_game());
             };
             let d = b.clone();
             let mut text = "#main\n".to_string();
@@ -3731,13 +3922,18 @@ impl Inner {
                 let games = int_val(existing.get("games"), Some(0)).unwrap_or(0);
                 if games >= 20 {
                     let which = if existing.get("study").is_none() { "shipped" } else { "scored" };
-                    return Self::error(format!("already studied ({which} primer with {games} games)"));
+                    return Self::error(i18n::already_studied(which, games));
                 }
             }
         }
-        let tmp = std::env::temp_dir().join(format!("decklight-study-{}.ydk", random_hex(8)));
+        let out_dir = app.root.join("user/primers/studied");
+        let scratch = out_dir.join("scratch");
+        if let Err(e) = decklight_storage::policy::create_dir(&scratch) {
+            return Self::error(i18n::study_start(&e.to_string()));
+        }
+        let tmp = scratch.join(format!("decklight-study-{}.ydk", random_hex(8)));
         if let Err(e) = std::fs::write(&tmp, &text) {
-            return Self::error(format!("could not start the study: {e}"));
+            return Self::error(i18n::study_start(&e.to_string()));
         }
         let python = std::env::var("PYTHON").ok().filter(|p| !p.is_empty()).unwrap_or_else(|| {
             let v = app.root.join(".venv/bin/python");
@@ -3750,7 +3946,7 @@ impl Inner {
             .arg("--ydk")
             .arg(&tmp)
             .arg("--out-dir")
-            .arg(app.root.join("data/primers/studied"))
+            .arg(&out_dir)
             .args(["--procs", "3", "--games", "32"])
             .current_dir(&app.root)
             .stdout(std::process::Stdio::piped())
@@ -3760,7 +3956,7 @@ impl Inner {
             Ok(c) => c,
             Err(e) => {
                 let _ = std::fs::remove_file(&tmp);
-                return Self::error(format!("could not start the study: {e}"));
+                return Self::error(i18n::study_start(&e.to_string()));
             }
         };
         app.study_busy.store(true, Ordering::SeqCst);
@@ -3768,7 +3964,7 @@ impl Inner {
             let _ = child.kill();
             let _ = std::fs::remove_file(&tmp);
             app.study_busy.store(false, Ordering::SeqCst);
-            return Self::error("no client connection to run the study");
+            return Self::error(i18n::no_client_study());
         };
         let app2 = app.clone();
         let h2 = h.clone();
@@ -3821,15 +4017,15 @@ impl Inner {
     /// `hint` outside a product duel: the Python server's checks, in its order (no full bot here).
     fn on_hint_local(&self) -> Vec<Value> {
         let Some(g) = self.game.as_ref() else {
-            return Self::error("Hints are only in practice mode");
+            return Self::error(i18n::hints_practice_only());
         };
         if !g.practice {
-            return Self::error("Hints are only in practice mode");
+            return Self::error(i18n::hints_practice_only());
         }
         if g.finished || g.env.done() || !g.need_human() || g.advancing {
-            return Self::error("no prompt is waiting for you right now");
+            return Self::error(i18n::no_prompt());
         }
-        Self::error("Hints need the full bot")
+        Self::error(i18n::hints_need_bot())
     }
 
     /// `review` / `review_frame` / `whatif` outside a product duel: the Python server's checks, in its order (no
@@ -3837,37 +4033,37 @@ impl Inner {
     fn on_review_local(&self, t: &str, msg: &Value) -> Vec<Value> {
         let finished = self.game.as_ref().is_some_and(|g| g.finished && g.result.is_some());
         if !finished {
-            return Self::error("no finished game to review (finish a game first)");
+            return Self::error(i18n::no_finished_game());
         }
         match t {
-            "review" => Self::error("Review needs the full bot"),
+            "review" => Self::error(i18n::review_needs_bot()),
             "review_frame" if int_field(msg, "k").is_none() => {
-                Self::error("review_frame.k must be a decision number")
+                Self::error(i18n::review_frame_k())
             }
-            _ => Self::error("no review yet (send review first)"),
+            _ => Self::error(i18n::no_review()),
         }
     }
 
     fn on_undo_local(&self) -> Vec<Value> {
         let Some(g) = self.game.as_ref() else {
-            return Self::error("Undo is only in practice mode");
+            return Self::error(i18n::undo_practice_only());
         };
         if !g.practice {
-            return Self::error("Undo is only in practice mode");
+            return Self::error(i18n::undo_practice_only());
         }
         if g.finished || g.env.done() {
-            return Self::error("no active game (send new_game first)");
+            return Self::error(i18n::no_active_game());
         }
-        Self::error("Undo needs the full bot")
+        Self::error(i18n::undo_needs_bot())
     }
 
-    fn send_room(&self, cmd: RoomCmd) -> Vec<Value> {
+    fn send_room(&self, cmd: Cmd) -> Vec<Value> {
         match self.room.as_ref() {
             Some(r) => match r.send(cmd) {
                 Ok(()) => Vec::new(),
                 Err(e) => Self::error(e),
             },
-            None => Self::error("not in a room"),
+            None => Self::error(i18n::not_in_room()),
         }
     }
 
@@ -3881,10 +4077,10 @@ impl Inner {
     }
 
     /// The deck and name a room message carries, checked like a bot duel's deck.
-    fn room_deck(&mut self, app: &App, msg: &Value) -> Result<(DeckSpec, String), String> {
+    fn room_deck(&mut self, app: &App, msg: &Value) -> Result<(DeckSpec, String), English> {
         let deck_spec = msg.get("deck").cloned().unwrap_or(Value::Null);
         let (deck, err) = self.deck_catalog.resolve(&deck_spec);
-        let deck = deck.ok_or_else(|| err.unwrap_or_else(|| "unknown deck".into()))?;
+        let deck = deck.ok_or_else(|| err.unwrap_or_else(i18n::unknown_deck_plain))?;
         if let Some(e) = check_deck(&deck, &app.cards, &app.emb_codes, app.ctx.texts.names()) {
             return Err(e);
         }
@@ -3910,12 +4106,13 @@ impl Inner {
         };
         let password: String = msg.get("password").and_then(Value::as_str).unwrap_or("").chars().take(20).collect();
         self.close_room();
-        let room_name = format!("{name}'s room");
+        let room_name = i18n::room_host_name(&name).text;
         let hosted = match HostedRoom::start(app, &room_name, &password, self.room_out.clone()) {
             Ok(h) => h,
             Err(e) => return Self::error(e),
         };
         let spec = RoomSpec {
+            request: None,
             role: Role::Host,
             host: "127.0.0.1".into(),
             port: hosted.port,
@@ -3938,31 +4135,172 @@ impl Inner {
     }
 
     fn on_room_join(&mut self, app: &Arc<App>, msg: &Value) -> Vec<Value> {
-        let (deck, name) = match self.room_deck(app, msg) {
-            Ok(v) => v,
-            Err(e) => return Self::error(e),
+        use crate::room::JoinOutcome;
+        let req = msg.get("req").cloned();
+        let refusal = |kind, field, error: English| {
+            vec![with_req(json!({
+                "t": "room", "state": "closed", "field": field, "error": text_json(&error),
+                "join_outcome": JoinOutcome::new(kind, "local", "join", true),
+            }), &req)]
         };
         let address = msg.get("address").and_then(Value::as_str).unwrap_or("");
         let (host, port, gameid) = match crate::room::parse_address(address) {
-            Ok(v) => v,
-            Err(e) => return vec![json!({"t": "room", "state": "closed", "error": e, "field": "address"})],
+            Ok(value) => value,
+            Err(error) => return refusal("refused", "address", error),
         };
+        let deck = if let Some(rev) = msg.get("deck_rev") {
+            let (Some(id), Some(rev)) = (msg["deck"].as_str(), rev.as_u64()) else {
+                return refusal("deck_changed", "deck", i18n::online_deck_selection());
+            };
+            match crate::online::selected_deck(app, &crate::online::DeckSelection { id: id.into(), rev }) {
+                Ok(deck) => deck,
+                Err(error) => return refusal("deck_changed", "deck", error),
+            }
+        } else {
+            match self.deck_catalog.resolve(&msg["deck"]) {
+                (Some(deck), _) => deck,
+                (_, error) => return refusal("deck_refused", "deck", error.unwrap_or_else(i18n::unknown_deck_plain)),
+            }
+        };
+        let cards = deck.main.len() + deck.extra.len() + deck.side.len();
+        if cards > decklight_deck::store::MAX_CARDS {
+            return refusal("deck_refused", "deck", i18n::upstream(StoreError::TooLarge { cards }.to_string()));
+        }
+        let name = crate::room::clean_name(msg.get("name").and_then(Value::as_str));
         let password: String = msg.get("password").and_then(Value::as_str).unwrap_or("").chars().take(20).collect();
         self.close_room();
         let room_name = format!("{host}:{port}");
-        let spec = RoomSpec { role: Role::Guest, host, port, gameid, password, name, deck, room_name, addresses: Vec::new() };
+        let spec = RoomSpec { request: req, role: Role::Guest, host, port, gameid, password, name, deck, room_name, addresses: Vec::new() };
         self.start_room(app, spec)
+    }
+
+    /// The deck a create request names, resolved exactly as a join does (saved revision or the sheet's deck).
+    fn create_deck(&mut self, app: &Arc<App>, msg: &Value) -> Result<DeckSpec, (&'static str, &'static str, English)> {
+        let deck = if let Some(rev) = msg.get("deck_rev") {
+            let (Some(id), Some(rev)) = (msg["deck"].as_str(), rev.as_u64()) else {
+                return Err(("deck_changed", "deck", i18n::online_deck_selection()));
+            };
+            crate::online::selected_deck(app, &crate::online::DeckSelection { id: id.into(), rev })
+                .map_err(|error| ("deck_changed", "deck", error))?
+        } else {
+            match self.deck_catalog.resolve(&msg["deck"]) {
+                (Some(deck), _) => deck,
+                (_, error) => {
+                    return Err(("deck_refused", "deck", error.unwrap_or_else(i18n::unknown_deck_plain)));
+                }
+            }
+        };
+        let cards = deck.main.len() + deck.extra.len() + deck.side.len();
+        if cards > decklight_deck::store::MAX_CARDS {
+            return Err((
+                "deck_refused",
+                "deck",
+                i18n::upstream(StoreError::TooLarge { cards }.to_string()),
+            ));
+        }
+        Ok(deck)
+    }
+
+    /// `room_create` (R1/R5/R6/R8): validate everything before any socket write, then hand the session a
+    /// `Role::Owner` carrying the exact rules it will send and compare against.
+    fn on_room_create(&mut self, app: &Arc<App>, msg: &Value) -> Vec<Value> {
+        use crate::room::JoinOutcome;
+        let req = msg.get("req").cloned();
+        let refusal = |kind: &'static str, field: &'static str, error: English| {
+            vec![with_req(json!({
+                "t": "room", "state": "closed", "field": field, "error": text_json(&error),
+                "join_outcome": JoinOutcome::new(kind, "local", "join", true),
+            }), &req)]
+        };
+        let Some(server) = crate::online::server_by_id(&app.root, msg.get("server").and_then(Value::as_str).unwrap_or(""))
+        else {
+            return refusal("refused", "server", i18n::room_create_server());
+        };
+        if server.address.trim().is_empty() || server.duelport == 0 {
+            return refusal("refused", "server", i18n::room_create_server());
+        }
+        let deck = match self.create_deck(app, msg) {
+            Ok(deck) => deck,
+            Err((kind, field, error)) => return refusal(kind, field, error),
+        };
+        let name = msg.get("name").and_then(Value::as_str).unwrap_or("");
+        let password = msg.get("password").and_then(Value::as_str).unwrap_or("");
+        let notes = msg.get("notes").and_then(Value::as_str).unwrap_or("");
+        let credentials = match decklight_rooms::validate_credentials(name, password, notes) {
+            Ok(credentials) => credentials,
+            Err(invalid) => {
+                return refusal(
+                    "refused",
+                    crate::room::create_error_field(invalid),
+                    crate::room::create_field_error(invalid),
+                );
+            }
+        };
+        let rules = match decklight_rooms::validate_create(msg.get("rules").unwrap_or(&Value::Null)) {
+            Ok(rules) => rules,
+            Err(invalid) => {
+                return refusal(
+                    "refused",
+                    crate::room::create_error_field(invalid),
+                    crate::room::create_field_error(invalid),
+                );
+            }
+        };
+        self.stop_product(false);
+        self.close_room();
+        let spec = RoomSpec {
+            request: req,
+            role: Role::Owner(Box::new(CreateSpec::new(rules, credentials.notes, server.name.clone()))),
+            host: server.address.clone(),
+            port: server.duelport,
+            gameid: 0,
+            password: credentials.password,
+            name: credentials.name.clone(),
+            deck,
+            // R13: the wire room name is the player name; the room is identified by its acknowledged id.
+            room_name: credentials.name,
+            addresses: Vec::new(),
+        };
+        self.start_room(app, spec)
+    }
+
+    /// `room_create_check` (R7): answer on a named thread, dropping a reply whose request id is no longer newest.
+    fn on_room_create_check(&mut self, app: &Arc<App>, msg: &Value) -> Vec<Value> {
+        let Some(tx) = self.conn_tx.clone() else {
+            return Self::error(i18n::no_client());
+        };
+        let seq = msg.get("req").and_then(Value::as_i64);
+        if let Some(seq) = seq {
+            self.create_check_seq.store(seq, Ordering::SeqCst);
+        }
+        let latest = self.create_check_seq.clone();
+        let app = Arc::clone(app);
+        let msg = msg.clone();
+        let spawned = std::thread::Builder::new()
+            .name("room-create-check".into())
+            .spawn(move || {
+                let frame = crate::online::create_check_reply(&app, &msg);
+                if msg.get("req").and_then(Value::as_i64).is_some_and(|seq| latest.load(Ordering::SeqCst) != seq) {
+                    return;
+                }
+                let _ = tx.send(Outgoing::Frame(frame));
+            });
+        match spawned {
+            Ok(_) => Vec::new(),
+            Err(e) => Self::error(i18n::upstream(e.to_string())),
+        }
     }
 
     /// After a duel: the host's app rejoins its own (still open) room, a guest rejoins the same address.
     fn on_room_back(&mut self, app: &Arc<App>) -> Vec<Value> {
-        let Some(mut old) = self.room.take() else { return Self::error("not in a room") };
+        let Some(mut old) = self.room.take() else { return Self::error(i18n::not_in_room()) };
         let mut spec = old.spec.clone();
+        spec.request = None;
         old.leave();
         if spec.role == Role::Host {
             match self.hosted.as_ref() {
                 Some(h) => spec.port = h.port,
-                None => return Self::error("the room has closed"),
+                None => return Self::error(i18n::room_closed()),
             }
         }
         self.start_room(app, spec)
@@ -3970,21 +4308,28 @@ impl Inner {
 
     /// LAN discovery takes ~1.5 s: it runs on its own thread and answers through the socket channel.
     fn on_room_scan(&self) -> Vec<Value> {
-        let Some(tx) = self.conn_tx.clone() else { return Self::error("no client connection") };
+        let Some(tx) = self.conn_tx.clone() else { return Self::error(i18n::no_client()) };
         let spawned = std::thread::Builder::new().name("room-scan".into()).spawn(move || {
+            // S18/S19: the rooms frame's `error` is a Text object like the room screen's own error.
             let frame = match crate::room::scan(Duration::from_millis(1500)) {
                 Ok(rooms) => json!({"t": "rooms", "rooms": rooms}),
                 // The reply port is fixed (7921): a second app on the same device scanning at once gets "in use".
                 Err(e) if e.contains("in use") => {
-                    json!({"t": "rooms", "rooms": [], "error": "Another app on this device is scanning. Try again in a moment."})
+                    let mut f = json!({"t": "rooms", "rooms": []});
+                    f["error"] = text_json(&i18n::rooms_scanning());
+                    f
                 }
-                Err(e) => json!({"t": "rooms", "rooms": [], "error": format!("Could not scan this network ({e})")}),
+                Err(e) => {
+                    let mut f = json!({"t": "rooms", "rooms": []});
+                    f["error"] = text_json(&i18n::rooms_scan_failed(&e));
+                    f
+                }
             };
             let _ = tx.send(Outgoing::Frame(frame));
         });
         match spawned {
             Ok(_) => Vec::new(),
-            Err(e) => Self::error(format!("could not scan: {e}")),
+            Err(e) => Self::error(i18n::scan_failed(&e.to_string())),
         }
     }
 
@@ -4007,10 +4352,10 @@ impl Inner {
                     // leave `hint`/`undo` refused if this session is somehow reused.
                     p.control.advancing.store(0, Ordering::SeqCst);
                     p.control.owed.store(0, Ordering::SeqCst);
-                    Self::error("the product worker is gone")
+                    Self::error(i18n::product_worker_gone())
                 }
             },
-            None => Self::error("no active game (send new_game first)"),
+            None => Self::error(i18n::no_active_game()),
         }
     }
 
@@ -4040,23 +4385,23 @@ impl Inner {
         if app.test_stream {
             mode = "stream".to_string();
         } else if !matches!(mode.as_str(), "product" | "fast" | "random") {
-            return Self::error(format!("unknown mode {} (product|fast|random)", py_repr(Some(&mode))));
+            return Self::error(i18n::unknown_mode(&py_repr(Some(&mode))));
         }
         if mode == "product" {
             // Never the old search: a build without the product's belief engine refuses the game here. A staged
             // start that has not run the Bot stage yet says "loading" instead (the loader records the refusal).
             if app.staged() {
                 if let Some(e) = app.startup_error(Stage::Product) {
-                    return Self::error(e);
+                    return Self::error(i18n::upstream(e));
                 }
             } else if let Err(e) = crate::product::belief_ready() {
-                return Self::error(e);
+                return Self::error(i18n::upstream(e));
             }
         }
         let practice = match msg.get("practice") {
             None => false,
             Some(Value::Bool(b)) => *b,
-            Some(_) => return Self::error("practice must be true|false"),
+            Some(_) => return Self::error(i18n::practice_bool()),
         };
         if let Some(c) = msg.get("chain").and_then(Value::as_str) {
             if c == "auto" || c == "all" {
@@ -4065,7 +4410,7 @@ impl Inner {
         }
         let model_id = msg.get("model").and_then(Value::as_str).unwrap_or(&app.model_id);
         if model_id != app.model_id && mode != "stream" && mode != "random" {
-            return Self::error(format!("unknown model {}", py_repr(Some(model_id))));
+            return Self::error(i18n::unknown_model(&py_repr(Some(model_id))));
         }
         // After the mode/model checks (a pasted deck only enters a game the server will try to start).
         if let Some(obj) = deck_spec.as_object()
@@ -4076,14 +4421,14 @@ impl Inner {
         }
         let (human_deck, err) = self.deck_catalog.resolve(&deck_spec);
         let Some(human_deck) = human_deck else {
-            return Self::error(err.unwrap_or_else(|| "unknown deck".into()));
+            return Self::error(err.unwrap_or_else(i18n::unknown_deck_plain));
         };
         if let Some(e) = check_deck(&human_deck, &app.cards, &app.emb_codes, app.ctx.texts.names()) {
             return Self::error(e);
         }
         let (bot_deck, err) = self.deck_catalog.resolve(&bot_spec);
         let Some(bot_deck) = bot_deck else {
-            return Self::error(err.unwrap_or_else(|| "unknown deck".into()));
+            return Self::error(err.unwrap_or_else(i18n::unknown_deck_plain));
         };
         if let Some(e) = check_deck(&bot_deck, &app.cards, &app.emb_codes, app.ctx.texts.names()) {
             return Self::error(e);
@@ -4096,20 +4441,20 @@ impl Inner {
             self.game = None;
             if mode == "product" {
                 if let Some(e) = app.startup_error(Stage::Product) {
-                    return Self::error(e);
+                    return Self::error(i18n::upstream(e));
                 }
                 if !app.belief_loaded() {
-                    return Self::error_loading("bot", "the bot is still loading (the product's belief search)");
+                    return Self::error_loading("bot", i18n::bot_loading_belief());
                 }
                 if app.onnx_pool.idle() < 2 {
-                    return Self::error_loading("bot", "the bot is still loading (the product's models)");
+                    return Self::error_loading("bot", i18n::bot_loading_models());
                 }
             } else if mode == "fast" {
                 if let Some(e) = app.raw_error() {
-                    return Self::error(format!("could not start the fast opponent: {e}"));
+                    return Self::error(i18n::fast_opponent(&e));
                 }
                 if !app.raw_ready() {
-                    return Self::error_loading("bot", "the bot is still loading (the fast opponent's model)");
+                    return Self::error_loading("bot", i18n::bot_loading_fast());
                 }
             }
         }
@@ -4145,7 +4490,7 @@ impl Inner {
                     (1, bot_deck, human_deck)
                 }
             }
-            _ => return Self::error(format!("unknown first {} (rps|me|bot)", py_repr(Some(first)))),
+            _ => return Self::error(i18n::unknown_first(&py_repr(Some(first)))),
         };
         let seed = match app.fixed_seed {
             Some(n) => n.wrapping_add(self.games_started),
@@ -4157,7 +4502,7 @@ impl Inner {
         let product_belief = if mode == "product" {
             match app.product_belief() {
                 Ok(b) => Some(b),
-                Err(e) => return Self::error(e),
+                Err(e) => return Self::error(i18n::upstream(e)),
             }
         } else {
             None
@@ -4167,16 +4512,12 @@ impl Inner {
             // Staged: the check above ran before the seed/deck work; re-check so a set returned by a concurrently
             // finishing worker is used and an empty pool never cold-loads here.
             if app.staged() && app.onnx_pool.idle() < 2 {
-                return Self::error_loading("bot", "the bot is still loading (the product's models)");
+                return Self::error_loading("bot", i18n::bot_loading_models());
             }
             match app.onnx_pool.take().and_then(|v| Ok((app.onnx_pool.take()?, v))) {
                 Ok(v) => Some(v),
                 Err(e) => {
-                    return Self::error(format!(
-                        "could not start the product opponent: {e}. The product's nets live in {} (export them \
-                         with scripts/release/export_onnx.py, or pass --onnx <dir>)",
-                        app.onnx_dir.display()
-                    ));
+                    return Self::error(i18n::product_nets(&e, &app.onnx_dir.display().to_string()));
                 }
             }
         } else {
@@ -4194,7 +4535,7 @@ impl Inner {
             Bot::Raw // unused: `Game::step_bot` takes the choices from the product worker
         } else {
             if let Err(e) = app.ensure_raw() {
-                return Self::error(format!("could not start the {mode} opponent: {e}"));
+                return Self::error(i18n::opponent_start(&mode, &e));
             }
             Bot::Raw
         };
@@ -4233,7 +4574,7 @@ impl Inner {
             launch,
         ) {
             Ok(g) => g,
-            Err(e) => return Self::error(e),
+            Err(e) => return Self::error(i18n::upstream(e)),
         };
         timing("newgame.engine", t_engine);
         // Seat order from the seat the human actually got (with "rps" that is only known here).
@@ -4241,7 +4582,7 @@ impl Inner {
         if mode == "product" {
             let t_spawn = Instant::now();
             let Some(conn_tx) = self.conn_tx.clone() else {
-                return Self::error("no client connection to run the product duel");
+                return Self::error(i18n::no_client_product());
             };
             let sink = Sink::default();
             sink.set(Some(conn_tx));
@@ -4263,7 +4604,7 @@ impl Inner {
                     timing("newgame.spawn", t_spawn);
                     Vec::new()
                 }
-                Err(e) => Self::error(e),
+                Err(e) => Self::error(i18n::upstream(e)),
             }
         } else {
             let mut frames = Vec::new();
@@ -4276,14 +4617,14 @@ impl Inner {
     fn on_choose(&mut self, app: &App, msg: &Value) -> Vec<Value> {
         let games = self.game.is_some();
         if !games {
-            return Self::error("no active game (send new_game first)");
+            return Self::error(i18n::no_active_game());
         }
         let g = self.game.as_mut().unwrap();
         if g.finished {
-            return Self::error("no active game (send new_game first)");
+            return Self::error(i18n::no_active_game());
         }
         if !g.need_human() || g.advancing {
-            return Self::error("no prompt is waiting for you right now");
+            return Self::error(i18n::no_prompt());
         }
         let want = msg.get("prompt");
         let same = match want {
@@ -4292,7 +4633,7 @@ impl Inner {
             _ => false,
         };
         if !same {
-            return Self::error("stale prompt (a newer one is waiting)");
+            return Self::error(i18n::stale_prompt());
         }
         let index = match msg.get("index") {
             Some(Value::Number(n)) => n.as_i64(),
@@ -4300,11 +4641,11 @@ impl Inner {
             _ => None,
         };
         let Some(index) = index else {
-            return Self::error("index must be an option number");
+            return Self::error(i18n::option_index());
         };
         let n = g.env.num_options();
         if !(0..n as i64).contains(&index) {
-            return Self::error(format!("illegal option: option {index} of {n}"));
+            return Self::error(i18n::illegal_option(index, n as usize));
         }
         let before = g.env.choices().len();
         let dec = g.env.decision();
@@ -4315,7 +4656,7 @@ impl Inner {
         let used = is_chain
             && dec.as_ref().is_some_and(|d| d.options.get(index as usize).is_some_and(|o| o.kind == 6));
         if let Err(e) = g.human_step(index as i32) {
-            return Self::error(format!("illegal option: {e}"));
+            return Self::error(i18n::illegal_option_detail(&e));
         }
         g.human_decisions.push(before);
         if had {
@@ -4328,10 +4669,10 @@ impl Inner {
 
     fn on_surrender(&mut self, app: &App) -> Vec<Value> {
         let Some(g) = self.game.as_mut() else {
-            return Self::error("no active game (send new_game first)");
+            return Self::error(i18n::no_active_game());
         };
         if g.finished {
-            return Self::error("no active game (send new_game first)");
+            return Self::error(i18n::no_active_game());
         }
         let mut frames = Vec::new();
         g.surrender(app, self.winchance_on, &mut frames);
@@ -4342,19 +4683,19 @@ impl Inner {
         let has_chain = msg.get("chain").is_some();
         let has_wc = msg.get("winchance").is_some();
         if !has_chain && !has_wc {
-            return Self::error("settings.chain must be auto|all");
+            return Self::error(i18n::chain_setting());
         }
         if has_chain {
             match msg.get("chain").and_then(Value::as_str) {
                 Some("auto") => self.chain_mode = "auto".into(),
                 Some("all") => self.chain_mode = "all".into(),
-                _ => return Self::error("settings.chain must be auto|all"),
+                _ => return Self::error(i18n::chain_setting()),
             }
         }
         if has_wc {
             match msg.get("winchance") {
                 Some(Value::Bool(b)) => self.winchance_on = *b,
-                _ => return Self::error("settings.winchance must be true|false"),
+                _ => return Self::error(i18n::winchance_setting()),
             }
         }
         let mut frames = Vec::new();
@@ -4439,20 +4780,20 @@ fn run_product_session(
         match cmd {
             ProductCmd::Choose { prompt, index } => {
                 if game.finished {
-                    send(Inner::error("no active game (send new_game first)"));
+                    send(Inner::error(i18n::no_active_game()));
                     continue;
                 }
                 if !game.need_human() || game.advancing {
-                    send(Inner::error("no prompt is waiting for you right now"));
+                    send(Inner::error(i18n::no_prompt()));
                     continue;
                 }
                 if prompt != game.prompt_id {
-                    send(Inner::error("stale prompt (a newer one is waiting)"));
+                    send(Inner::error(i18n::stale_prompt()));
                     continue;
                 }
                 let n = game.env.num_options() as i64;
                 if index < 0 || index >= n {
-                    send(Inner::error(format!("illegal option: option {index} of {n}")));
+                    send(Inner::error(i18n::illegal_option(index, n as usize)));
                     continue;
                 }
                 let before = game.env.choices().len();
@@ -4480,7 +4821,7 @@ fn run_product_session(
                         }
                         game.advance(&app, &chain, winchance, &mut frames);
                     }
-                    Err(e) => frames = Inner::error(format!("illegal option: {e}")),
+                    Err(e) => frames = Inner::error(i18n::illegal_option_detail(&e)),
                 }
                 send(frames);
             }
@@ -4506,7 +4847,7 @@ fn run_product_session(
                     }
                     Err(e) => {
                         if !control.stopping() {
-                            send(Inner::error(e));
+                            send(Inner::error(i18n::upstream(e)));
                         }
                     }
                 }
@@ -4524,7 +4865,7 @@ fn run_product_session(
                     }
                     Err(e) => {
                         if !control.stopping() {
-                            send(Inner::error(e));
+                            send(Inner::error(i18n::upstream(e)));
                         }
                     }
                 }
@@ -4560,7 +4901,7 @@ fn run_product_session(
                     }
                     Err(e) => {
                         if !control.stopping() {
-                            send(Inner::error(e));
+                            send(Inner::error(i18n::upstream(e)));
                         }
                     }
                 }
@@ -4646,11 +4987,12 @@ pub(crate) fn write_review_cache(path: &Path, review: &Value) -> Result<(), Stri
 /// `review_progress` frames while it runs. Python's review.json cache lives on the game here (the thread keeps it).
 fn run_review(app: &App, game: &mut Game, control: &ProductControl, sink: &Sink) -> Vec<Value> {
     if !game.finished || game.result.is_none() {
-        return Inner::error("no finished game to review (finish a game first)");
+        return Inner::error(i18n::no_finished_game());
     }
     if game.value.is_none() {
-        return Inner::error("Review needs the full bot");
+        return Inner::error(i18n::review_needs_bot());
     }
+    let generation = app.storage.lock().generation();
     let model = app.review_model_key();
     if game.review.is_none()
         && let Some(record) = game.record_path.as_ref()
@@ -4666,13 +5008,13 @@ fn run_review(app: &App, game: &mut Game, control: &ProductControl, sink: &Sink)
         return vec![out];
     }
     if game.record_path.is_none() {
-        return Inner::error("no finished game to review (finish a game first)");
+        return Inner::error(i18n::no_finished_game());
     }
     let map = match WcMap::load(&app.root.join("src/decklight/web/winchance_calib.json")) {
         Ok(m) => m,
         Err(e) => {
             eprintln!("ALERT web: review calib unavailable: {e}");
-            return Inner::error("review is unavailable (calibration missing)");
+            return Inner::error(i18n::review_unavailable());
         }
     };
     let progress = |done: usize, total: usize| {
@@ -4680,6 +5022,11 @@ fn run_review(app: &App, game: &mut Game, control: &ProductControl, sink: &Sink)
     };
     match game.review(app, &map, &|| control.stopping(), &progress) {
         Ok(Some(r)) => {
+            let owner = app.storage.lock();
+            if owner.generation() != generation || game.record_path.as_ref().is_none_or(|p| !p.is_file()) {
+                game.review = None;
+                return Inner::error(crate::i18n::storage_text("server.storage.game_missing"));
+            }
             if let Some(record) = game.record_path.as_ref()
                 && let Err(e) = write_review_cache(&review_cache_path(record), &r)
             {
@@ -4693,7 +5040,7 @@ fn run_review(app: &App, game: &mut Game, control: &ProductControl, sink: &Sink)
         Ok(None) => Vec::new(),
         Err(e) => {
             eprintln!("ALERT web: review crashed: {e}");
-            Inner::error(format!("review failed: {e} (see server log)"))
+            Inner::error(i18n::review_failed(&e))
         }
     }
 }
@@ -4843,6 +5190,19 @@ fn load_puzzles(app: &App) -> Vec<Value> {
     out
 }
 
+/// `8000` -> `"8,000"`: the English goal sentence's own grouping (the message has no number format, §8 G11).
+fn group_digits(n: i64) -> String {
+    let digits = n.unsigned_abs().to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    if n < 0 { format!("-{out}") } else { out }
+}
+
 fn puzzle_item(p: &Value) -> Value {
     let decks: Vec<String> = p
         .get("decks")
@@ -4853,12 +5213,26 @@ fn puzzle_item(p: &Value) -> Value {
     while names.len() < 2 {
         names.push("?".into());
     }
+    // S47: the goal sentence is derived (kind + the opponent's LP, grouped as the English shows it), never a stored
+    // English string the translator cannot reach.
+    let lp = int_val(p.get("opp_lp"), None);
+    let goal = p.get("goal").and_then(Value::as_str).unwrap_or("");
+    let goal_text = match lp {
+        Some(lp) if !goal.is_empty() => Some(i18n::puzzle_goal("win", &group_digits(lp))),
+        _ => None,
+    };
+    let (goal_msg, goal_args) = match goal_text.as_ref().and_then(|g| g.msg.as_ref()) {
+        Some(text) => (json!(text.msg), Value::Object(text.args.clone())),
+        None => (json!(""), json!({})),
+    };
     json!({
         "id": py_str_value(p.get("id").unwrap_or(&Value::Null)),
         "decks": names,
         "turn": int_val(p.get("turn"), Some(1)).unwrap_or(1),
         "difficulty": p.get("difficulty").and_then(Value::as_str).unwrap_or("medium"),
-        "goal": p.get("goal").and_then(Value::as_str).unwrap_or(""),
+        "goal": goal,
+        "goal_msg": goal_msg,
+        "goal_args": goal_args,
         "n_plays": int_val(p.get("n_plays").or_else(|| p.get("n_moves")), Some(0)).unwrap_or(0),
         "seat": int_val(p.get("seat"), Some(0)).unwrap_or(0),  // the human plays decks[seat]
     })
@@ -4871,9 +5245,11 @@ fn load_puzzle_deck(root: &Path, name: &str) -> Result<DeckSpec, String> {
             return crate::decks::load_ydk(&p).map_err(|e| e.to_string());
         }
     }
-    let p = root.join("data/primers/studied/decks").join(format!("{name}.ydk"));
-    if p.is_file() {
-        return crate::decks::load_ydk(&p).map_err(|e| e.to_string());
+    for dir in ["user/primers/studied/decks", "data/primers/studied/decks"] {
+        let p = root.join(dir).join(format!("{name}.ydk"));
+        if p.is_file() {
+            return crate::decks::load_ydk(&p).map_err(|e| e.to_string());
+        }
     }
     Err(format!("deck {name} not found in decks/pool|gauntlet|newcards"))
 }
@@ -4932,18 +5308,35 @@ fn replay_frames(
         let seat = env.player();
         let prompt = app.ctx.build_prompt(&env, seat, k as i64);
         let mut label = String::new();
+        // S9: the caption is the chosen option's label, so its `{msg, args}` travels with it.
+        let mut label_msg = Value::Null;
+        let mut label_args = json!({});
         if let Some(p) = prompt.as_ref()
             && let Some(opts) = p.get("options").and_then(Value::as_array)
         {
             for o in opts {
                 if o.get("index").and_then(Value::as_u64) == Some(idx as u64) {
                     label = o.get("label").and_then(Value::as_str).unwrap_or("").to_string();
+                    if let Some(m) = o.get("msg") {
+                        label_msg = m.clone();
+                        label_args = o.get("args").cloned().unwrap_or_else(|| json!({}));
+                    }
                     break;
                 }
             }
         }
         if label.is_empty() {
-            label = app.ctx.fallback_label(&env, seat, idx.max(0) as usize);
+            let fb = app.ctx.fallback_english(&env, seat, idx.max(0) as usize);
+            label = fb.text;
+            if let Some(m) = fb.msg {
+                label_msg = json!(m.msg);
+                label_args = Value::Object(m.args);
+            }
+        }
+        let mut caption = json!({"actor": if seat == 0 { &names.0 } else { &names.1 }, "text": label});
+        if !label_msg.is_null() {
+            caption["msg"] = label_msg;
+            caption["args"] = label_args;
         }
         let view = app.ctx.build_view(&env, 0, true);
         let log = replay_log(app, &env, prev_len);
@@ -4959,10 +5352,12 @@ fn replay_frames(
             "stats": stats.stats_message(false),
             "thinking": Value::Null,
             "result": Value::Null,
-            "caption": if k == 0 { Value::Null } else { json!({"actor": if seat == 0 { &names.0 } else { &names.1 }, "text": label}) },
+            "caption": if k == 0 { Value::Null } else { caption },
         });
         if k == 0 {
-            frame["title"] = json!(format!("{} vs {} · seed {} · decklight", names.0, names.1, cfg.seed));
+            let title = i18n::title_replay(&names.0, &names.1, cfg.seed as i64);
+            let t = json!({"text": title.text});
+            frame["title"] = decklight_view::msg::attach(t, &title);
         }
         frame["names"] = json!([names.0, names.1]);
         frames.push(frame);
@@ -4999,7 +5394,8 @@ fn replay_frames(
         "stats": stats.stats_message(false),
         "thinking": Value::Null,
         "result": {"winner": if winner == 0 { &names.0 } else { &names.1 }, "reason": reason},
-        "caption": {"actor": if winner == 0 { &names.0 } else { &names.1 }, "text": "Wins the duel"},
+        "caption": {"actor": if winner == 0 { &names.0 } else { &names.1 }, "text": i18n::caption_win().text,
+                    "msg": "view.caption.win", "args": {}},
         "names": [names.0, names.1],
     }));
     Ok(frames)
@@ -5048,30 +5444,38 @@ fn load_primers(app: &App) -> Value {
     if out.get("negated_by").map(Value::is_object) != Some(true) {
         out["negated_by"] = json!({});
     }
-    let studied_path = app.root.join("data/primers/studied/primers.json");
-    if let Ok(text) = std::fs::read_to_string(studied_path)
-        && let Ok(studied) = serde_json::from_str::<Value>(&text)
-    {
-        if let Some(sd) = studied.get("decks").and_then(Value::as_object) {
-            if let Some(d) = out.get_mut("decks").and_then(Value::as_object_mut) {
-                for (h, e) in sd {
-                    if !d.contains_key(h) {
-                        d.insert(h.clone(), e.clone());
-                    }
+    for (source, user) in [("data", false), ("user", true)] {
+        let studied_path = app.root.join(source).join("primers/studied/primers.json");
+        let studied = match std::fs::read_to_string(&studied_path) {
+            Ok(text) => match serde_json::from_str::<Value>(&text) {
+                Ok(studied) => studied,
+                Err(e) => {
+                    eprintln!("ALERT primers: {}: {e}", studied_path.display());
+                    continue;
                 }
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => {
+                eprintln!("ALERT primers: {}: {e}", studied_path.display());
+                continue;
+            }
+        };
+        if let Some(decks) = studied["decks"].as_object() {
+            let merged = out["decks"].as_object_mut().unwrap();
+            for (hash, entry) in decks {
+                if user || !merged.contains_key(hash) { merged.insert(hash.clone(), entry.clone()); }
             }
         }
-        if let Some(sneg) = studied.get("negated_by").and_then(Value::as_object)
-            && let Some(neg) = out.get_mut("negated_by").and_then(Value::as_object_mut)
-        {
-            for (k, victims) in sneg {
-                let Some(victims) = victims.as_object() else { continue };
-                let slot = neg.entry(k.clone()).or_insert_with(|| json!({}));
+        if let Some(negations) = studied["negated_by"].as_object() {
+            let merged = out["negated_by"].as_object_mut().unwrap();
+            for (card, victims) in negations {
+                let Some(victims) = victims.as_object() else { continue; };
+                let slot = merged.entry(card.clone()).or_insert_with(|| json!({}));
                 if let Some(slot) = slot.as_object_mut() {
-                    for (v, n) in victims {
-                        let add = n.as_i64().unwrap_or(0);
-                        let cur = slot.get(v).and_then(Value::as_i64).unwrap_or(0);
-                        slot.insert(v.clone(), json!(cur + add));
+                    for (victim, count) in victims {
+                        let add = count.as_i64().unwrap_or_default();
+                        let previous = slot.get(victim).and_then(Value::as_i64).unwrap_or_default();
+                        slot.insert(victim.clone(), json!(previous.saturating_add(add)));
                     }
                 }
             }
@@ -5128,7 +5532,7 @@ fn primer_names_of(app: &App, store: &Value, code: i64) -> String {
     app.ctx.texts.names().get(&(code as u32)).cloned().unwrap_or_else(|| format!("#{code}"))
 }
 
-const OTHER_DECKS_NOTE: &str = "used against other decks";
+
 const MIN_GAMES: i64 = 20;
 const SIMILAR_MIN: f64 = 0.80;
 const MIN_NEGATIONS: i64 = 3;
@@ -5190,9 +5594,11 @@ fn primer_your_answers(app: &App, store: &Value, p: &Value, my_deck: &DeckSpec) 
                 .take(6)
                 .map(|&(v, n)| json!({"code": v, "name": primer_names_of(app, store, v), "times": n}))
                 .collect();
-            answers.push(json!({"code": c, "name": name, "note": OTHER_DECKS_NOTE, "hits_elsewhere": victims}));
+            answers.push(json!({"code": c, "name": name, "note": i18n::deck_other_decks_note().text,
+                "note_msg": "server.decks.other_decks_note", "note_args": {}, "hits_elsewhere": victims}));
         } else {
-            answers.push(json!({"code": c, "name": name, "note": OTHER_DECKS_NOTE, "hits": []}));
+            answers.push(json!({"code": c, "name": name, "note": i18n::deck_other_decks_note().text,
+                "note_msg": "server.decks.other_decks_note", "note_args": {}, "hits": []}));
         }
     }
     answers.sort_by(|a, b| {
@@ -5363,27 +5769,61 @@ fn with_req(mut frame: Value, req: &Option<Value>) -> Value {
     frame
 }
 
-fn error_with_req(req: &Option<Value>, text: impl Into<String>) -> Value {
-    with_req(json!({"t": "error", "error": text.into()}), req)
+fn error_with_req(req: &Option<Value>, english: English) -> Value {
+    with_req(error_json("error", english), req)
+}
+
+/// S15/§6: a pack status with `message` as a Text object; `alerts` stay raw `detail`.
+fn pack_status_json(status: &PackStatus, stock_cards: bool) -> Value {
+    let mut out = serde_json::to_value(status).unwrap_or(Value::Null);
+    if stock_cards && status.state == "stock" {
+        out["reason"] = json!("release_stock");
+    }
+    if let Some(message) = status.message.as_deref() {
+        out["message"] = text_json(&i18n::pack_message(message));
+    }
+    out
+}
+
+/// A message as the Text object the client renders (`{text, msg, args}`, schema §1.3).
+pub(crate) fn text_json(english: &English) -> Value {
+    let mut out = match &english.msg {
+        Some(text) => text.to_json(),
+        None => json!({}),
+    };
+    out["text"] = json!(english.text);
+    out
+}
+
+/// The one error frame shape: `{t, <field>: English, msg, args}` (`text` on the play socket, `error` on the
+/// request/reply frames the client already reads).
+fn error_json(field: &str, english: English) -> Value {
+    let text = english.text.clone();
+    let mut frame = json!({"t": "error"});
+    frame[field] = json!(text);
+    decklight_view::msg::attach(frame, &english)
 }
 
 /// A staged start's refusal for a request whose stage is still loading (never a failure: `code` is "loading" and
 /// the client shows that stage, not an error dialog).
-fn loading_with_req(req: &Option<Value>, stage: &str, text: impl Into<String>) -> Value {
-    with_req(json!({"t": "error", "code": "loading", "stage": stage, "text": text.into()}), req)
+fn loading_with_req(req: &Option<Value>, stage: &str, english: English) -> Value {
+    let mut frame = error_json("text", english);
+    frame["code"] = json!("loading");
+    frame["stage"] = json!(stage);
+    with_req(frame, req)
 }
 
 /// A live provider failure in plain language with the action: a timeout, a Stop, or an
 /// unreachable page all say what happened and what the user can do.
-fn live_error_text(action: &str, error: String) -> String {
+fn live_error(action: &str, error: String) -> English {
     let error: String = error.chars().take(300).collect();
     let lower = error.to_ascii_lowercase();
     if lower.contains("stopped") {
-        format!("the live {action} was stopped; try again")
+        i18n::live_stopped(action)
     } else if lower.contains("timed out") || lower.contains("timeout") || lower.contains("took longer") {
-        format!("the live provider took too long during the {action}; try again")
+        i18n::live_timeout(action)
     } else {
-        format!("the live provider could not finish the {action}: {error}; try again")
+        i18n::live_failed(action, &error)
     }
 }
 
@@ -5424,6 +5864,82 @@ fn cards_frame(q: &str, result: &crate::cards_search::SearchResult, req: &Option
         })
         .collect();
     with_req(json!({"t": "cards", "q": q, "total": result.total, "rows": rows}), req)
+}
+
+#[cfg(test)]
+pub(crate) fn ux5_test_app() -> &'static Arc<App> {
+    static APP: std::sync::OnceLock<Arc<App>> = std::sync::OnceLock::new();
+    APP.get_or_init(|| {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let scratch = std::env::temp_dir().join(format!("dl-ux5-{}", crate::record::random_hex(8)));
+        let mut config = Config::defaults(&repo);
+        config.records_dir = scratch.join("records");
+        config.pics_dir = scratch.join("pics");
+        config.packs_dir = scratch.join("packs");
+        config.user_decks_dir = scratch.join("decks");
+        config.ask_dir = scratch.join("ask");
+        build_library(&config, Arc::new(Startup::new(true))).expect("load library for UX5 frame tests")
+    })
+}
+
+fn list_choice<'a>(msg: &'a Value, field: &str) -> Result<Option<&'a str>, English> {
+    let Some(value) = msg.get(field) else { return Ok(None) };
+    value.as_str()
+        .filter(|&id| id == "none" || decklight_rooms::SHIPPED_LISTS.iter().any(|&(shipped, _)| shipped == id))
+        .map(Some)
+        .ok_or_else(i18n::deck_list_invalid)
+}
+
+fn keep_printed(deck: &mut Deck, code: u32, mut keep: usize) {
+    for pile in [&mut deck.main, &mut deck.extra, &mut deck.side] {
+        pile.retain(|&card| {
+            if card != code {
+                return true;
+            }
+            let retain = keep > 0;
+            keep = keep.saturating_sub(1);
+            retain
+        });
+    }
+}
+
+fn deck_banlist(app: &App, deck: &Deck, id: &str) -> Value {
+    let deck = decklight_rooms::Deck { main: deck.main.clone(), extra: deck.extra.clone(), side: deck.side.clone() };
+    let known = crate::online::known_banlists(&app.root);
+    let meta = crate::decks::room_card_metadata(app, deck.codes());
+    let mut picker = Vec::with_capacity(decklight_rooms::SHIPPED_LISTS.len() + 1);
+    let mut selected = Value::Null;
+    for list_id in decklight_rooms::SHIPPED_LISTS.iter().map(|&(id, _)| id).chain(["none"]) {
+        let list = known.by_id(list_id);
+        let problems = list.map(|list| list.problems(&deck, &meta)).unwrap_or_default();
+        let counts = decklight_rooms::ProblemCounts::new(&problems, &meta);
+        let status = if list_id == "none" { "none" } else if list.is_some() { "checked" } else { "asset_missing" };
+        let summary = json!({
+            "id": list_id, "status": status,
+            "name": list.map(|l| &l.name), "hash": list.map(|l| l.hash),
+            "whitelist": list.is_some_and(|l| l.whitelist),
+            "over": counts.over, "absent": counts.absent, "forbidden": counts.forbidden,
+        });
+        if list_id == id {
+            selected = summary.clone();
+            let cards = meta.keys().filter_map(|&code| match (list, list_id) {
+                (Some(list), _) => Some(match list.limit(code, &meta) {
+                    Some(limit) => json!({"code": code, "limit": limit}),
+                    None => json!({"code": code, "absent": true}),
+                }),
+                (None, "none") => Some(json!({"code": code, "limit": 3})),
+                _ => None,
+            }).collect::<Vec<_>>();
+            selected["cards"] = json!(cards);
+            selected["problems"] = json!(problems);
+            if status == "asset_missing" {
+                selected["error"] = text_json(&i18n::deck_list_missing(list_id));
+            }
+        }
+        picker.push(summary);
+    }
+    selected["lists"] = json!(picker);
+    selected
 }
 
 fn legal_text(legal: &crate::userdecks::Legality) -> Value {
@@ -5471,14 +5987,7 @@ fn deck_check(app: &App, deck: &Deck) -> Result<(), Vec<String>> {
 /// A stale compare-and-swap: the original request, the current identity and revision, and a
 /// readable message. Nothing was written.
 fn stale_deck_error(req: &Option<Value>, current: &StoredDeck) -> Value {
-    let mut frame = error_with_req(
-        req,
-        format!(
-            "this deck changed (now revision {} · {}); reload it and try again",
-            current.meta.rev,
-            current.meta.state.as_str()
-        ),
-    );
+    let mut frame = error_with_req(req, i18n::stale_deck(current.meta.rev as i64, current.meta.state.as_str()));
     frame["code"] = json!("stale_deck");
     frame["id"] = json!(current.id);
     frame["state"] = json!(current.meta.state.as_str());
@@ -5493,6 +6002,7 @@ fn stale_deck_error(req: &Option<Value>, current: &StoredDeck) -> Value {
 /// hung.
 fn download_pack_with_progress(
     url: &str,
+    downloads: &Path,
     progress: &mut dyn FnMut(u64, Option<u64>),
 ) -> Result<PathBuf, String> {
     if !(url.starts_with("http://") || url.starts_with("https://")) {
@@ -5532,7 +6042,8 @@ fn download_pack_with_progress(
     if data.is_empty() {
         return Err("downloaded pack is empty".into());
     }
-    let out = std::env::temp_dir().join(format!("decklight-pack-{}.zip", crate::record::random_hex(8)));
+    decklight_storage::policy::create_dir(downloads).map_err(|e| format!("could not create the pack download folder: {e}"))?;
+    let out = downloads.join(format!("decklight-pack-{}.zip", crate::record::random_hex(8)));
     std::fs::write(&out, &data).map_err(|e| format!("could not save the pack: {e}"))?;
     Ok(out)
 }
@@ -5547,6 +6058,8 @@ pub fn build_state(config: &Config) -> Result<Arc<App>, String> {
 fn build_state_with(config: &Config, startup: Option<Arc<Startup>>) -> Result<Arc<App>, String> {
     let t_build = Instant::now();
     let root = config.root.clone();
+    let (storage, records_dir) = crate::storage::Owner::open(&config.records_dir)?;
+    let assets = crate::storage_assets::Assets::open(&root, &config.pics_dir);
     let scripts = root.join("third_party/CardScripts");
     let cdb = root.join("third_party/BabelCDB");
     let strings = root.join("third_party/edopro-strings.conf");
@@ -5556,17 +6069,26 @@ fn build_state_with(config: &Config, startup: Option<Arc<Startup>>) -> Result<Ar
         .unwrap_or_default();
 
     let t_phase = Instant::now();
-    // The update source is only read here: no pack is installed at startup (the user taps "Check for updates").
     let packs = PackStore::new(&config.packs_dir);
-    let pack_source = PackSource::load(&root);
-    if let Some(s) = &pack_source {
-        let shown = s.url.split('?').next().unwrap_or(&s.url);
-        eprintln!("decklight: card-pack update source {shown} (manifest pinned: {})", s.manifest_sha256.is_some());
-    }
-    let resolved = packs.resolve();
-    for a in &resolved.status.alerts {
-        eprintln!("ALERT server: card pack: {a}");
-    }
+    // Release mode is stock-only: never read the pin from disk and never resolve the store (installed pack
+    // files stay on disk for a later release). Lab/debug builds keep the update source.
+    let (resolved, pack_source) = if config.stock_cards {
+        let mut status = PackStatus::default();
+        status.state = "stock".into();
+        (Resolved { status, dir: None, manifest: None }, None)
+    } else {
+        // The update source is only read here: no pack is installed at startup (the user taps "Check for updates").
+        let pack_source = PackSource::load(&root);
+        if let Some(s) = &pack_source {
+            let shown = s.url.split('?').next().unwrap_or(&s.url);
+            eprintln!("decklight: card-pack update source {shown} (manifest pinned: {})", s.manifest_sha256.is_some());
+        }
+        let resolved = packs.resolve();
+        for a in &resolved.status.alerts {
+            eprintln!("ALERT server: card pack: {a}");
+        }
+        (resolved, pack_source)
+    };
     // §5.1 precedence: a `/2` pack carries the prior (`<packs>/<active>/decks/prior`); otherwise the app's embedded
     // unit (`Config::defaults`, `DECKLIGHT_OPP_PRIOR` for lab runs). `verify_dir` already checked the block.
     let opp_prior = match (&resolved.dir, resolved.manifest.as_ref().and_then(|m| m.decks.as_ref())) {
@@ -5608,6 +6130,22 @@ fn build_state_with(config: &Config, startup: Option<Arc<Startup>>) -> Result<Ar
     let card_types: BTreeMap<u32, u32> = cards.iter().map(|(c, d)| (*c, d.type_)).collect();
     let ctx = Ctx::new(texts, card_types, 8000);
     timing("ready.texts", t_phase);
+
+    // Per-locale card text (plan §6): the active pack's `locale/` first, then the shipped card-data unit's (the same
+    // relative path in a checkout and under the app root on the phone). A missing directory is English card text.
+    let mut locale_roots = Vec::new();
+    if let Some(dir) = &resolved.dir {
+        locale_roots.push(dir.join(decklight_cards::locale::LOCALES_DIR));
+    }
+    locale_roots.push(root.join("data/cache/app").join(decklight_cards::locale::LOCALES_DIR));
+    let locales = decklight_cards::locale::CardLocales::discover(&locale_roots);
+    let locale_tags = locales.tags();
+    if locale_tags.is_empty() {
+        let roots: Vec<String> = locale_roots.iter().map(|p| p.display().to_string()).collect();
+        eprintln!("decklight: no locale card-text tables under {}", roots.join(", "));
+    } else {
+        eprintln!("decklight: card text locales: {}", locale_tags.join(", "));
+    }
 
     // The save path's replay context: the same engine object the server plays with, inside the analysis `Ctx`
     // (an engine handle cannot be shared by value, and `Ctx::load` needs a repo checkout the phone does not have).
@@ -5690,7 +6228,7 @@ fn build_state_with(config: &Config, startup: Option<Arc<Startup>>) -> Result<Ar
     let art_tokens = format!("{pack_id}|{assets_id}");
     let art_priority = deck_codes(&root, &catalog.dirs.dirs);
     let throttle = Arc::new(ImgThrottle::new(Arc::new(http_fetch)));
-    let art = ArtSync::start(
+    let art = ArtSync::start_owned(
         ArtSyncOptions {
             pics_dir: config.pics_dir.clone(),
             small_base: small_base(),
@@ -5700,6 +6238,7 @@ fn build_state_with(config: &Config, startup: Option<Arc<Startup>>) -> Result<Ar
             min_free: MIN_FREE_BYTES,
         },
         throttle.clone(),
+        Some(assets.clone()),
     );
 
     let token = if config.token.is_empty() {
@@ -5721,8 +6260,7 @@ fn build_state_with(config: &Config, startup: Option<Arc<Startup>>) -> Result<Ar
     } else {
         Vec::new()
     };
-    let records = RecordEnv::new(&root, &config.records_dir);
-    records.check_index();
+    let records = RecordEnv::new(&root, &records_dir);
     let app = Arc::new(App {
         root: root.clone(),
         token,
@@ -5730,10 +6268,15 @@ fn build_state_with(config: &Config, startup: Option<Arc<Startup>>) -> Result<Ar
         pics_dir: config.pics_dir.clone(),
         engine,
         ctx,
+        locales,
         cards,
         emb_codes,
         scripts: script_index,
         records,
+        storage,
+        assets: assets.clone(),
+        ask_dir: config.ask_dir.clone(),
+        user_decks_dir: config.user_decks_dir.clone(),
         analysis,
         onnx_dir: config.onnx_dir.clone(),
         onnx_pool: decklight_onnx::NetsPool::new(&config.onnx_dir, &root, config.ort_threads.max(1)),
@@ -5762,6 +6305,7 @@ fn build_state_with(config: &Config, startup: Option<Arc<Startup>>) -> Result<Ar
         pack_status: Mutex::new(resolved.status.clone()),
         pack_update_busy: AtomicBool::new(false),
         pack_source,
+        stock_cards: config.stock_cards,
         user_decks: {
             // Two ready-made decks in "Your decks" on first start, to edit instead of building from scratch (user, 2026-11-13).
             let u = UserDecks::at(&config.user_decks_dir);
@@ -5777,7 +6321,7 @@ fn build_state_with(config: &Config, startup: Option<Arc<Startup>>) -> Result<Ar
         },
         describe: Arc::new(crate::describe::Describe::new(&root)),
         ondevice: crate::ask::ondevice::Runtime::new(&root),
-        device_models: crate::ask::ondevice::Downloads::new(&root),
+        device_models: crate::ask::ondevice::Downloads::new_owned(&root, assets.model_writes()),
         inner: tokio::sync::Mutex::new(Inner {
             conn_id: 0,
             conn_tx: None,
@@ -5790,11 +6334,13 @@ fn build_state_with(config: &Config, startup: Option<Arc<Startup>>) -> Result<Ar
             room: None,
             hosted: None,
             room_out: Arc::new(Mutex::new(None)),
+            create_check_seq: Arc::new(AtomicI64::new(0)),
             live_decks: None,
             live_deck_names: ("Pasted deck".into(), "Pasted deck".into()),
         }),
         startup,
     });
+    crate::storage::startup(&app)?;
     timing("ready.app", t_build);
     Ok(app)
 }
@@ -5850,7 +6396,7 @@ pub fn build_app(config: Config) -> Result<Router, String> {
 pub fn build_library(config: &Config, startup: Arc<Startup>) -> Result<Arc<App>, String> {
     let app = build_state_with(config, Some(Arc::clone(&startup)))?;
     startup.mark(Stage::Library);
-    startup.set_message("Loading the card search…");
+    startup.set_message_english(i18n::start_loading_cards());
     Ok(app)
 }
 
@@ -5863,7 +6409,7 @@ pub fn build_app_staged(config: Config, startup: Arc<Startup>) -> Result<(Router
 
 /// The routes every build serves, including `/__ready` (a legacy app reports everything loaded; a staged one
 /// reports its stages). Mounted by `build_app` and `build_app_staged` alike.
-fn shared_router(app: &Arc<App>) -> Router {
+pub(crate) fn shared_router(app: &Arc<App>) -> Router {
     Router::new()
         .route("/", get(index_page))
         .route("/card/{code}", get(card))
@@ -5933,21 +6479,25 @@ pub fn run_stages(app: Arc<App>, startup: Arc<Startup>, delays: Option<&str>) {
         }
     };
     sleep_before("cards");
-    startup.set_message("Loading the card search…");
+    startup.set_message_english(i18n::start_loading_cards());
     let t = Instant::now();
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| app.load_cards_stage())) {
         Ok(Ok(())) => {}
         Ok(Err(e)) => startup.set_error(Stage::Cards, e),
-        Err(p) => startup.set_error(Stage::Cards, format!("the card search index panicked: {}", panic_text(&*p))),
+        // S24: the same sentence with its key (the startup page shows `text`, the client can render `msg`).
+        Err(p) => startup.set_error(
+            Stage::Cards,
+            i18n::start_cards_panicked(&panic_text(&*p)).text,
+        ),
     }
     timing("stage.cards", t);
-    startup.set_message("Loading the bot…");
+    startup.set_message_english(i18n::start_loading_bot());
     sleep_before("bot");
     let t = Instant::now();
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| app.load_bot_stage())) {
         Ok(Ok(())) => {}
         Ok(Err(e)) => startup.set_error(Stage::Product, e),
-        Err(p) => startup.set_error(Stage::Product, format!("the bot's loader panicked: {}", panic_text(&*p))),
+        Err(p) => startup.set_error(Stage::Product, i18n::start_bot_panicked(&panic_text(&*p)).text),
     }
     startup.finish_bot();
     timing("stage.bot", t);
@@ -6013,6 +6563,19 @@ fn bump_prompt_id(last_seq: &mut i64, prompt_id: &mut i64, seq: i64) -> i64 {
     *prompt_id
 }
 
+/// The side-deck sheet's three piles from a `room_side` request (plan §7.2): every pile required, every code a card
+/// passcode. `None` = malformed, which the caller answers as such.
+pub(crate) fn side_deck(msg: &Value) -> Option<SideDeck> {
+    fn codes(v: Option<&Value>) -> Option<Vec<u32>> {
+        v?.as_array()?.iter().map(|c| c.as_u64().and_then(|n| u32::try_from(n).ok())).collect()
+    }
+    Some(SideDeck {
+        main: codes(msg.get("main"))?,
+        extra: codes(msg.get("extra"))?,
+        side: codes(msg.get("side"))?,
+    })
+}
+
 /// The pass-until-end-of-turn window rule: never a forced window and never a trigger-selection window
 /// (`spe_count == 0x7f`). Unlike `quiet_chain_window` this deliberately accepts `spe_count > 0` (hand traps) and a
 /// non-empty chain, and needs no timing hint.
@@ -6063,7 +6626,7 @@ async fn card(
     let Ok(code) = code.parse::<u32>() else {
         return json_response(StatusCode::NOT_FOUND, json!({"error": "bad code"}));
     };
-    json_response(StatusCode::OK, card_json(&app, code))
+    json_response(StatusCode::OK, card_json(&app, code, q.get("lang").map(String::as_str)))
 }
 
 async fn deck_index(State(app): State<Arc<App>>, Query(q): Query<HashMap<String, String>>) -> Response {
@@ -6098,7 +6661,10 @@ async fn packs_status(State(app): State<Arc<App>>, Query(q): Query<HashMap<Strin
     }
     let status = app.pack_status.lock().unwrap().clone();
     let update_url = app.pack_source.as_ref().map(|s| s.url.clone());
-    json_response(StatusCode::OK, json!({"t": "packs", "packs": status, "update_url": update_url}))
+    json_response(
+        StatusCode::OK,
+        json!({"t": "packs", "packs": pack_status_json(&status, app.stock_cards), "update_url": update_url}),
+    )
 }
 
 async fn img(
@@ -6120,13 +6686,8 @@ async fn img(
         return svg_response();
     }
     let cached = app.pics_dir.join(size).join(format!("{code}.jpg"));
-    if let Ok(data) = std::fs::read(&cached) {
-        if valid_jpeg(&data) {
-            return cached_image_response(data);
-        }
-        // A truncated/HTML body from an older fetch: drop it and fetch again below.
-        let _ = std::fs::remove_file(&cached);
-        app.art.file_removed(code as u32);
+    if let Ok(data) = std::fs::read(&cached) && valid_jpeg(&data) {
+        return cached_image_response(data);
     }
     if let Ok(raw) = std::env::var("YGO_EXTRA_CARDS") {
         for d in raw.split(':').filter(|p| !p.is_empty()) {
@@ -6138,6 +6699,9 @@ async fn img(
             }
         }
     }
+    let Ok(_asset_lease) = app.assets.lease(true) else {
+        return if size == "full" { small_fallback_response(&app, code) } else { svg_response() };
+    };
     // The bulk sync already learned that YGOPRODeck has no small image: don't ask again for seven days.
     if size == "small" && app.art.is_missing(code as u32) {
         return svg_response();
@@ -6202,7 +6766,52 @@ async fn ws_upgrade(
         // uvicorn/Starlette reject a close-before-accept as an HTTP 403; match that (the Python oracle).
         return StatusCode::FORBIDDEN.into_response();
     }
-    ws.on_upgrade(move |socket| handle_socket(socket, app, true))
+    let storage_only = q.get("storage").is_some_and(|value| value == "1");
+    ws.on_upgrade(move |socket| async move {
+        if storage_only { handle_storage_socket(socket, app).await; }
+        else { handle_socket(socket, app, true).await; }
+    })
+}
+
+fn storage_request(request: &Value) -> Option<(String, Value)> {
+    let command = request["t"].as_str()?;
+    let mut args = request.get("args").filter(|value| value.is_object()).unwrap_or(request).clone();
+    let command = match command {
+        "art_sync_delete" | "device_remove" | "describe_remove" => {
+            args["kind"] = json!(if command == "art_sync_delete" { "art" } else { "models" });
+            if command == "describe_remove" { args["model"] = json!(crate::describe::MODEL_ID); }
+            if args["preview_id"].is_string() { "storage_delete_confirm" } else { "storage_delete_preview" }
+        }
+        other if crate::storage::accepts(other) => other,
+        _ => return None,
+    };
+    Some((command.to_owned(), args))
+}
+
+fn storage_reply(app: &App, command: &str, args: &Value, req: &Option<Value>) -> Value {
+    let result = crate::storage::dispatch(app, command, args);
+    let frame = match result {
+        Ok(result) => json!({"t": command, "result": result}),
+        Err(error) => json!({"t": command, "error": error.json()}),
+    };
+    with_req(frame, req)
+}
+
+async fn handle_storage_socket(mut socket: WebSocket, app: Arc<App>) {
+    while let Some(Ok(Message::Text(text))) = socket.recv().await {
+        let parsed = serde_json::from_str::<Value>(&text);
+        let frame = if let Ok(request) = parsed && let Some((command, args)) = storage_request(&request) {
+            let app = Arc::clone(&app);
+            let req = request.get("req").cloned();
+            match tokio::task::spawn_blocking(move || storage_reply(&app, &command, &args, &req)).await {
+                Ok(frame) => frame,
+                Err(e) => json!({"t": "error", "error": e.to_string()}),
+            }
+        } else {
+            json!({"t": "error", "error": "Expected a storage request."})
+        };
+        if socket.send(Message::Text(frame.to_string().into())).await.is_err() { break; }
+    }
 }
 
 async fn handle_socket(mut socket: WebSocket, app: Arc<App>, token_ok: bool) {
@@ -6216,13 +6825,15 @@ async fn handle_socket(mut socket: WebSocket, app: Arc<App>, token_ok: bool) {
     let my = CONN.fetch_add(1, Ordering::SeqCst) + 1;
     let (tx, mut rx) = mpsc::unbounded_channel::<Outgoing>();
     let (art_tx, mut art_rx) = mpsc::unbounded_channel::<Value>();
-    app.art.set_sink(Some(art_tx));
     {
         let mut inner = app.inner.lock().await;
         let Inner { conn_id, conn_tx, .. } = &mut *inner;
         if let Some(old) = takeover(conn_id, conn_tx, my, tx.clone()) {
             let _ = old.send(Outgoing::Close(4400));
         }
+        // Register the art sink under the same ownership guard as teardown.
+        // A closing connection must not clear its successor's sink.
+        app.art.set_sink(Some(art_tx));
         *inner.room_out.lock().unwrap() = Some(tx.clone());
         // A running Ask answer streams to the current connection.
         let ask_tx = tx.clone();
@@ -6247,7 +6858,7 @@ async fn handle_socket(mut socket: WebSocket, app: Arc<App>, token_ok: bool) {
             inner.game = Some(g);
         }
         if let Some(r) = inner.room.as_ref() {
-            let _ = r.send(RoomCmd::Resync);
+            let _ = r.send(Cmd::Resync);
         }
         for f in frames {
             let text = serde_json::to_string(&f).unwrap_or_default();
@@ -6273,8 +6884,7 @@ async fn handle_socket(mut socket: WebSocket, app: Arc<App>, token_ok: bool) {
                     None => break,
                 }
             }
-            art = art_rx.recv() => {
-                let Some(v) = art else { break };
+            Some(v) = art_rx.recv() => {
                 let s = serde_json::to_string(&v).unwrap_or_default();
                 if socket.send(Message::Text(s.into())).await.is_err() {
                     break;
@@ -6284,14 +6894,26 @@ async fn handle_socket(mut socket: WebSocket, app: Arc<App>, token_ok: bool) {
                 let Some(Ok(msg)) = msg else { break };
                 let text = match msg {
                     Message::Text(t) => t.to_string(),
-                    Message::Binary(b) => match String::from_utf8(b.to_vec()) { Ok(s) => s, Err(_) => { let f = Inner::error("not JSON"); for v in f { let _ = socket.send(Message::Text(serde_json::to_string(&v).unwrap_or_default().into())).await; } continue; } },
+                    Message::Binary(b) => match String::from_utf8(b.to_vec()) { Ok(s) => s, Err(_) => { let f = Inner::error(i18n::not_json()); for v in f { let _ = socket.send(Message::Text(serde_json::to_string(&v).unwrap_or_default().into())).await; } continue; } },
                     Message::Close(_) => break,
                     _ => continue,
                 };
+                if let Ok(request) = serde_json::from_str::<Value>(&text)
+                    && let Some((command, args)) = storage_request(&request)
+                {
+                    let tx = tx.clone();
+                    let app = app.clone();
+                    let req = request.get("req").cloned();
+                    tokio::task::spawn_blocking(move || {
+                        let _ = tx.send(Outgoing::Frame(storage_reply(&app, &command, &args, &req)));
+                    });
+                    continue;
+                }
                 let frames = {
                     let mut inner = app.inner.lock().await;
                     if inner.conn_id != my {
-                        break;
+                        // The new owner has queued Close(4400) on rx.
+                        continue;
                     }
                     inner.handle(&app, &text)
                 };
@@ -6402,7 +7024,25 @@ fn svg_response() -> Response {
     binary_response("image/svg+xml", CARD_BACK_SVG.as_bytes().to_vec())
 }
 
-fn card_json(app: &App, code: u32) -> Value {
+fn card_json(app: &App, code: u32, lang: Option<&str>) -> Value {
+    let out = card_json_english(app, code);
+    // No `lang`, or English: today's fields, byte-identical (the localized shape adds keys).
+    let Some(want) = wants_locale(lang) else {
+        return out;
+    };
+    // An unknown tag (or a tag whose table is unreadable) answers in English, with the markers saying so.
+    let tag = app.locales.resolve(want);
+    let row = tag.as_deref().and_then(|t| app.locales.row(t, code));
+    localized_card_json(out, row, tag.as_deref().unwrap_or("en"))
+}
+
+/// The requested card-text language, or `None` for "no `lang`" and for English (both keep the legacy shape).
+fn wants_locale(lang: Option<&str>) -> Option<&str> {
+    lang.map(str::trim).filter(|l| !l.is_empty() && !l.eq_ignore_ascii_case("en"))
+}
+
+/// The English card detail: the fields `/card` has always served (`text` is the English effect text).
+fn card_json_english(app: &App, code: u32) -> Value {
     let names = app.ctx.texts.names();
     let text = app.ctx.texts.effect_text(code);
     let cd = app.cards.get(&code);
@@ -6416,7 +7056,7 @@ fn card_json(app: &App, code: u32) -> Value {
         "code": code,
         "name": names.get(&code).cloned().unwrap_or_else(|| format!("#{code}")),
         "type": type_,
-        "type_str": type_str(type_),
+        "type_str": type_text(type_).text,
         "attribute": cd.map(|c| c.attribute).unwrap_or(0),
         "race": cd.map(|c| c.race).unwrap_or(0),
         "level": level,
@@ -6428,33 +7068,75 @@ fn card_json(app: &App, code: u32) -> Value {
     })
 }
 
-fn type_str(type_: u32) -> String {
+/// The localized card detail (plan `docs/plans/i18n.md` §6): `name`, `desc` and `pend_desc` come from the locale's
+/// table when that field is translated and from English otherwise, each on its own; `lang` names the language each
+/// field is in, so the client can mark the English fallbacks with "EN". `text` stays the English effect text (the
+/// base field every other reader uses).
+fn localized_card_json(base: Value, row: Option<decklight_cards::locale::LocaleRow>, tag: &str) -> Value {
+    let mut out = base;
+    let english_name = out.get("name").and_then(Value::as_str).unwrap_or("").to_string();
+    let english_desc = out.get("text").and_then(Value::as_str).unwrap_or("").to_string();
+    let row = row.unwrap_or_default();
+    let pick = |field: Option<String>, english: String| -> (String, String) {
+        match field {
+            Some(text) => (text, tag.to_string()),
+            None => (english, "en".to_string()),
+        }
+    };
+    let (name, name_lang) = pick(row.name, english_name);
+    // The English pendulum text is the `[ Pendulum Effect ]` part of the combined English text (empty for a card
+    // that has none); the locale table's column wins when it holds a translation.
+    let english_pend = decklight_cards::locale::pendulum_effect(&english_desc);
+    // A Pendulum card's `desc` is its monster part only (the table's `monster_desc`, else the English monster part),
+    // so `desc` + `pend_desc` never repeat the pendulum text (YGOPRODeck's pt `desc` embeds the English one).
+    let (desc, desc_lang) = if english_pend.is_some() {
+        let english_monster = decklight_cards::locale::monster_effect(&english_desc).unwrap_or(english_desc.clone());
+        pick(row.monster_desc, english_monster)
+    } else {
+        pick(row.desc, english_desc.clone())
+    };
+    let (pend_desc, pend_lang) = pick(row.pend_desc, english_pend.unwrap_or_default());
+    out["name"] = json!(name);
+    out["desc"] = json!(desc);
+    out["pend_desc"] = json!(pend_desc);
+    out["lang"] = json!({"name": name_lang, "desc": desc_lang, "pend_desc": pend_lang});
+    out
+}
+
+/// S25: the card's type line, English plus `{msg, args}` (the joined kinds travel as `args.kinds`).
+fn type_text(type_: u32) -> English {
     if type_ & C::TYPE_MONSTER != 0 {
-        let mut kinds = Vec::new();
-        for (bit, name) in [
-            (C::TYPE_FUSION, "Fusion"),
-            (C::TYPE_SYNCHRO, "Synchro"),
-            (C::TYPE_XYZ, "Xyz"),
-            (C::TYPE_LINK, "Link"),
-            (C::TYPE_RITUAL, "Ritual"),
-            (C::TYPE_PENDULUM, "Pendulum"),
-            (C::TYPE_TUNER, "Tuner"),
-            (C::TYPE_EFFECT, "Effect"),
-            (C::TYPE_NORMAL, "Normal"),
+        let mut kinds: Vec<String> = Vec::new();
+        for (bit, kind) in [
+            (C::TYPE_FUSION, "fusion"),
+            (C::TYPE_SYNCHRO, "synchro"),
+            (C::TYPE_XYZ, "xyz"),
+            (C::TYPE_LINK, "link"),
+            (C::TYPE_RITUAL, "ritual"),
+            (C::TYPE_PENDULUM, "pendulum"),
+            (C::TYPE_TUNER, "tuner"),
+            (C::TYPE_EFFECT, "effect"),
+            (C::TYPE_NORMAL, "normal"),
         ] {
             if type_ & bit != 0 {
-                kinds.push(name);
+                kinds.push(i18n::card_kind(kind).text);
             }
         }
-        return if kinds.is_empty() { "Monster".into() } else { format!("{} Monster", kinds.join(" ")) };
+        return if kinds.is_empty() {
+            // No kind word: the frozen sentence `{kinds} Monster` has nothing to render, so no key (§12 open item 2).
+            English::plain("Monster")
+        } else {
+            let kinds = kinds.join(" ");
+            i18n::card_type_monster(&kinds)
+        };
     }
     if type_ & C::TYPE_SPELL != 0 {
-        return "Spell".into();
+        return i18n::card_spell();
     }
     if type_ & C::TYPE_TRAP != 0 {
-        return "Trap".into();
+        return i18n::card_trap();
     }
-    format!("type {type_:#x}")
+    i18n::card_unknown(&format!("{type_:#x}"))
 }
 
 /// `versioned_index`: cache-busting `?v=` for the client modules and stylesheet.
@@ -6520,6 +7202,40 @@ mod tests {
     }
 
     #[test]
+    fn deck_builder_preview_selection_and_keep_are_revisioned() {
+        let app = ux5_test_app();
+        let req = Some(json!(41));
+        // One for One is limited in TCG. The copy in hand is at its limit and still has a badge.
+        let saved = Inner::on_deck_save(app, &json!({
+            "name": "UX5 test", "main": [2295440], "banlist_id": "tcg",
+        }), &req);
+        assert_eq!(saved["t"], "deck_saved");
+        assert_eq!(saved["banlist"]["cards"][0], json!({"code": 2295440, "limit": 1}));
+        assert_eq!(saved["banlist"]["over"], 0);
+        let id = &saved["id"];
+        let preview = Inner::on_deck_get(app, &json!({"id": id, "preview_list": "none"}), &req);
+        assert_eq!(preview["deck"]["banlist_id"], "tcg");
+        assert_eq!(preview["banlist"]["status"], "none");
+
+        let rev = &saved["rev"];
+        let change = json!({"id": id, "expect_rev": rev, "code": 2295440, "keep": 0});
+        let kept = Inner::on_deck_keep(app, &change, &req);
+        assert_eq!(kept["req"], 41);
+        assert_eq!(kept["main"], json!([]));
+        assert_eq!(kept["banlist_id"], "tcg");
+        assert_eq!(Inner::on_deck_keep(app, &change, &req)["code"], "stale_deck");
+    }
+
+    #[test]
+    fn keep_printed_copies_crosses_piles_without_folding_artwork() {
+        let mut deck = Deck { main: vec![10, 11], extra: vec![10, 10], side: vec![10, 12] };
+        keep_printed(&mut deck, 10, 2);
+        assert_eq!(deck.main, vec![10, 11]);
+        assert_eq!(deck.extra, vec![10]);
+        assert_eq!(deck.side, vec![12]);
+    }
+
+    #[test]
     fn ticker_sends_rising_seconds_and_stops_on_drop() {
         let (tx, mut rx) = mpsc::unbounded_channel::<Outgoing>();
         let sink = Sink::default();
@@ -6567,6 +7283,101 @@ mod tests {
     }
 
     #[test]
+    fn a_localized_card_falls_back_field_by_field_and_says_which_language() {
+        use decklight_cards::locale::LocaleRow;
+
+        let base = json!({"code": 14558128, "name": "Ash Blossom & Joyous Spring",
+            "text": "When a card or effect is activated: discard this card.", "type_str": "Level 3 · Tuner"});
+        // A row with a translated name and text: both are pt-BR, the pendulum field is English (empty here).
+        let row = LocaleRow {
+            name: Some("Flor de Cinzas & Primavera Alegre".into()),
+            desc: Some("Quando um card ou efeito for ativado: descarte este card.".into()),
+            pend_desc: None,
+            monster_desc: None,
+        };
+        let v = localized_card_json(base.clone(), Some(row), "pt-BR");
+        assert_eq!(v["name"], "Flor de Cinzas & Primavera Alegre");
+        assert_eq!(v["desc"], "Quando um card ou efeito for ativado: descarte este card.");
+        assert_eq!(v["lang"], json!({"name": "pt-BR", "desc": "pt-BR", "pend_desc": "en"}));
+        assert_eq!(v["pend_desc"], "", "a non-Pendulum card has no pendulum text");
+        assert_eq!(v["text"], base["text"], "`text` stays the English effect text");
+    }
+
+    #[test]
+    fn an_untranslated_card_is_english_with_en_markers() {
+        let base = json!({"code": 1, "name": "Purrely", "text": "When this card is Summoned: draw 1."});
+        // No row (a card the locale has no text for) and no table at all (an unknown tag) read the same.
+        for v in [
+            localized_card_json(base.clone(), None, "pt-BR"),
+            localized_card_json(base.clone(), None, "en"),
+        ] {
+            assert_eq!(v["name"], "Purrely");
+            assert_eq!(v["desc"], "When this card is Summoned: draw 1.");
+            assert_eq!(v["lang"], json!({"name": "en", "desc": "en", "pend_desc": "en"}));
+        }
+    }
+
+    #[test]
+    fn a_pendulum_card_serves_its_english_pendulum_text_separately() {
+        let desc = "[ Pendulum Effect ]\nDuring your Main Phase: You can add 1 card.\n\
+                    ----------------------------------------\n[ Monster Effect ]\nWhen summoned: draw 1.";
+        let base = json!({"code": 2, "name": "Odd-Eyes Test Dragon", "text": desc});
+        let v = localized_card_json(base, None, "pt-BR");
+        assert_eq!(v["pend_desc"], "During your Main Phase: You can add 1 card.");
+        assert_eq!(v["lang"]["pend_desc"], "en");
+        assert_eq!(v["desc"], "When summoned: draw 1.", "desc is the monster part only");
+        // A translated monster part comes from `monster_desc`; the embedded English pendulum text is not repeated.
+        let row = decklight_cards::locale::LocaleRow {
+            name: Some("Dragão Teste".into()),
+            desc: Some(format!("[ Pendulum Effect ]\nDuring your Main Phase: You can add 1 card.\n[ Monster Effect ]\nQuando Invocado: compre 1.")),
+            pend_desc: None,
+            monster_desc: Some("Quando Invocado: compre 1.".into()),
+        };
+        let v = localized_card_json(json!({"code": 2, "name": "Odd-Eyes Test Dragon", "text": desc}), Some(row), "pt-BR");
+        assert_eq!(v["desc"], "Quando Invocado: compre 1.");
+        assert_eq!(v["lang"], json!({"name": "pt-BR", "desc": "pt-BR", "pend_desc": "en"}));
+    }
+
+    #[test]
+    fn a_side_deck_request_needs_three_card_lists() {
+        let ok = json!({"t": "room_side", "main": [1, 2, 3], "extra": [4], "side": [5, 6]});
+        assert_eq!(side_deck(&ok), Some(SideDeck { main: vec![1, 2, 3], extra: vec![4], side: vec![5, 6] }));
+        // An empty side deck is legal in EDOPro's packet, and a sheet may send one unchanged.
+        let empty = json!({"main": [1], "extra": [], "side": []});
+        assert_eq!(side_deck(&empty), Some(SideDeck { main: vec![1], extra: vec![], side: vec![] }));
+        for bad in [
+            json!({"main": [1], "extra": []}),
+            json!({"main": [1], "side": []}),
+            json!({"main": "1", "extra": [], "side": []}),
+            json!({"main": [1], "extra": [-1], "side": []}),
+            json!({"main": [1], "extra": [1.5], "side": []}),
+            json!({"main": [null], "extra": [], "side": []}),
+            json!({"main": [1], "extra": [2], "side": 3}),
+        ] {
+            assert_eq!(side_deck(&bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn side_decks_accept_the_largest_card_code() {
+        let ok = json!({"main": [4294967295u32], "extra": [], "side": []});
+        assert_eq!(side_deck(&ok), Some(SideDeck { main: vec![u32::MAX], extra: vec![], side: vec![] }));
+        let too_big = json!({"main": [4294967296u64], "extra": [], "side": []});
+        assert_eq!(side_deck(&too_big), None);
+    }
+
+    #[test]
+    fn no_language_and_english_keep_the_legacy_shape() {
+        assert_eq!(wants_locale(None), None);
+        assert_eq!(wants_locale(Some("")), None);
+        assert_eq!(wants_locale(Some("  ")), None);
+        assert_eq!(wants_locale(Some("en")), None, "English is today's output, byte-identical");
+        assert_eq!(wants_locale(Some("EN")), None);
+        assert_eq!(wants_locale(Some("pt-BR")), Some("pt-BR"));
+        assert_eq!(wants_locale(Some(" en-GB ")), Some("en-GB"));
+    }
+
+    #[test]
     fn token_rule() {
         let mut query = q(&[("t", "secret")]);
         assert!(token_matches("secret", &query));
@@ -6592,13 +7403,13 @@ mod tests {
     #[test]
     fn a_staged_loading_refusal_keeps_the_request_and_the_stage() {
         let req = Some(json!(7));
-        let f = loading_with_req(&req, "cards", "Card search is still preparing…");
+        let f = loading_with_req(&req, "cards", i18n::preparing_cards());
         assert_eq!(f["t"], "error");
         assert_eq!(f["code"], "loading");
         assert_eq!(f["stage"], "cards");
         assert_eq!(f["req"], 7);
         assert_eq!(f["text"], "Card search is still preparing…");
-        let v = Inner::error_loading("bot", "the bot is still loading");
+        let v = Inner::error_loading("bot", i18n::bot_loading());
         assert_eq!(v[0]["code"], "loading");
         assert_eq!(v[0]["stage"], "bot");
         assert!(v[0].get("error").is_none(), "a loading refusal is not a failure");

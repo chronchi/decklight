@@ -2,17 +2,17 @@
 
 ## CLI
 
-Run `decklight-analyze` from a Decklight checkout with the executable on `PATH`, or invoke the local build by its absolute path. `R` is the v2 record path, `S` the seat (0 or 1), `T` the turn, and `K` the response index. Use `--json` and select fields in the returned JSON when outputs are long.
+Run `decklight analyze` from a Decklight checkout with the executable on `PATH`, or invoke the local build by its absolute path. `R` is the v2 record path, `S` the seat (0 or 1), `T` the turn, and `K` the response index. Use `--json` and select fields in the returned JSON when outputs are long.
 
 ```sh
-decklight-analyze key-turns "$R" --seat "$S" --json
-decklight-analyze identify "$R" --seat "$S" --json
-decklight-analyze timeline "$R" --seat "$S" --json
-decklight-analyze decisions "$R" --seat "$S" --turn "$T" --json
-decklight-analyze board "$R" --seat "$S" --k "$K" --json
-decklight-analyze belief "$R" --seat "$S" --k "$K" --json
-decklight-analyze card "$CODE" --record "$R" --json
-decklight-analyze metrics "$R" --seat "$S" --json
+decklight analyze key-turns "$R" --seat "$S" --json
+decklight analyze identify "$R" --seat "$S" --json
+decklight analyze timeline "$R" --seat "$S" --json
+decklight analyze decisions "$R" --seat "$S" --turn "$T" --json
+decklight analyze board "$R" --seat "$S" --k "$K" --json
+decklight analyze belief "$R" --seat "$S" --k "$K" --json
+decklight analyze card "$CODE" --record "$R" --json
+decklight analyze metrics "$R" --seat "$S" --json
 ```
 
 `board` and `belief` also accept `--turn T --start` or `--turn T --end`. When a c3 hit includes the other seat's response index, use the focal seat's timeline for the public LP transition. Read the other seat's options only for a separate analysis of that seat's decision. Use codes already visible in admissible evidence for `card`. With `identify`, use identity and coverage fields. The opponent's visible deck summary can include later reveals. `metrics` includes record-wide fields despite `--seat`, so use covered-seat counts and public measurements. Corroborate any card identity from `cards_used`, `held_unused`, or remapping metadata against the point-in-time view before using it.
@@ -26,6 +26,10 @@ Use the saved `record` ID for reproducible evidence. `key_turns({record})` ancho
 - `timeline({record, turn, limit})` reads one turn. `from_turn` and `to_turn` are an alternative to `turn`.
 - `decisions({record, step})` reads the choice at response index `k`. Use `decisions({record, turn})` for the first 20 decisions of one turn. The app's analysis screen can request larger row and option limits. Check truncation markers and use the CLI when you need a full list.
 - `board({record, step})` and `belief({record, step})` take the integer `k`. For turn boundaries, use `{record, turn, when: "start"}` or `{record, turn, when: "end"}`. `card({code})` reads card text. If Ask truncates relevant text, use the CLI or mark the interpretation unresolved.
+
+## Metric names
+
+Report metrics under the glossary's names (`docs/glossary.md`, generated from `config/names.json`): `t2_interruptions`, `t2_handtraps` and `first_window_interruptions` count distinct activations offered to the turn-1 player on turn 2; `winchance_t2` and `winchance_kept` are levels on the 0-100 win-chance scale (points); `win_pts`, `win_pts_lost` and the matched gains are changes in percentage points (pp); `mark` is the review category (Good, Inaccuracy, Mistake, Blunder, Missed response). Say "points" for a level and "pp" for a change. Quote a field's own name and number; never invent a metric a tool did not return.
 
 ## Source and corpus limits
 

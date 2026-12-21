@@ -82,8 +82,8 @@ test('the error notice has a dismiss control and a timeout', () => {
   assert.match(app, /const NOTICE_MS = 12000;/);
   assert.match(app, /function showNotice\(text\)/);
   assert.match(app, /banner\.dataset\.notice = "1"/);
-  assert.match(app, /banner-x" aria-label="Dismiss"/);
-  assert.match(app, /showNotice\(msg\.text \|\| "Something went wrong\. Try again\."\)/);
-  assert.match(app, /showNotice\(m\.text \|\| "Something went wrong\. Try again\."\)/);
+  assert.match(app, /banner-x" aria-label="' \+\n    esc\(t\("app\.common\.dismiss"\)\)/);
+  assert.match(app, /showNotice\(msgText\(msg\) \|\| t\("app\.notice\.generic"\)\)/);
+  assert.match(app, /showNotice\(msgText\(m\) \|\| t\("app\.notice\.generic"\)\)/);
   assert.match(appCss, /#banner \.banner-x \{[^}]*min-width: 44px; min-height: 44px/);
 });

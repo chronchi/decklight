@@ -6,6 +6,7 @@
 // server returned, keeps the selected list's provider id + `list_sha256`, and imports by asking the
 // server to re-fetch and hash-check that list. A late, cancelled or unrelated reply is ignored.
 import {esc} from "../../render/card.js";
+import {asText, t} from "../../lib/i18n.js";
 
 const I = {
   back: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 4 6 10l6 6"/></svg>',
@@ -14,7 +15,7 @@ const I = {
   search: '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4.5 4.5"/></svg>',
 };
 
-const SECTIONS = [["main", "Main Deck"], ["extra", "Extra Deck"], ["side", "Side Deck"]];
+const SECTIONS = [["main", "decks.section.main"], ["extra", "decks.section.extra"], ["side", "decks.section.side"]];
 const DEFAULT_TIMEOUT_MS = 15000;
 
 function text(value) {
@@ -45,8 +46,8 @@ function sheet(title, body, foot, backAct) {
     '<div class="dbsheet" data-feature="deckbuilder" data-key="dbsheet-live" role="dialog" aria-modal="true" tabindex="-1" ' +
     'data-close="db:closesheet" aria-label="' + esc(title) + '">' +
     '<div class="grab" aria-hidden="true"></div><div class="mhead">' +
-    (backAct ? '<button class="iconbtn" data-act="' + backAct + '" aria-label="Back">' + I.back + "</button>" : "") +
-    '<span class="mtitle">' + esc(title) + '</span><button class="iconbtn" data-act="db:closesheet" aria-label="Close">' +
+    (backAct ? '<button class="iconbtn" data-act="' + backAct + '" aria-label="' + t("decks.sheet.back") + '">' + I.back + "</button>" : "") +
+    '<span class="mtitle">' + esc(title) + '</span><button class="iconbtn" data-act="db:closesheet" aria-label="' + t("decks.sheet.close") + '">' +
     I.close + "</button></div>" + '<div class="mbody">' + body + "</div>" +
     (foot ? '<div class="dbfoot">' + foot + "</div>" : "") + "</div>";
 }
@@ -133,12 +134,12 @@ export function liveImport(opts) {
     if (!ctx || st.importing) return false;
     const q = st.q.trim().replace(/\s+/g, " ");
     if (!q) {
-      st.error = "Type a deck name or archetype first.";
+      st.error = t("decks.live.err_empty");
       st.note = "";
       return true;
     }
     if (q.length > 80) {
-      st.error = "Use 80 characters or fewer.";
+      st.error = t("decks.live.err_long");
       st.note = "";
       return true;
     }
@@ -152,7 +153,7 @@ export function liveImport(opts) {
     st.results = null;
     st.searchMeta = null;
     st.error = "";
-    st.note = "Searching YGOPRODeck…";
+    st.note = t("decks.live.searching");
     const req = next("search");
     st.searchReq = req;
     ctx.send({t: "deck_import_live_search", q, limit: 5, req});
@@ -161,7 +162,7 @@ export function liveImport(opts) {
       st.searchReq = null;
       st.searching = false;
       st.note = "";
-      st.error = "The search took too long. Check the connection and try again.";
+      st.error = t("decks.live.err_search_timeout");
     });
     return true;
   }
@@ -176,7 +177,7 @@ export function liveImport(opts) {
     st.showing = false;
     if (was) {
       st.note = "";
-      st.error = "Search stopped.";
+      st.error = t("decks.live.err_stopped");
     }
     return was;
   }
@@ -188,7 +189,7 @@ export function liveImport(opts) {
     st.showing = true;
     st.selected = null;
     st.error = "";
-    st.note = "Loading the tournament list…";
+    st.note = t("decks.live.loading_list");
     const req = next("show");
     st.showReq = req;
     ctx.send({t: "deck_import_live_show", id: found, req});
@@ -197,7 +198,7 @@ export function liveImport(opts) {
       st.showReq = null;
       st.showing = false;
       st.note = "";
-      st.error = "The list took too long to load. Try again.";
+      st.error = t("decks.live.err_list_timeout");
     });
     return true;
   }
@@ -208,7 +209,7 @@ export function liveImport(opts) {
     closeTimer();
     st.importing = true;
     st.error = "";
-    st.note = "Importing as a draft…";
+    st.note = t("decks.live.importing_note");
     st.importId = st.importId || "live-import-" + Date.now().toString(36) + "-" + seq;
     const req = next("import");
     st.importReq = req;
@@ -253,15 +254,15 @@ export function liveImport(opts) {
   }
 
   function input(ev) {
-    const t = ev && ev.target;
-    const k = t && t.dataset && t.dataset.dbinput;
+    const target = ev && ev.target;
+    const k = target && target.dataset && target.dataset.dbinput;
     if (!k || !k.startsWith("live")) return false;
     if (k === "liveq") {
-      st.q = t.value;
+      st.q = target.value;
       return false;   // the input already shows the text; no rerender while typing
     }
     if (k === "livename") {
-      if (st.selected) st.selected.name = t.value;
+      if (st.selected) st.selected.name = target.value;
       return false;
     }
     return false;
@@ -308,7 +309,7 @@ export function liveImport(opts) {
       st.selected = m.list || null;
       st.importId = null;
       if (!st.selected) {
-        st.error = "The provider returned no list. Search again.";
+        st.error = t("decks.live.err_no_list");
         return true;
       }
       st.view = "list";
@@ -322,15 +323,15 @@ export function liveImport(opts) {
       const id = m.id;
       if (!id) {
         st.note = "";
-        st.error = "The import finished without a saved deck. Open Decks and check the list.";
+        st.error = t("decks.live.err_no_saved");
         return true;
       }
-      const name = st.selected ? st.selected.name : "the deck";
+      const name = st.selected ? st.selected.name : t("decks.live.the_deck");
       st.selected = null;
       st.view = "search";
       ctx.close();
       ctx.openImported(id);
-      ctx.say("Imported " + name + " as a draft.");
+      ctx.say(t("decks.live.imported", {name}));
       ctx = null;
       return true;
     }
@@ -340,12 +341,12 @@ export function liveImport(opts) {
         st.searchReq = null;
         st.searching = false;
         st.note = "";
-        st.error = m.error || "The provider could not answer. Try again.";
+        st.error = asText(m.error) || t("decks.live.err_provider");
       } else if (req === st.showReq) {
         st.showReq = null;
         st.showing = false;
         st.note = "";
-        st.error = m.error || "The provider could not load that list. Try again.";
+        st.error = asText(m.error) || t("decks.live.err_provider_list");
       } else if (req === st.importReq) {
         st.importReq = null;
         st.importing = false;
@@ -354,9 +355,9 @@ export function liveImport(opts) {
           st.selected = null;
           st.view = "search";
           st.importId = null;
-          st.error = "This list changed upstream. Search again and pick the current list.";
+          st.error = t("decks.live.err_changed");
         } else {
-          st.error = m.error || "The import did not finish. Try again.";
+          st.error = asText(m.error) || t("decks.live.err_import");
         }
       }
       return true;
@@ -365,10 +366,10 @@ export function liveImport(opts) {
   }
 
   function searchHTML() {
-    let h = '<label class="dblabel" for="dbliveq">Deck name or archetype</label>' +
+    let h = '<label class="dblabel" for="dbliveq">' + t("decks.live.name_label") + '</label>' +
       '<div class="dbsearch">' + I.search +
-      '<input id="dbliveq" class="dbsearchin" type="search" data-dbinput="liveq" aria-label="Deck name or archetype" ' +
-      'placeholder="Toon, Branded, Sky Striker…" autocomplete="off" spellcheck="false" value="' + esc(st.q) + '"></div>';
+      '<input id="dbliveq" class="dbsearchin" type="search" data-dbinput="liveq" aria-label="' + t("decks.live.name_label") + '" ' +
+      'placeholder="' + t("decks.live.name_ph") + '" autocomplete="off" spellcheck="false" value="' + esc(st.q) + '"></div>';
     if (st.note && st.searching) {
       h += '<div class="csch-busy" role="status"><span class="csch-spin"></span><span>' + esc(st.note) + "</span></div>";
     }
@@ -376,20 +377,23 @@ export function liveImport(opts) {
       h += '<p class="dbnote dbliveerr" role="alert">' + esc(st.error) + "</p>";
     }
     if (st.searching) {
-      h += '<div class="dbtop"><button class="bigbtn" data-act="db:livestop">Stop</button></div>';
+      h += '<div class="dbtop"><button class="bigbtn" data-act="db:livestop">' + t("decks.live.stop") + "</button></div>";
     }
     if (st.results) {
       if (!st.results.length) {
-        h += '<p class="emptytx">No tournament decks matched “' + esc(st.q) + '” in the scanned window.</p>' +
+        h += '<p class="emptytx">' + esc(t("decks.live.no_match", {q: st.q})) + "</p>" +
           '<p class="dbhelp">' + esc(st.searchMeta && st.searchMeta.note
-            ? st.searchMeta.note : "Try another deck name or archetype.") + "</p>";
+            ? st.searchMeta.note : t("decks.live.try_another")) + "</p>";
       } else {
         const meta = st.searchMeta || {};
         const shown = meta.returned != null ? meta.returned : st.results.length;
         const matched = meta.matched != null ? meta.matched : shown;
-        h += '<p class="dbhelp dblivemeta" role="status">' + shown + " of " + matched + " matches · " +
-          esc(meta.provider || "YGOPRODeck") + (meta.fetched_at ? " · fetched " + esc(meta.fetched_at) : "") +
-          (meta.complete === false ? " · bounded window" : "") + "</p>";
+        const key = meta.fetched_at
+          ? (meta.complete === false ? "decks.live.matches_fetched_bounded" : "decks.live.matches_fetched")
+          : (meta.complete === false ? "decks.live.matches_bounded" : "decks.live.matches");
+        h += '<p class="dbhelp dblivemeta" role="status">' + esc(t(key, {
+          shown, matched, provider: meta.provider || "YGOPRODeck", fetched: meta.fetched_at || "",
+        })) + "</p>";
         h += '<div class="dblive">' + st.results.map((r) =>
           '<button class="dbimportrow dbliverow" data-act="db:liveselect" data-id="' + esc(r.id) + '">' +
           '<span class="tx"><span class="tt">' + esc(r.name || r.id) + "</span>" +
@@ -399,8 +403,8 @@ export function liveImport(opts) {
       }
     }
     if (st.showing) {
-      h += '<div class="csch-busy" role="status"><span class="csch-spin"></span><span>' + esc(st.note || "Loading the list…") + "</span></div>" +
-        '<div class="dbtop"><button class="bigbtn" data-act="db:livestop">Stop</button></div>';
+      h += '<div class="csch-busy" role="status"><span class="csch-spin"></span><span>' + esc(st.note || t("decks.live.loading_list")) + "</span></div>" +
+        '<div class="dbtop"><button class="bigbtn" data-act="db:livestop">' + t("decks.live.stop") + "</button></div>";
     }
     return h;
   }
@@ -408,25 +412,25 @@ export function liveImport(opts) {
   function countsText(c) {
     const n = (x) => (Number.isFinite(x) ? x : 0);
     const d = c || {};
-    return "Main " + n(d.main) + " · Extra " + n(d.extra) + " · Side " + n(d.side);
+    return t("decks.counts", {main: n(d.main), extra: n(d.extra), side: n(d.side)});
   }
 
   function listHTML() {
     const list = st.selected;
-    if (!list) return '<p class="emptytx">Loading the list…</p>';
+    if (!list) return '<p class="emptytx">' + t("decks.live.loading_list") + "</p>";
     const names = list.names || {};
     let h = '<h3 class="dblivename">' + esc(list.name || list.id) + "</h3>" +
       '<p class="dbhelp dblivesrc">' + esc(listMeta(list)) + "</p>" +
       '<p class="dbhelp dbliveurl">' + esc(list.url || "") + "</p>" +
       '<p class="ct dblivecounts">' + esc(countsText(list.counts)) + "</p>" +
-      '<p class="dbhelp">List hash ' + esc(shortHash(list.list_sha256)) + "</p>";
+      '<p class="dbhelp">' + t("decks.live.hash", {hash: shortHash(list.list_sha256)}) + "</p>";
     for (const [key, title] of SECTIONS) {
       const section = (list.sections || {})[key] || {};
       const cards = Array.isArray(section.cards) ? section.cards : [];
       if (!cards.length) continue;
-      h += '<h4 class="dblivehead">' + title + ' <span>' + (section.count != null ? section.count : "") + "</span></h4>" +
+      h += '<h4 class="dblivehead">' + esc(t(title)) + ' <span>' + (section.count != null ? section.count : "") + "</span></h4>" +
         '<ul class="dblivecards">' + cards.map(([code, n]) =>
-          '<li><span>' + esc(names[code] || ("Card " + code)) + "</span><span>×" + n + "</span></li>").join("") + "</ul>";
+          '<li><span>' + esc(names[code] || t("decks.card_n", {code})) + "</span><span>×" + n + "</span></li>").join("") + "</ul>";
     }
     if (st.error) h += '<p class="dbnote dbliveerr" role="alert">' + esc(st.error) + "</p>";
     if (st.note && st.importing) h += '<p class="dbnote" role="status">' + esc(st.note) + "</p>";
@@ -435,15 +439,15 @@ export function liveImport(opts) {
 
   function sheetHTML() {
     if (st.view === "list") {
-      return sheet("Import tournament deck", listHTML(),
-        '<button class="bigbtn" data-act="db:liveback"' + (st.importing ? " disabled" : "") + ">Back</button>" +
+      return sheet(t("decks.live.list_title"), listHTML(),
+        '<button class="bigbtn" data-act="db:liveback"' + (st.importing ? " disabled" : "") + ">" + t("decks.sheet.back") + "</button>" +
         '<button class="primary" data-act="db:liveimport"' + (st.importing ? " disabled" : "") + ">" +
-        (st.importing ? "Importing…" : "Import as draft") + "</button>", "db:liveback");
+        (st.importing ? t("decks.live.importing") : t("decks.live.import_draft")) + "</button>", "db:liveback");
     }
-    return sheet("Find a tournament deck", searchHTML(),
-      '<button class="bigbtn" data-act="db:liveback">Back</button>' +
+    return sheet(t("decks.live.find_title"), searchHTML(),
+      '<button class="bigbtn" data-act="db:liveback">' + t("decks.sheet.back") + "</button>" +
       '<button class="primary" data-act="db:livesearch"' + (st.searching ? " disabled" : "") + ">" +
-      (st.searching ? "Searching…" : "Search") + "</button>", null);
+      (st.searching ? t("decks.live.searching_button") : t("decks.live.search")) + "</button>", null);
   }
 
   return {open, dismiss, busy, act, input, enter, onMessage, sheetHTML};

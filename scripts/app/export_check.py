@@ -5,12 +5,13 @@ export_edopro_check.py's reader, the GIF with PIL, the MP4 with ffmpeg); Select 
 Escape closes the sheet, then Watch. No AI provider is used.
 
     ASK_DEMO_DIR=<dir> cargo test --release -p decklight-server writes_demo_games -- --ignored
-    uv run --no-project --with playwright==1.57.0 --with pillow --with imageio-ffmpeg python -u scripts/app/export_check.py <dir>/records <out_dir>
+    uv run --no-project --with playwright==1.57.0 --with pillow --with imageio-ffmpeg python -u scripts/app/export_check.py <dir>/records <out_dir> [server]
 """
 
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -20,25 +21,24 @@ from pathlib import Path
 import imageio_ffmpeg
 from PIL import Image
 from playwright.sync_api import sync_playwright
+from storage_gate_fixtures import copy_records
 
 ROOT = Path(__file__).resolve().parents[2]
 records = Path(sys.argv[1])
 out = Path(sys.argv[2])
+srv_bin = Path(sys.argv[3]).resolve() if len(sys.argv) > 3 else ROOT / "rust/target/release/decklight-serve"
 out.mkdir(parents=True, exist_ok=True)
 if not (records / "index.sqlite").is_file():
     sys.exit(f"no saved games in {records}: run writes_demo_games first (see this script's docstring)")
 shutil.rmtree(out / "demo", ignore_errors=True)
-(out / "demo").mkdir()
-shutil.copy(records.parent / "install_id", out / "demo" / "install_id")
-records = Path(shutil.copytree(records, out / "demo" / "records", ignore=shutil.ignore_patterns("trash", "index.sqlite*")))
-(records / "index.sqlite").touch()
+records = copy_records(records, out / "demo" / "records")
 env = dict(os.environ)
 if "ORT_DYLIB_PATH" not in env:
     libs = sorted(ROOT.glob(".venv/lib/python3*/site-packages/onnxruntime/capi/libonnxruntime.so.*"))
     if libs:
         env["ORT_DYLIB_PATH"] = str(libs[-1])
 log = (out / "server.log").open("wb")
-srv = subprocess.Popen([str(ROOT / "rust/target/release/decklight-serve"), "--port", "8817", "--token", "smoke",
+srv = subprocess.Popen([str(srv_bin), "--port", "8817", "--token", "smoke",
                         "--ask-dir", str(out / "ask"), "--records", str(records)], cwd=ROOT, env=env, stdout=log, stderr=log)
 errs: list[str] = []
 problems: list[str] = []
@@ -131,8 +131,8 @@ try:
         if pg.locator(".gx").count():
             problems.append("Escape did not close the Export sheet")
 
-        # A turn: open the first turn with plays; its still is the play screen. A GIF of that turn from its export icon.
-        turn = pg.locator(".gm-turn").nth(1)
+        # Pick a short turn with several plays. The long capture is exercised by the separate MP4 range.
+        turn = pg.locator(".gm-turn").filter(has_text=re.compile(r"\b[2-5] plays\b")).first
         turn.click()
         need(pg, '[data-act="games:xpturn"]', "the turn's export icon")
         pg.click('[data-act="games:seq"][data-do="play"]')  # pause
@@ -232,6 +232,22 @@ try:
         print("select export:", [f.name for f in got], flush=True)
         if len(got) != 2:
             problems.append(f"Select export gave {len(got)} files, not 2")
+        # Shipped samples resolve outside the user's saved-game index.
+        pg.keyboard.press("Escape")
+        pg.click('[data-act="games:selcancel"]')
+        sample = pg.locator('.gm-row:has(.gm-s)').first
+        sample_id = sample.get_attribute("data-id")
+        if (records / f"{sample_id}.match.json.gz").exists():
+            problems.append(f"the sample {sample_id} is present in the user record root")
+        sample.click()
+        pg.click('[data-act="games:watch"]')
+        need(pg, "#watch iframe", "shipped sample Watch")
+        pg.keyboard.press("Escape")
+        pg.locator("#watch").wait_for(state="hidden")
+        pg.click('[data-act="games:xpgame"]')
+        sample_text = make(pg, "Shipped sample text", "txt", "sample")
+        if len(sample_text) != 1 or "Turn 1 " not in sample_text[0].read_text():
+            problems.append("the shipped sample did not export a turn log")
         # Card art that never arrives (a stalled connection, 2026-11-16: the chat's boards stayed on "Drawing the
         # board…" for good): on a page whose fetches of card art hang (as a stalled request does: only an abort ends
         # them), a turn's live board is drawn anyway, without art, in time.
@@ -260,6 +276,7 @@ except Exception as e:  # noqa: BLE001
     problems.append(f"driver: {e}")
 finally:
     srv.kill()
+    srv.wait(timeout=10)
 
 print("page errors:", errs)
 print("problems:", problems)

@@ -8,8 +8,9 @@ use crate::record::FORMAT;
 
 pub const WINDOWS: &[&str] =
     &["own_main", "battle", "own_chain", "opp_chain", "handtrap", "select", "yesno", "other"];
-pub const END_KINDS: &[&str] =
-    &["lp0", "win_msg", "surrender", "disconnect", "no_response", "deck_out", "turn_limit"];
+pub const END_KINDS: &[&str] = &[
+    "lp0", "win_msg", "surrender", "disconnect", "no_response", "deck_out", "turn_limit", "incomplete",
+];
 const SOURCES: &[&str] = &["engine", "yrpx", "mycard", "stream", "converted"];
 const KINDS: &[&str] = &["full", "seat"];
 /// The app's game modes (`product`/`fast`/`random`/`stream`, the server's lobby) are real records too, so they

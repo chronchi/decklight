@@ -12,6 +12,7 @@
 // snapshot replaces all of that when the segment ends (correct by construction).
 import {artImg, esc, phHTML} from "./render/card.js";
 import {ruleShort} from "./glossary.js";
+import {t} from "./lib/i18n.js";
 
 // Scene lengths at 1x (ms). 2x halves them; "instant" plays nothing.
 export const DUR = {
@@ -22,16 +23,15 @@ export const DUR = {
   attack: 750, battle: 1150, damage: 800, lp: 450, confirm: 950,
 };
 
-const HOW = {
-  normal: "Normal Summon", tribute: "Tribute Summon", special: "Special Summon", fusion: "Fusion Summon",
-  synchro: "Synchro Summon", xyz: "Xyz Summon", link: "Link Summon", ritual: "Ritual Summon",
-  pendulum: "Pendulum Summon", flip: "Flip Summon",
-};
-const MOVE_LABEL = {destroyed: "Destroyed", banished: "Banished", added: "Added to hand", returned: "Returned",
-  set: "Set", sent: "Sent to the GY"};
+// Summon kinds and move reasons are enums on the wire; the cue scenes and the spoken lines name them
+// with ICU `select` messages, so no English word is glued to another here.
+const HOW = ["normal", "tribute", "special", "fusion", "synchro", "xyz", "link", "ritual", "pendulum", "flip"];
+const MOVE_KEYS = {destroyed: "render.move.destroyed", banished: "render.move.banished", added: "render.move.added",
+  returned: "render.move.returned", set: "render.move.set", sent: "render.move.sent"};
+// The engine's cue phases are English data (`Draw`, `Main 1`); the early ones are merged into the turn banner.
 const EARLY = new Set(["Draw", "Standby", "Main 1"]);
-const PHASE_NAME = {Battle: "Battle Phase", "Main 2": "Main Phase 2", End: "End Phase",
-  Draw: "Draw Phase", Standby: "Standby Phase", "Main 1": "Main Phase 1"};
+const PHASE_KEYS = {Battle: "render.cue.phase_battle", "Main 2": "render.cue.phase_main2", End: "render.cue.phase_end",
+  Draw: "render.cue.phase_draw", Standby: "render.cue.phase_standby", "Main 1": "render.cue.phase_main1"};
 const FIELD = new Set(["mzone", "szone", "field", "overlay"]);
 
 // ---------- planning (pure: cues -> steps) ----------
@@ -223,61 +223,93 @@ export function planDurations(cues, baseChain) {
 // Pure so a test can check the words without the animation DOM.
 export function confirmCaption(cards) {
   const names = (cards || []).filter((c) => c && (c.code || c.name)).map((c) => c.name || "#" + c.code);
-  return {names, text: names.join(", "), aria: "Revealed: " + names.join(", ")};
+  const joined = names.join(", ");
+  return {names, text: joined, aria: t("render.cue.revealed", {cards: joined})};
 }
 
 // ---------- spoken lines (screen readers: the polite live region) ----------
 
 // One sentence per visible scene, e.g. "decklight activates Ash Blossom, chain 2".
+// Each line is one whole message with arguments (plan Revision 1, "Cue grammar"): a translator never
+// sees two pieces of a sentence apart, and a card name is always an argument.
 export function stepText(step, names) {
   // names: [you, opp] for replays; a room passes [null, opp] (you stay "you", the opponent gets a name).
   const opp = (names && names[1]) || "decklight";
   const second = !names || !names[0];
-  const you = second ? "You" : names[0];
+  const myName = second ? "" : names[0];
   const mine = (r) => r && r.owner === "me";
-  const who = (r) => (mine(r) ? you : opp);
-  const cname = (r) => (r && r.name) || "a face-down card";
+  const cardName = (r) => (r && r.name) || t("render.cue.face_down");
+  // "your X" only when the reader is "you"; the item words are one message each, joined as a list.
   const list = (rs) => {
-    const ns = (rs || []).map((r) => (mine(r) && second ? "your " : "") + cname(r));
-    return ns.length > 3 ? ns.slice(0, 3).join(", ") + " and " + (ns.length - 3) + " more" : ns.join(", ");
+    const ns = (rs || []).map((r) => (mine(r) && second ? t("render.cue.item_mine", {card: cardName(r)}) : cardName(r)));
+    return ns.length > 3 ? t("render.cue.list_more", {list: ns.slice(0, 3).join(", "), n: ns.length - 3}) : ns.join(", ");
   };
   const c = step.cues[0] || {};
   switch (step.kind) {
     case "banner":
-      if (step.turn) return "Turn " + step.turn + ", " + (step.player === "me" ? (second ? "your" : you + "’s") : opp + "’s") + " turn";
-      return PHASE_NAME[step.phase] || step.phase || "";
+      if (step.turn) {
+        const owner = step.player === "me"
+          ? (second ? t("render.cue.owner_your") : t("render.cue.owner_named", {name: myName}))
+          : t("render.cue.owner_named", {name: opp});
+        return t("render.cue.turn", {n: step.turn, owner});
+      }
+      return PHASE_KEYS[step.phase] ? t(PHASE_KEYS[step.phase]) : (step.phase || "");
     case "draw": {
       const n = step.cues.reduce((a, x) => a + (x.count || 1), 0);
-      return (c.player === "me" ? (second ? "You draw " : you + " draws ") : opp + " draws ") + n + (n === 1 ? " card" : " cards");
+      const youSide = c.player === "me";
+      return t("render.cue.draw", {
+        who: youSide ? (second ? "you" : "named") : "opp",
+        name: youSide ? myName : opp, n,
+      });
     }
-    case "moves":
-      return (MOVE_LABEL[step.reason] || "Moved") + ": " + list(step.cues.map((x) => x.card));
+    case "moves": {
+      const reason = MOVE_KEYS[step.reason] ? step.reason : "other";
+      return t("render.cue.moves", {move: reason, cards: list(step.cues.map((x) => x.card))});
+    }
     case "summon":
-      return who(c.card) + ", " + (HOW[step.how] || "Summon") + ": " + list(step.cues.map((x) => x.card));
+      return t("render.cue.summon", {
+        who: mine(c.card) ? (second ? t("render.board.you") : myName) : opp,
+        how: HOW.includes(step.how) ? step.how : "other",
+        cards: list(step.cues.map((x) => x.card)),
+      });
     case "activate":
-      return (mine(c.card) && second ? "You activate " : who(c.card) + " activates ") + cname(c.card) + ", chain " + step.link;
+      return t("render.cue.activate", {
+        who: mine(c.card) && second ? "you" : "named",
+        name: mine(c.card) ? myName : opp, card: cardName(c.card), n: step.link,
+      });
     case "solve":
-      return "Chain " + step.link + " resolves";
+      return t("render.cue.solve", {n: step.link});
     case "negate":
-      return "Chain " + step.link + (step.disabled ? ", effect negated: " : ", activation negated: ") + cname(step.card) +
-        (step.by && step.by.name && (!step.card || step.by.name !== step.card.name) ? ", by " + step.by.name : "");
+      const by = step.by && step.by.name && (!step.card || step.by.name !== step.card.name) ? step.by.name : "";
+      return t("render.cue.negate_spoken", {
+        n: step.link,
+        what: t(step.disabled ? "render.cue.effect_negated_lc" : "render.cue.activation_negated_lc"),
+        card: cardName(step.card),
+        hasBy: by ? "yes" : "",
+        byName: by,
+      });
     case "target":
-      return (c.source ? cname(c.source) + " targets " : "Targets ") + list(c.cards);
+      return c.source
+        ? t("render.cue.targets_named", {source: cardName(c.source), cards: list(c.cards)})
+        : t("render.cue.targets", {cards: list(c.cards)});
     case "attack": {
       const a = c.t === "battle" ? battleRef(c.attacker) : c.attacker;
       const tg = c.t === "battle" ? battleRef(c.target) : c.target;
-      return cname(a) + (tg ? " attacks " + cname(tg) : " attacks directly");
+      return tg ? t("render.cue.attacks", {attacker: cardName(a), target: cardName(tg)})
+        : t("render.cue.attacks_direct", {attacker: cardName(a)});
     }
     case "lp": {
-      const p = c.player === "me" ? (second ? "you" : you) : opp;
-      const tail = typeof c.lp_after === "number" ? ", " + c.lp_after + " LP left" : "";
-      if (c.t === "damage") return (c.player === "me" && second ? "You take " : p + " takes ") + c.amount + " damage" + tail;
-      if (c.t === "pay") return (c.player === "me" && second ? "You pay " : p + " pays ") + c.amount + " LP" + tail;
-      if (c.t === "recover") return (c.player === "me" && second ? "You gain " : p + " gains ") + c.amount + " LP" + tail;
-      return typeof c.lp === "number" ? p + ": " + c.lp + " LP" : "";
+      const youSide = c.player === "me";
+      const whoArg = youSide ? (second ? "you" : "named") : "opp";
+      const nameArg = youSide ? myName : opp;
+      const tail = typeof c.lp_after === "number" ? "yes" : "no";
+      if (c.t === "damage") return t("render.cue.damage", {who: whoArg, name: nameArg, n: c.amount, tail, lp: c.lp_after});
+      if (c.t === "pay") return t("render.cue.pay", {who: whoArg, name: nameArg, n: c.amount, tail, lp: c.lp_after});
+      if (c.t === "recover") return t("render.cue.gain", {who: whoArg, name: nameArg, n: c.amount, tail, lp: c.lp_after});
+      return typeof c.lp === "number" ? t("render.cue.lp", {name: youSide ? (second ? "you" : myName) : opp, n: c.lp}) : "";
     }
     case "confirm":
-      return "Revealed: " + list(c.cards);
+      return t("render.cue.revealed", {cards: list(c.cards)});
     default:
       return "";
   }
@@ -285,29 +317,39 @@ export function stepText(step, names) {
 
 // ---------- "what happened" lines (recap) ----------
 
-const nm = (r) => (r && r.name) || "a card";
+const nm = (r) => (r && r.name) || t("render.cue.a_card");
 export function recapItem(c, neg) {
   const opp = (r) => r && r.owner === "opp";
   switch (c.t) {
     case "activate":
-      return {text: (opp(c.card) ? "Activated " : "You activated ") + nm(c.card), sub: c.effect || "", card: c.card};
+      return {text: t("render.recap.activate", {who: opp(c.card) ? "opp" : "you", card: nm(c.card)}), sub: c.effect || "", card: c.card};
     case "summon":
-      return opp(c.card) ? {text: (HOW[c.how] || "Summon").replace(" Summon", " Summoned") + " " + nm(c.card), card: c.card} : null;
+      return opp(c.card)
+        ? {text: t("render.recap.summon", {how: HOW.includes(c.how) ? c.how : "other", card: nm(c.card)}), card: c.card}
+        : null;
     case "move":
-      if (c.reason === "set" && opp(c.card)) return {text: c.card && c.card.code ? "Set " + nm(c.card) : "Set a card", card: c.card};
-      if (c.reason === "destroyed") return {text: (opp(c.card) ? "" : "Your ") + nm(c.card) + " was destroyed", card: c.card};
-      if (c.reason === "banished" && !opp(c.card)) return {text: "Your " + nm(c.card) + " was banished", card: c.card};
-      if ((c.reason === "summon" || c.reason === "spsummon") && opp(c.card)) return {text: "Summoned " + nm(c.card), card: c.card};
+      if (c.reason === "set" && opp(c.card)) {
+        return {text: c.card && c.card.code ? t("render.recap.set", {card: nm(c.card)}) : t("render.recap.set_a_card"), card: c.card};
+      }
+      if (c.reason === "destroyed") return {text: t("render.recap.destroyed", {card: nm(c.card)}), card: c.card};
+      if (c.reason === "banished" && !opp(c.card)) return {text: t("render.recap.banished", {card: nm(c.card)}), card: c.card};
+      if ((c.reason === "summon" || c.reason === "spsummon") && opp(c.card)) {
+        return {text: t("render.recap.summoned", {card: nm(c.card)}), card: c.card};
+      }
       return null;
     case "attack":
-      return {text: nm(c.attacker) + (c.target ? " attacked " + nm(c.target) : " attacked directly"), card: c.attacker};
+      return {text: c.target
+        ? t("render.recap.attacked", {attacker: nm(c.attacker), target: nm(c.target)})
+        : t("render.recap.attacked_direct", {attacker: nm(c.attacker)}), card: c.attacker};
     case "damage":
-      return c.player === "me" ? {text: "You took " + c.amount + " damage", card: null} : null;
+      return c.player === "me" ? {text: t("render.recap.damage", {n: c.amount}), card: null} : null;
     case "chain_negated":
     case "chain_disabled": {
       const nmd = neg && neg.card && neg.card.name;
-      const text = (nmd ? nmd : "Chain " + c.link) + (c.t === "chain_disabled" ? "’s effect was negated" : " was negated");
-      return {text, sub: neg && neg.by && neg.by.name ? "by " + neg.by.name : "", card: neg && neg.card, neg: true};
+      const text = nmd
+        ? t(c.t === "chain_disabled" ? "render.recap.effect_negated" : "render.recap.negated", {card: nmd})
+        : t(c.t === "chain_disabled" ? "render.recap.effect_negated_chain" : "render.recap.negated_chain", {n: c.link});
+      return {text, sub: neg && neg.by && neg.by.name ? t("render.recap.by", {name: neg.by.name}) : "", card: neg && neg.card, neg: true};
     }
     default:
       return null;
@@ -617,7 +659,13 @@ export function createCuePlayer(opts) {
   const nameOf = (who) => {
     const n = opts.names ? opts.names() : null;
     if (who === "opp") return (n && n[1]) || "decklight";
-    return (n && n[0]) || "You";
+    return (n && n[0]) || t("render.board.you");
+  };
+  // C13/C14: whether "you" is said in the second person is the role in `names` (index 0 is null
+  // in a replay/room), never the English word "You" coming back from a name lookup.
+  const secondPerson = () => {
+    const n = opts.names ? opts.names() : null;
+    return !n || !n[0];
   };
 
   function dimAt(step, t) {
@@ -644,10 +692,11 @@ export function createCuePlayer(opts) {
       if (step.turn != null) {
         const who = step.player === "opp" ? "opp" : "me";
         const n = nameOf(who);
-        text = "Turn " + step.turn + ' <i>·</i> ' + esc(who === "me" && n === "You" ? "Your turn" : n);
+        // One message, "Turn 3 · Your turn" / "Turn 3 · Kai"; the name is an argument.
+        text = esc(t("render.cue.banner_turn", {n: step.turn, who: who === "me" && secondPerson() ? t("render.cue.your_turn") : n}));
         cls = who;
       } else {
-        text = esc(PHASE_NAME[step.phase] || step.phase || "");
+        text = esc(PHASE_KEYS[step.phase] ? t(PHASE_KEYS[step.phase]) : (step.phase || ""));
         cls = "phase";
       }
       el.classList.add(cls);
@@ -709,12 +758,12 @@ export function createCuePlayer(opts) {
         return {c, el, from, to, toField, delay: i * 60};
       });
       let label = null;
-      const lt = MOVE_LABEL[reason];
+      const lt = MOVE_KEYS[reason];
       if (lt && items.length) {
         const it0 = items[0];
         const anchor = reason === "added" ? it0.to : it0.from;
         const own = (it0.c.card || {}).owner === "opp" ? "opp" : "me";
-        label = div(stage, "cue-label " + own, esc(lt) + (items.length > 1 ? " ×" + items.length : ""));
+        label = div(stage, "cue-label " + own, esc(t("render.cue.move_label", {move: reason, n: items.length})));
         const above = anchor.y > 120;
         label.style.left = (anchor.x + anchor.w / 2) + "px";
         label.style.top = (above ? anchor.y - 22 : anchor.y + anchor.h + 6) + "px";
@@ -762,7 +811,7 @@ export function createCuePlayer(opts) {
       });
       const it0 = items[0];
       const own = sideCls(it0 && it0.ref);
-      const label = div(stage, "cue-label sum " + own, esc(HOW[step.how] || "Summon"));
+      const label = div(stage, "cue-label sum " + own, esc(t("render.cue.summon_label", {how: HOW.includes(step.how) ? step.how : "other"})));
       if (it0) {
         const z0 = it0.ref.zone;
         const above = z0 ? (z0.side !== "opp" || (z0.loc === "mzone" && z0.seq >= 5)) : true;
@@ -807,8 +856,10 @@ export function createCuePlayer(opts) {
       box.appendChild(card);
       place(card, from);
       const txt = c.effect || (ref.code && opts.textFor ? opts.textFor(ref.code) : "") || "";
-      const kick = (who === "opp" ? esc(nameOf("opp")) + " activates" : (nameOf("me") === "You" ? "You activate" : esc(nameOf("me")) + " activates")) +
-        (step.link > 1 ? ' <i>·</i> <b>Chain ' + step.link + "</b>" : "");
+      const kick = (who === "opp" ? t("render.cue.activate_kick", {who: "other", name: esc(nameOf("opp"))})
+        : secondPerson() ? t("render.cue.activate_kick", {who: "you"})
+          : t("render.cue.activate_kick", {who: "other", name: esc(nameOf("me"))})) +
+        (step.link > 1 ? ' <i>·</i> <b>' + esc(t("render.cue.chain_badge", {n: step.link})) + "</b>" : "");
       const text = div(box, "cue-text",
         '<div class="kick">' + kick + "</div><h3>" + esc(ref.name || "") + '</h3><span class="rule"></span>' +
         (txt ? '<p>' + esc(txt) + "</p>" : ""));
@@ -871,7 +922,8 @@ export function createCuePlayer(opts) {
       const cy = a.y + Math.min(a.h, H) * 0.40;
       const box = div(stage, "cue-solve");
       const bnd = band(box, cy - ch / 2 - 58, cy + ch / 2 + 38);
-      const head = div(box, "kick", "Resolving <b>chain " + step.link + "</b>");
+      // Markup-bearing message (bold kick line); its only argument is a number, so nothing can be injected.
+      const head = div(box, "kick", t("render.cue.resolving", {n: step.link}));
       head.style.left = (a.x + a.w / 2) + "px";
       head.style.top = (cy - ch / 2 - 40) + "px";
       const cells = step.stack.map((l, i) => {
@@ -923,13 +975,14 @@ export function createCuePlayer(opts) {
       box.appendChild(el);
       place(el, r);
       const stamp = negStamp(box, r, lineW() * 1.0);
-      const what = step.disabled ? "Effect negated" : "Activation negated";
+      const what = t(step.disabled ? "render.cue.effect_negated" : "render.cue.activation_negated");
       const by = step.by && step.by.name && (!step.card || step.by.name !== step.card.name || step.by.owner !== step.card.owner)
         ? step.by : null;
+      // Markup-bearing message (bold state); its args are a number and a whole phrase from the catalog.
       const k = div(box, "kick",
-        "Chain " + step.link + ' <i>·</i> <b>' + what + "</b>" +
+        t("render.cue.negate_line", {n: step.link, what}) +
         (step.card && step.card.name ? '<span class="nm">' + esc(step.card.name) + "</span>" : "") +
-        (by ? '<span class="by">by <em>' + esc(by.name) + "</em></span>" : ""));
+        (by ? t("render.cue.by_line", {name: esc(by.name)}) : ""));
       k.style.left = (a.x + a.w / 2) + "px";
       k.style.top = (r.y + ch + 16) + "px";
       const T = step.dur;
@@ -1046,9 +1099,9 @@ export function createCuePlayer(opts) {
         const tcls = who === "opp" ? "me" : "opp";
         const win = dVal == null ? "a" : aVal > dVal ? "a" : aVal < dVal ? "d" : "";
         nums = div(stage, "cue-nums",
-          '<span class="v ' + who + (win === "a" ? " hi" : "") + '"><b>' + (aVal == null ? "?" : aVal) + "</b><i>ATK</i></span>" +
+          '<span class="v ' + who + (win === "a" ? " hi" : "") + '"><b>' + (aVal == null ? "?" : aVal) + "</b><i>" + esc(t("render.cue.atk")) + "</i></span>" +
           (dVal != null ? '<span class="sep"></span><span class="v ' + tcls + (win === "d" ? " hi" : "") + '"><b>' + dVal +
-            "</b><i>" + (defMode ? "DEF" : "ATK") + "</i></span>" : ""));
+            "</b><i>" + esc(t(defMode ? "render.cue.def" : "render.cue.atk")) + "</i></span>" : ""));
         const [mx, my] = pt(0.5);
         nums.style.left = mx + "px";
         nums.style.top = my + "px";
@@ -1127,7 +1180,7 @@ export function createCuePlayer(opts) {
       const total = n * cw + (n - 1) * 12;
       const box = div(stage, "cue-solve");
       const bnd = band(box, cy - ch / 2 - 50, cy + ch / 2 + 22);
-      const head = div(box, "kick", "Revealed");
+      const head = div(box, "kick", esc(t("render.cue.revealed_head")));
       head.style.left = (a.x + a.w / 2) + "px";
       head.style.top = (cy - ch / 2 - 34) + "px";
       const cap = capInfo.names.length ? div(box, "cue-cap", esc(capInfo.text)) : null;
@@ -1272,8 +1325,8 @@ export function createCuePlayer(opts) {
     const m = seg.msg || {};
     if (opts.pause() && seg.visible > 0 && !m.prompt && !m.result) {
       st.waiting = true;
-      hintEl.textContent = "Tap or press Enter to continue";
-      if (opts.announce) opts.announce("Paused. Press Enter to continue.");
+      hintEl.textContent = t("render.cue.tap_continue");
+      if (opts.announce) opts.announce(t("render.cue.paused"));
       hintEl.classList.add("on");
       layer.classList.add("waiting");
       return;
@@ -1416,6 +1469,8 @@ export function createCuePlayer(opts) {
     // Wait for the scene images (bounded: a missing image never stalls a video).
     waitImages(ms) {
       const imgs = [...layer.querySelectorAll("img")].filter((im) => !im.complete);
+      // A lazy image in the off-screen export player never loads (it waited the whole timeout on every new board).
+      for (const im of imgs) im.loading = "eager";
       if (!imgs.length) return Promise.resolve();
       return Promise.race([
         Promise.all(imgs.map((im) => new Promise((res) => {

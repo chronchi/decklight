@@ -91,6 +91,7 @@ struct State {
 }
 
 pub struct ArtSync {
+    assets: Option<std::sync::Weak<crate::storage_assets::Assets>>,
     pics_dir: PathBuf,
     small_base: String,
     min_free: u64,
@@ -107,17 +108,9 @@ fn valid_cached(path: &Path) -> bool {
     let Ok(meta) = fs::metadata(path) else {
         return false;
     };
-    if meta.len() < MIN_JPEG_BYTES as u64 {
-        let _ = fs::remove_file(path);
-        return false;
-    }
+    if meta.len() < MIN_JPEG_BYTES as u64 { return false; }
     let mut head = [0u8; 2];
-    let ok = fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok();
-    if !ok || head != [0xFF, 0xD8] {
-        let _ = fs::remove_file(path);
-        return false;
-    }
-    true
+    fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok() && head == [0xFF, 0xD8]
 }
 
 fn free_bytes(path: &Path) -> Option<u64> {
@@ -139,8 +132,15 @@ fn atomic_write(path: &Path, data: &[u8]) {
 
 impl ArtSync {
     pub fn start(opts: ArtSyncOptions, throttle: Arc<ImgThrottle>) -> Arc<ArtSync> {
-        let _ = fs::create_dir_all(opts.pics_dir.join("small"));
-        let _ = fs::create_dir_all(opts.pics_dir.join("full"));
+        Self::start_owned(opts, throttle, None)
+    }
+
+    pub(crate) fn start_owned(opts: ArtSyncOptions, throttle: Arc<ImgThrottle>, assets: Option<Arc<crate::storage_assets::Assets>>) -> Arc<ArtSync> {
+        let writes = assets.as_ref().is_none_or(|owner| owner.writes_art());
+        if writes {
+            let _ = fs::create_dir_all(opts.pics_dir.join("small"));
+            let _ = fs::create_dir_all(opts.pics_dir.join("full"));
+        }
 
         let mut missing: HashMap<u32, u64> = fs::read_to_string(opts.pics_dir.join("missing.json"))
             .ok()
@@ -183,6 +183,7 @@ impl ArtSync {
                 .collect()
         };
         let art = Arc::new(ArtSync {
+            assets: assets.as_ref().map(Arc::downgrade),
             pics_dir: opts.pics_dir,
             small_base: opts.small_base,
             min_free: opts.min_free,
@@ -220,6 +221,7 @@ impl ArtSync {
             (st.target.len(), st.have, st.unavailable)
         };
         println!("art-sync: {total} target codes ({have} saved, {unavailable} unavailable)");
+        if !writes { return art; }
         let a = art.clone();
         std::thread::Builder::new()
             .name("art-sync".into())
@@ -233,6 +235,12 @@ impl ArtSync {
     }
 
     fn save_missing(&self) {
+        let _lease = match &self.assets {
+            Some(assets) => match assets.upgrade().and_then(|owner| owner.lease(true).ok()) {
+                Some(lease) => Some(lease), None => return,
+            },
+            None => None,
+        };
         let map: BTreeMap<String, u64> = {
             let st = self.state.lock().unwrap();
             st.missing.iter().map(|(c, t)| (c.to_string(), *t)).collect()
@@ -242,6 +250,12 @@ impl ArtSync {
     }
 
     fn save_sync(&self) {
+        let _lease = match &self.assets {
+            Some(assets) => match assets.upgrade().and_then(|owner| owner.lease(true).ok()) {
+                Some(lease) => Some(lease), None => return,
+            },
+            None => None,
+        };
         let (allow, tokens) = {
             let st = self.state.lock().unwrap();
             (st.allow_data, st.tokens.clone())
@@ -316,6 +330,12 @@ impl ArtSync {
     }
 
     pub fn resume(&self) {
+        let _lease = match &self.assets {
+            Some(assets) => match assets.upgrade().and_then(|owner| owner.lease(true).ok()) {
+                Some(lease) => Some(lease), None => return,
+            },
+            None => None,
+        };
         let mut st = self.state.lock().unwrap();
         st.enabled = true;
         st.paused = false;
@@ -336,28 +356,29 @@ impl ArtSync {
         self.wake();
     }
 
-    /// "Delete saved art": remove both sizes and the missing list, and stay stopped until resumed.
-    pub fn delete_all(&self) {
+    pub(crate) fn sync_enabled(&self) -> bool {
+        let st = self.state.lock().unwrap();
+        st.enabled && !st.paused
+    }
+
+    pub(crate) fn refresh_disk(&self) {
         let mut st = self.state.lock().unwrap();
-        let _ = fs::remove_dir_all(self.pics_dir.join("small"));
-        let _ = fs::remove_dir_all(self.pics_dir.join("full"));
-        let _ = fs::remove_file(self.pics_dir.join("missing.json"));
-        let _ = fs::create_dir_all(self.pics_dir.join("small"));
-        let _ = fs::create_dir_all(self.pics_dir.join("full"));
-        st.missing.clear();
-        st.retry_after.clear();
-        st.remaining = st.target.clone();
-        st.have = 0;
-        st.bytes = 0;
-        st.unavailable = 0;
-        st.paused = true;
-        st.enabled = true;
-        st.state = "paused";
-        st.rate = 0.0;
+        let mut have = 0;
+        let mut bytes = 0;
+        let mut remaining = BTreeSet::new();
+        for &code in &st.target {
+            let path = self.small_path(code);
+            if valid_cached(&path) && let Ok(meta) = fs::metadata(&path) {
+                have += 1;
+                bytes += meta.len();
+            } else if !st.missing.contains_key(&code) {
+                remaining.insert(code);
+            }
+        }
+        st.have = have;
+        st.bytes = bytes;
+        st.remaining = remaining;
         self.emit(&mut st, true);
-        drop(st);
-        self.save_missing();
-        self.wake();
     }
 
     /// Codes of a duel that just started go to the front of the queue.
@@ -514,6 +535,7 @@ impl ArtSync {
             }
         };
         loop {
+            if self.assets.as_ref().is_some_and(|owner| owner.strong_count() == 0) { return; }
             let mut st = self.state.lock().unwrap();
             self.classify(&mut st);
             let wait = if st.state == "running" {
@@ -543,6 +565,12 @@ impl ArtSync {
     }
 
     fn fetch_one(&self, rt: &tokio::runtime::Runtime, code: u32) {
+        let _lease = match &self.assets {
+            Some(assets) => match assets.upgrade().and_then(|owner| owner.lease(true).ok()) {
+                Some(lease) => Some(lease), None => return,
+            },
+            None => None,
+        };
         let path = self.small_path(code);
         if valid_cached(&path) {
             let len = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
@@ -832,7 +860,9 @@ mod tests {
         art.resume();
         assert!(wait_state(&art, "done", Duration::from_secs(2)));
 
-        art.delete_all();
+        art.pause();
+        fs::remove_file(root.0.join("small/10.jpg")).unwrap();
+        art.refresh_disk();
         assert!(wait_state(&art, "paused", Duration::from_secs(2)));
         assert_eq!(art.status()["have"], 0);
         assert!(!root.0.join("small/10.jpg").exists());

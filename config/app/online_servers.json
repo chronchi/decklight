@@ -1,0 +1,61 @@
+{
+  "source": "ProjectIgnis/Distribution config/configs.json (https://raw.githubusercontent.com/ProjectIgnis/Distribution/master/config/configs.json)",
+  "fetched": "2026-12-11",
+  "servers": [
+    {
+      "id": "edopro-eu-casual",
+      "name": "EU Central (Casual)",
+      "kind": "edopro",
+      "address": "eu.projectignis.org",
+      "duelport": 7912,
+      "roomaddress": "eu.projectignis.org",
+      "roomlistport": 7923,
+      "roomlistprotocol": "http",
+      "custom": false
+    },
+    {
+      "id": "edopro-eu-competitive",
+      "name": "EU Central (Competitive)",
+      "kind": "edopro",
+      "address": "eu.projectignis.org",
+      "duelport": 7911,
+      "roomaddress": "eu.projectignis.org",
+      "roomlistport": 7922,
+      "roomlistprotocol": "http",
+      "custom": false
+    },
+    {
+      "id": "edopro-us-casual",
+      "name": "US West (Casual)",
+      "kind": "edopro",
+      "address": "us.projectignis.org",
+      "duelport": 7911,
+      "roomaddress": "us.projectignis.org",
+      "roomlistport": 7922,
+      "roomlistprotocol": "http",
+      "custom": false
+    },
+    {
+      "id": "edopro-us-competitive",
+      "name": "US West (Competitive)",
+      "kind": "edopro",
+      "address": "us.projectignis.org",
+      "duelport": 7912,
+      "roomaddress": "us.projectignis.org",
+      "roomlistport": 7923,
+      "roomlistprotocol": "http",
+      "custom": false
+    },
+    {
+      "id": "edopro-asia",
+      "name": "Asia Central (Casual/Competitive)",
+      "kind": "edopro",
+      "address": "ignis-duel.ygopro.cn",
+      "duelport": 44444,
+      "roomaddress": "ignis-room.ygopro.cn",
+      "roomlistport": 443,
+      "roomlistprotocol": "https",
+      "custom": false
+    }
+  ]
+}

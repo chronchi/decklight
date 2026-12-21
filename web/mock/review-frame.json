@@ -3,24 +3,26 @@
   "k": 1,
   "view": null,
   "options": [
-    {"index": 0, "verb": "pass", "label": "Pass", "card": null, "where": null, "effect": null},
-    {"index": 1, "verb": "activate", "label": "Activate Ash Blossom & Joyous Spring", "card": {"uid": "yh1", "code": 14558128, "name": "Ash Blossom & Joyous Spring", "faceup": true, "pos": null, "atk": 0, "def": 1800, "level": 3, "rank": 0, "link": 0, "counters": 0, "overlays": []}, "where": {"side": "you", "zone": "hand", "seq": 0}, "effect": null}
+    {"index": 0, "verb": "pass", "label": "Pass", "card": null, "where": null, "effect": null, "msg": "view.label.pass", "args": {}},
+    {"index": 1, "verb": "activate", "label": "Activate Ash Blossom & Joyous Spring", "card": {"uid": "yh1", "code": 14558128, "name": "Ash Blossom & Joyous Spring", "faceup": true, "pos": null, "atk": 0, "def": 1800, "level": 3, "rank": 0, "link": 0, "counters": 0, "overlays": []}, "where": {"side": "you", "zone": "hand", "seq": 0}, "effect": null, "msg": "view.label.activate", "args": {"card": 14558128}}
   ],
   "entry": {
     "k": 1,
     "turn": 2,
     "phase": "main1",
     "kind": "chain",
-    "mark": "Missed response",
+    "mark": "missed",
     "win_pts_lost": -9.4,
-    "your": {"label": "Pass", "card": {"code": 0, "name": null}},
-    "agent": {"label": "Activate Ash Blossom & Joyous Spring", "card": {"code": 14558128, "name": "Ash Blossom & Joyous Spring"}},
+    "your": {"label": "Pass", "card": {"code": 0, "name": null}, "msg": "view.label.pass", "args": {}},
+    "agent": {"label": "Activate Ash Blossom & Joyous Spring", "card": {"code": 14558128, "name": "Ash Blossom & Joyous Spring"}, "msg": "view.label.activate", "args": {"card": 14558128}},
     "policy_p_yours": 0.2,
     "policy_p_agent": 0.68,
     "missed_response": true,
     "auto_passed": false,
     "note": "You passed; the agent would activate Activate Ash Blossom & Joyous Spring (-9.4 pp)",
     "est_yours": 0.41,
-    "est_agent": 0.504
+    "est_agent": 0.504,
+    "note_msg": "server.review.missed_note",
+    "note_args": {"agent": {"msg": "view.label.activate", "args": {"card": 14558128}}, "pp": -9.4}
   }
 }

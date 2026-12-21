@@ -17,14 +17,39 @@ import numpy as np
 from decklight.engine import messages as M
 from decklight.engine.actions import Kind
 
-MARK_GOOD = "Good"
-MARK_INACC = "Inaccuracy"
-MARK_MIST = "Mistake"
-MARK_BLUND = "Blunder"
-MARK_MISSED = "Missed response"
+# The review mark is an enum on the wire and in the cache (i18n Phase 0 §3.1 S1/S2):
+# the client renders the word from `view.mark.*`, so a language switch needs no re-review.
+MARK_GOOD = "good"
+MARK_INACC = "inaccuracy"
+MARK_MIST = "mistake"
+MARK_BLUND = "blunder"
+MARK_MISSED = "missed"
+
+REVIEW_FORMAT = 4
+REVIEW_MODEL_VERSION = "review-estimator-2"
 
 MAX_CANDS = 5
 MAX_LOOKAHEAD = 32
+
+
+def mark_word(mark: str) -> str:
+    """The English word of a mark enum, for the model-facing Ask `review` tool (Rust `mark_word`)."""
+    return {MARK_GOOD: "Good", MARK_INACC: "Inaccuracy", MARK_MIST: "Mistake",
+            MARK_BLUND: "Blunder", MARK_MISSED: "Missed response"}.get(mark, "")
+
+
+def review_model_key() -> str:
+    """The estimator's identity for the review cache (same bytes as Rust `App::review_model_key`)."""
+    import hashlib
+
+    root = Path(__file__).resolve().parents[3]
+    h = hashlib.sha256()
+    h.update(REVIEW_MODEL_VERSION.encode())
+    for p in (root / "data" / "cache" / "onnx" / "ppoB40" / "manifest.json",
+              root / "src" / "decklight" / "web" / "winchance_calib.json"):
+        h.update(b"\x00")
+        h.update(p.read_bytes() if p.is_file() else b"missing")
+    return h.hexdigest()
 
 
 def mark_for_win_pts_lost(win_pts_lost: float) -> str:
@@ -274,6 +299,13 @@ def review_game(engine, cfg, rec, launcher, calib, *, max_steps: int = MAX_LOOKA
     fwd_ms = 0.0
     val_ms = 0.0
     for k, d in enumerate(decisions):
+        if d["auto"]:
+            # The server passed this window for the user: it is not a decision they can be
+            # marked on, so it is left out of the entries and the counts (Rust `review_game`;
+            # `k` stays the decision's original number, so entries may have gaps).
+            if progress is not None:
+                progress(k + 1, len(decisions))
+            continue
         # Rebuild the env at decision k for labels + the human obs.
         env = PyEnv(engine, cfg, auto_single=False)
         env.reset()
@@ -326,10 +358,36 @@ def review_game(engine, cfg, rec, launcher, calib, *, max_steps: int = MAX_LOOKA
         mark = MARK_MISSED if missed else mark_for_win_pts_lost(win_pts_lost)
         prompt = build_prompt(env, hs, 1)
         opt_by_idx = {o["index"]: o for o in (prompt["options"] if prompt else [])}
-        your_o = opt_by_idx.get(int(d["choice"]), {})
-        agent_o = opt_by_idx.get(agent_idx, {})
-        your_card = your_o.get("card") or {}
-        agent_card = agent_o.get("card") or {}
+
+        def slot(options: dict, index: int) -> dict:
+            """A review option: the label, its `{msg, args}` and the card (schema §3.1 S4).
+
+            The option's own pair travels with the label, so a language switch needs no re-review;
+            a missing option (no prompt) falls back to `view.label.option_fallback`.
+            """
+            o = options.get(index)
+            card = (o or {}).get("card") or {}
+            out = {
+                "label": o.get("label", f"option {index}") if o else f"option {index}",
+                "card": {"code": card.get("code", 0), "name": card.get("name")},
+            }
+            if o is not None and o.get("msg") is not None:
+                out["msg"] = o["msg"]
+                out["args"] = o.get("args") or {}
+            elif o is None:
+                out["msg"] = "view.label.option_fallback"
+                out["args"] = {"index": index}
+            return out
+
+        agent = slot(opt_by_idx, agent_idx)
+        note = note_msg = ""
+        note_args: dict = {}
+        if missed:
+            agent_label = agent.get("label", "")
+            note = f"You passed; the agent would activate {agent_label} ({win_pts_lost:+.1f} pp)"
+            note_msg = "server.review.missed_note"
+            note_args = {"agent": {"msg": agent.get("msg"), "args": agent.get("args") or {}},
+                         "pp": win_pts_lost}
         entries.append(
             {
                 "k": k,
@@ -338,24 +396,15 @@ def review_game(engine, cfg, rec, launcher, calib, *, max_steps: int = MAX_LOOKA
                 "kind": d["kind"],
                 "mark": mark,
                 "win_pts_lost": win_pts_lost,
-                "your": {
-                    "label": your_o.get("label", f"option {d['choice']}"),
-                    "card": {"code": your_card.get("code", 0), "name": your_card.get("name")},
-                },
-                "agent": {
-                    "label": agent_o.get("label", f"option {agent_idx}"),
-                    "card": {"code": agent_card.get("code", 0), "name": agent_card.get("name")},
-                },
+                "your": slot(opt_by_idx, int(d["choice"])),
+                "agent": agent,
                 "policy_p_yours": round(float(probs[int(d["choice"])]), 4),
                 "policy_p_agent": round(float(probs[agent_idx]), 4),
                 "missed_response": missed,
                 "auto_passed": bool(d["auto"]),
-                "note": (
-                    "You passed; the agent would activate "
-                    + f"{agent_o.get('label', '')} ({win_pts_lost:+.1f} pp)"
-                    if missed
-                    else ""
-                ),
+                "note": note,
+                "note_msg": note_msg,
+                "note_args": note_args,
                 "est_yours": round(human_p, 4),
                 "est_agent": round(agent_p, 4),
             }
@@ -372,6 +421,9 @@ def review_game(engine, cfg, rec, launcher, calib, *, max_steps: int = MAX_LOOKA
         "counts": counts,
         "winchance_kept": round(kept, 1),
         "missed": sum(1 for e in entries if e["missed_response"]),
+        "format": REVIEW_FORMAT,
+        "model": review_model_key(),
+        "auto_flags": True,
         "timing": {
             "seconds": round(dt, 2),
             "fwd_ms": round(fwd_ms, 1),

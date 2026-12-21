@@ -4,6 +4,7 @@
 // aliases never reach an attribute without esc().
 import MarkdownIt from "../../vendor/markdown-it/markdown-it.esm.min.mjs";
 import {esc} from "../../render/card.js";
+import {t} from "../../lib/i18n.js";
 
 export const MARKDOWN_IT_VERSION = "15.0.3";
 
@@ -61,13 +62,13 @@ md.renderer.rules.link_close = (tokens, idx, options, env) => {
 md.renderer.rules.table_open = (tokens, idx, options, env) => {
   env.akTable = (env.akTable || 0) + 1;
   env.akTableCols = 0;
-  return '<div class="ak-tablewrap" role="region" aria-label="Table, scrolls sideways" tabindex="0" data-key="ak-table-' +
+  return '<div class="ak-tablewrap" role="region" aria-label="' + t("askui.md.table") + '" tabindex="0" data-key="ak-table-' +
     env.akTable + '"><table>';
 };
 md.renderer.rules.table_close = (tokens, idx, options, env) => {
   // The mock's hint is only a true statement for a table wide enough to have more columns off screen.
   const hint = (env.akTableCols || 0) >= 3 ?
-    '<p class="ak-table-hint">Scroll or swipe the table sideways for more columns <span aria-hidden="true">→</span></p>' : "";
+    '<p class="ak-table-hint">' + t("askui.md.table_hint") + ' <span aria-hidden="true">→</span></p>' : "";
   env.akTableCols = 0;
   return "</table></div>" + hint;
 };
@@ -79,7 +80,7 @@ md.renderer.rules.th_open = (tokens, idx, options, env, self) => {
 
 // Fenced code: escaped source in a focusable horizontal scroller. No syntax highlighter.
 function codeHTML(token, lang) {
-  return '<pre class="ak-pre" tabindex="0" aria-label="Code block"><code' +
+  return '<pre class="ak-pre" tabindex="0" aria-label="' + t("askui.md.code") + '"><code' +
     (lang ? ' class="language-' + lang + '"' : "") + ">" + esc(token.content) + "</code></pre>";
 }
 md.renderer.rules.fence = (tokens, idx) => {
@@ -243,7 +244,7 @@ export function mdHTML(text, cards, live) {
 }
 
 // Answer text without the [[ ]] marks (Copy). Other Markdown syntax stays as typed, as before.
-export const plainText = (t) => String(t || "").replace(/\[\[([^\]]{1,80})\]\]/g, (_, marked) => {
+export const plainText = (text) => String(text || "").replace(/\[\[([^\]]{1,80})\]\]/g, (_, marked) => {
   const [name, alias] = marked.split("|", 2).map((part) => part.trim());
   return alias || name;
 });

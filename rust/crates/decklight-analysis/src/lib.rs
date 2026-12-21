@@ -1,9 +1,10 @@
 //! Game analysis v1 (`docs/design/analysis-v1.md`): the v2 record model, its §5 invariants and the
-//! decision table (§2), shared by `decklight-analyze`, the app's Ask tools and the corpus jobs.
+//! decision table (§2), shared by `decklight analyze`, the app's Ask tools and the corpus jobs.
 //!
 //! The Python reference is `src/decklight/analysis/{records2,table}.py`; `tests/parity.rs` proves the
 //! rebuilt tables equal the ones Python stored for every fixture.
 
+pub mod cli;
 pub mod complete;
 pub mod metrics;
 pub mod record;

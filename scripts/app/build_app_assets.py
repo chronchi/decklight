@@ -39,12 +39,16 @@ TREES = [
     ("onnx", "data/cache/onnx/ppoB40"),
     ("decks-pool", ""),  # curated: manifest + starters + every deck the phone references (see curated_decks)
     ("decks-gauntlet", "decks/gauntlet"),
+    # EDOPro's banlists: the room rows name the list and a join checks the deck against it (`online.rs`
+    # known_banlists, plan §6.7).
+    ("lflists", "config/app/lflists"),
     # The public deck prior the belief worlds draw the opponent's list from (never the human's list): the 500-list
     # unit built by `decklight catalog prior` (plan §4.2/§5.1). A `/2` card pack can override it at startup.
     ("decks-prior", "data/cache/wsp_prior/public"),
     ("primers", "data/primers/studied"),
 ]
 FILES_UNIT = "card-data"
+LOCALE_DIR = "data/cache/app/locale"  # locale/<tag>/texts.cdb, built by scripts/app/build_card_text.py (§6)
 FILES = [
     "LICENSE",
     "NOTICE",
@@ -77,6 +81,7 @@ PHASE = {
     "cardscripts": "library",
     "decks-pool": "library",
     "decks-gauntlet": "library",
+    "lflists": "library",
     "primers": "library",
     "onnx": "library",
     FILES_UNIT: "library",
@@ -101,6 +106,7 @@ REQUIRED = {
     ],
     "decks-pool": ["decks/pool"],
     "decks-gauntlet": ["decks/gauntlet"],
+    "lflists": ["config/app/lflists"],
     "decks-prior": ["data/cache/wsp_prior/public"],
     "primers": ["data/primers/studied"],
     FILES_UNIT: FILES,
@@ -118,6 +124,18 @@ def files_of(rel: str) -> list[Path]:
     if not p.is_dir():
         die(f"missing {rel}")
     return sorted(f for f in p.rglob("*") if f.is_file() and not SKIP_PARTS & set(f.relative_to(ROOT).parts))
+
+
+def locale_text_files() -> list[str]:
+    """The per-locale card-text tables (`locale/<tag>/texts.cdb`, scripts/app/build_card_text.py) to ship.
+
+    They live in a build cache, so a checkout without a run of that script has none: that is a startup with English
+    card text in a Portuguese UI, which must fail here instead of shipping half-localized (plan §6)."""
+    d = ROOT / LOCALE_DIR
+    found = sorted(p.relative_to(ROOT).as_posix() for p in d.glob("*/texts.cdb")) if d.is_dir() else []
+    if not any(f.startswith(f"{LOCALE_DIR}/pt-BR/") for f in found):
+        die(f"missing {LOCALE_DIR}/pt-BR/texts.cdb: run scripts/app/build_card_text.py --lang pt-BR")
+    return found
 
 
 PACK_MAGIC = b"DLSPACK1"
@@ -168,15 +186,18 @@ def archive_of(paths: list[Path]) -> tuple[bytes, int]:
     return archive_entries(entries)
 
 
-def check_units(units: list[tuple[str, list[Path], list[str]]]) -> None:
+def check_units(
+    units: list[tuple[str, list[Path], list[str]]], required: dict[str, list[str]] | None = None
+) -> None:
     """Every unit's phase and required paths are the ones it ships: a typo must fail the build, not the phone."""
+    required = REQUIRED if required is None else required
     names = {name for name, _, _ in units}
     if names != set(PHASE):
         die(f"units {sorted(names)} do not match the phase table {sorted(PHASE)}")
     if {PHASE[n] for n in names} != {"shell", "library", "bot"}:
         die(f"the phase table must cover shell, library and bot: {PHASE}")
     for name, _, removes in units:
-        need = REQUIRED.get(name) or die(f"unit {name} has no required paths")
+        need = required.get(name) or die(f"unit {name} has no required paths")
         for rel in need:
             if not any(rel == r or rel.startswith(r + "/") for r in removes):
                 die(f"unit {name}: required {rel} is not inside what it unpacks ({removes})")
@@ -251,6 +272,11 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(ROOT / "data/cache/app/apk"))
     ap.add_argument("--list", action="store_true", help="print the curated deck files and exit")
+    ap.add_argument(
+        "--release",
+        action="store_true",
+        help="release build: never ship config/app/pack_source.json (stock card data only)",
+    )
     a = ap.parse_args()
     out = Path(a.out)
 
@@ -292,18 +318,25 @@ def main() -> None:
             units.append((name, paths, ["third_party/CardScripts", "third_party/tsoj-belief/lua_fixes"]))
         else:
             units.append((name, [t], [t]))
+    locales = locale_text_files()
+    print(f"card-data: {len(locales)} locale text tables ({', '.join(Path(p).parts[-2] for p in locales)})")
     files: list[Path] = []
-    for f in FILES:
+    for f in FILES + locales:
         if not (ROOT / f).is_file():
             die(f"missing {f}")
         files.append(ROOT / f)
     # The card-pack update source is local to the build (a private URL, gitignored); absent = no update button.
-    shipped = FILES + [PACK_SOURCE] if (ROOT / PACK_SOURCE).is_file() else FILES
-    if shipped is not FILES:
+    # A release build ships stock card data only even when the lab pin is present. The unit always owns the pin
+    # path for removal, so an upgrade from an install that shipped the pin removes it; it is never required.
+    shipped = FILES + locales
+    if not a.release and (ROOT / PACK_SOURCE).is_file():
+        shipped = shipped + [PACK_SOURCE]
         files.append(ROOT / PACK_SOURCE)
-    print(f"pack source: {'shipped' if shipped is not FILES else 'none'}")
-    units.append((FILES_UNIT, [], shipped))
-    check_units(units)
+    print(f"pack source: {'shipped' if PACK_SOURCE in shipped else 'none'}{' (release: stock only)' if a.release else ''}")
+    removes = shipped + ([] if PACK_SOURCE in shipped else [PACK_SOURCE])
+    units.append((FILES_UNIT, [], removes))
+    required = {**REQUIRED, FILES_UNIT: FILES + locales}
+    check_units(units, required)
 
     manifest = []
     total_gz = 0
@@ -346,7 +379,7 @@ def main() -> None:
                 "entries": entries,
                 "phase": PHASE[name],
                 "remove": removes,
-                "required": REQUIRED[name],
+                "required": required[name],
             }
         )
         print(f"{name}: {entries} entries, {len(blob) / 1e6:.1f} MB gz, {PHASE[name]}, id {sha[:16]}")

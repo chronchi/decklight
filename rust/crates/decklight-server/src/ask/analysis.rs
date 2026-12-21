@@ -14,6 +14,9 @@
 
 use serde_json::{Value, json};
 
+use super::Fail;
+use crate::i18n;
+
 use decklight_analysis::record::Record;
 use decklight_analysis::{metrics, view};
 
@@ -75,12 +78,12 @@ fn compact(v: &Value) -> Value {
 }
 
 /// The record of game `id` (as `replay` takes it) and the user's seat in it.
-pub(super) fn open(app: &App, id: &str) -> Result<(Record, i64), String> {
-    let path = super::replay::record_path(app, id)?;
-    let rec = Record::load(&path).map_err(|e| format!("cannot read the saved game: {e}"))?;
+pub(super) fn open(app: &App, id: &str) -> Result<(Record, i64), Fail> {
+    let path = super::replay::record_path(app, id).map_err(super::replay::path_failure)?;
+    let rec = Record::load(&path).map_err(|e| Fail::from(format!("cannot read the saved game: {e}")))?;
     let seat = seat_of(app, &rec);
     if seat < 0 {
-        return Err("that game has no seat of yours (bot against bot); pick one of your games from the list".into());
+        return Err(Fail::from("that game has no seat of yours (bot against bot); pick one of your games from the list"));
     }
     Ok((rec, seat))
 }
@@ -105,7 +108,7 @@ fn step_arg(args: &Value) -> Result<view::Step, String> {
     let turn = args.get("turn").filter(|v| !v.is_null());
     let when = args.get("when").and_then(Value::as_str).unwrap_or("start");
     match (step, turn) {
-        (Some(_), Some(_)) => Err("give `step` or `turn`, not both".into()),
+        (Some(_), Some(_)) => Err("give `step` or `turn`, not both".to_string()),
         (Some(v), None) => {
             let k = super::host::whole(v)
                 .filter(|n| *n <= i64::MAX as u64)
@@ -122,7 +125,7 @@ fn step_arg(args: &Value) -> Result<view::Step, String> {
                 other => Err(format!("`when` must be start or end, got {other:?}")),
             }
         }
-        (None, None) => Err("give a step: `step` (a k from decisions or key_turns) or `turn` (+ `when`: start or end)".into()),
+        (None, None) => Err("give a step: `step` (a k from decisions or key_turns) or `turn` (+ `when`: start or end)".to_string()),
     }
 }
 
@@ -222,10 +225,12 @@ fn side(p: &Value, mine: bool) -> Value {
 }
 
 /// The `board` tool: the seat's board at a step, from the library's seat view.
-pub fn board(app: &App, args: &Value) -> Result<Value, String> {
+pub fn board(app: &App, args: &Value) -> Result<Value, Fail> {
     only(args, &["record", "step", "turn", "when"], "board")?;
     let id = record_arg(args, "board")?;
     let (rec, seat) = open(app, &id)?;
+    // Pin follow-up calls to the game selected even if a new game becomes "last".
+    let id = if id == "last" { rec.id.as_deref().unwrap_or(&id) } else { &id };
     let step = step_arg(args)?;
     let value = view::board(&rec, seat, step, app.analysis_ctx())?;
     let players = value["players"].as_array().cloned().unwrap_or_default();
@@ -261,7 +266,8 @@ pub fn board(app: &App, args: &Value) -> Result<Value, String> {
             "opponent": side(&theirs, false),
             "chain": capped(chain),
             "continuous": capped(continuous),
-            "note": "read from your seat: a hidden card carries no code or name",
+            "note": i18n::note_hidden_card().text,
+            "note_msg": "ask.analysis.note.hidden_card", "note_args": {},
         },
         "ref": {"record": id, "seat": seat, "step": step_ref, "steps": steps_of(&rec, seat, Some(turn))},
         "block": block("analysis_board", &id, seat, json!({"step": step_ref})),
@@ -269,10 +275,12 @@ pub fn board(app: &App, args: &Value) -> Result<Value, String> {
 }
 
 /// The `belief` tool: what the seat knows of the opponent's hand at a step.
-pub fn belief(app: &App, args: &Value) -> Result<Value, String> {
+pub fn belief(app: &App, args: &Value) -> Result<Value, Fail> {
     only(args, &["record", "step", "turn", "when"], "belief")?;
     let id = record_arg(args, "belief")?;
     let (rec, seat) = open(app, &id)?;
+    // Pin follow-up calls to the game selected even if a new game becomes "last".
+    let id = if id == "last" { rec.id.as_deref().unwrap_or(&id) } else { &id };
     let step = step_arg(args)?;
     let value = view::belief(&rec, seat, step, app.analysis_ctx())?;
     Ok(json!({
@@ -290,7 +298,7 @@ pub fn belief(app: &App, args: &Value) -> Result<Value, String> {
 
 /// The `timeline` tool: per turn in `from_turn..=to_turn` (or one `turn`), the phases, LP and public actions with
 /// their step ids. `limit` raises the row cap for a screen showing one long turn whole.
-pub fn timeline(app: &App, args: &Value) -> Result<Value, String> {
+pub fn timeline(app: &App, args: &Value) -> Result<Value, Fail> {
     only(args, &["record", "from_turn", "to_turn", "turn", "limit", "lines"], "timeline")?;
     let id = record_arg(args, "timeline")?;
     // `lines` caps each turn's lines separately (the app's Turns lane sends 0: it reads LP and `summary` only).
@@ -299,6 +307,8 @@ pub fn timeline(app: &App, args: &Value) -> Result<Value, String> {
         Some(v) => Some(super::host::whole(v).ok_or_else(|| format!("`lines` must be a whole number of lines per turn, got {v}"))? as usize),
     };
     let (rec, seat) = open(app, &id)?;
+    // Pin follow-up calls to the game selected even if a new game becomes "last".
+    let id = if id == "last" { rec.id.as_deref().unwrap_or(&id) } else { &id };
     let limit = limit_arg(args)?;
     let turns = view::timeline(&rec, seat, app.analysis_ctx())?;
     let last = turns.last().map(|t| t.turn).unwrap_or(0);
@@ -307,7 +317,7 @@ pub fn timeline(app: &App, args: &Value) -> Result<Value, String> {
         Some(v) => Some(super::host::whole(v).filter(|n| (1..=u64::MAX).contains(n)).ok_or_else(|| format!("`turn` must be a whole turn number from 1, got {v}"))? as i64),
     };
     if turn.is_some() && (args.get("from_turn").is_some_and(|v| !v.is_null()) || args.get("to_turn").is_some_and(|v| !v.is_null())) {
-        return Err("give `turn`, or `from_turn` and `to_turn`, not both".into());
+        return Err(Fail::from("give `turn`, or `from_turn` and `to_turn`, not both"));
     }
     let from = match turn {
         Some(t) => t,
@@ -324,10 +334,10 @@ pub fn timeline(app: &App, args: &Value) -> Result<Value, String> {
         },
     };
     if from > to {
-        return Err(format!("from turn {from} is after to turn {to}: pick the turns again"));
+        return Err(Fail::from(format!("from turn {from} is after to turn {to}: pick the turns again")));
     }
     if to > last {
-        return Err(format!("the game has turns 1 to {last}; turn {to} is not one of them"));
+        return Err(Fail::from(format!("the game has turns 1 to {last}; turn {to} is not one of them")));
     }
     let mut steps: Vec<Value> = Vec::new();
     let rows: Vec<Value> = turns
@@ -357,7 +367,7 @@ pub fn timeline(app: &App, args: &Value) -> Result<Value, String> {
         })
         .collect();
     if rows.is_empty() {
-        return Err(format!("turns {from} to {to} carry no lines; the game has turns 1 to {last}"));
+        return Err(Fail::from(format!("turns {from} to {to} carry no lines; the game has turns 1 to {last}")));
     }
     Ok(json!({
         "summary": {"record": id, "seat": seat, "from_turn": from, "to_turn": to, "turns": capped_n(rows, limit)},
@@ -369,10 +379,12 @@ pub fn timeline(app: &App, args: &Value) -> Result<Value, String> {
 /// The `decisions` tool: the seat's decisions with every option labelled (`view::decisions`). `limit` caps the
 /// decisions (the model's 20 by default, a screen's turn count up to 2000); `options_limit` caps each decision's
 /// options (20 by default, up to 2000 so a screen can show every one).
-pub fn decisions(app: &App, args: &Value) -> Result<Value, String> {
+pub fn decisions(app: &App, args: &Value) -> Result<Value, Fail> {
     only(args, &["record", "turn", "step", "limit", "options_limit"], "decisions")?;
     let id = record_arg(args, "decisions")?;
     let (rec, seat) = open(app, &id)?;
+    // Pin follow-up calls to the game selected even if a new game becomes "last".
+    let id = if id == "last" { rec.id.as_deref().unwrap_or(&id) } else { &id };
     let limit = limit_arg(args)?;
     let options_limit = limit_arg_named(args, "options_limit")?;
     let (turn, step) = if args["turn"].is_null() && args["step"].is_null() {
@@ -381,7 +393,7 @@ pub fn decisions(app: &App, args: &Value) -> Result<Value, String> {
         match step_arg(args)? {
             view::Step::K(k) => {
                 let row = rec.table.iter().find(|r| r.k == k && r.seat == seat)
-                    .ok_or_else(|| format!("seat {seat} has no decision at step {k}; use one of its step IDs from key_turns or decisions"))?;
+                    .ok_or_else(|| i18n::ask_analysis_no_step(seat, k))?;
                 (Some(row.turn), Some(k))
             }
             view::Step::TurnStart(t) | view::Step::TurnEnd(t) => (Some(t), None),
@@ -395,8 +407,8 @@ pub fn decisions(app: &App, args: &Value) -> Result<Value, String> {
     let out: Vec<Value> = rows.iter().map(|r| decision_json(r, options_limit)).collect();
     if out.is_empty() {
         return Err(match turn {
-            Some(t) => format!("seat {seat} has no decisions on turn {t}"),
-            None => format!("seat {seat} has no decisions in this game"),
+            Some(t) => i18n::ask_analysis_no_turn(seat, t).into(),
+            None => i18n::ask_analysis_no_game(seat).into(),
         });
     }
     Ok(json!({
@@ -434,10 +446,12 @@ fn decision_json(r: &view::DecisionRow, options_limit: usize) -> Value {
 }
 
 /// The `game_metrics` tool: the T1 metrics of §3 for the game, read from the user's seat.
-pub fn game_metrics(app: &App, args: &Value) -> Result<Value, String> {
+pub fn game_metrics(app: &App, args: &Value) -> Result<Value, Fail> {
     only(args, &["record"], "game_metrics")?;
     let id = record_arg(args, "game_metrics")?;
     let (rec, seat) = open(app, &id)?;
+    // Pin follow-up calls to the game selected even if a new game becomes "last".
+    let id = if id == "last" { rec.id.as_deref().unwrap_or(&id) } else { &id };
     let m = metrics::all_metrics(&rec);
     let t1_end = view::t1_end_board(&rec, seat, app.analysis_ctx())?;
     let lp = view::lp_lost_own_turn(&rec, seat, app.analysis_ctx())?;
@@ -450,7 +464,8 @@ pub fn game_metrics(app: &App, args: &Value) -> Result<Value, String> {
             "metrics": compact(&value),
             "t1_end_board": compact(&t1_end),
             "lp_lost_own_turn": compact(&lp),
-            "note": "step ids are (turn, seat, k); a row with valid false is shown, never judged",
+            "note": i18n::note_step_ids().text,
+            "note_msg": "ask.analysis.note.step_ids", "note_args": {},
         },
         "ref": {"record": id, "seat": seat, "steps": capped(steps)},
         "block": block("analysis_metrics", &id, seat, json!({})),
@@ -482,7 +497,7 @@ fn collect_steps(v: &Value, out: &mut Vec<Value>) {
 }
 
 /// The `key_turns` tool: the five key-turn criteria for the user's seat, each hit with its step ids.
-pub fn key_turns(app: &App, args: &Value) -> Result<Value, String> {
+pub fn key_turns(app: &App, args: &Value) -> Result<Value, Fail> {
     only(args, &["record"], "key_turns")?;
     let id = record_arg(args, "key_turns")?;
     let (rec, seat) = open(app, &id)?;
@@ -490,7 +505,7 @@ pub fn key_turns(app: &App, args: &Value) -> Result<Value, String> {
     let id = if id == "last" { rec.id.as_deref().unwrap_or(&id) } else { &id };
     let kt = match metrics::key_turns(&rec, seat) {
         metrics::Seat::Value(v) => v,
-        metrics::Seat::Refused(r) => return Err(format!("{}; {}", r.refused, r.action)),
+        metrics::Seat::Refused(r) => return Err(Fail::from(format!("{}; {}", r.refused, r.action))),
     };
     let steps: Vec<Value> = kt.hits.iter().flat_map(|h| h.steps.iter()).map(step_json).collect();
     Ok(json!({
@@ -502,7 +517,8 @@ pub fn key_turns(app: &App, args: &Value) -> Result<Value, String> {
                 "note": h.note,
             })).collect()),
             "invalid_steps": capped(kt.invalid_steps.iter().map(step_json).collect()),
-            "note": "criteria: 1 answered board, 2 activation spent early, 3 first own-turn LP loss, 4 plays left, 5 not judgeable",
+            "note": i18n::note_criteria().text,
+            "note_msg": "ask.analysis.note.criteria", "note_args": {},
         },
         "ref": {"record": id, "seat": seat, "steps": capped(steps)},
         "block": block("analysis_key_turns", id, seat, json!({})),
@@ -514,15 +530,18 @@ pub const TOOLS: [&str; 7] = ["board", "belief", "timeline", "decisions", "game_
 
 /// `ask_data {what: "analysis", args: {record, tool, ...}}`: the same function as the Ask tool named by `tool`, so
 /// the analysis page and the model read one JSON. `step_choice` is the page's own read: the Watch frame for a step.
-pub fn route(app: &App, args: &Value) -> Result<Value, String> {
+pub fn route(app: &App, args: &Value) -> Result<Value, Fail> {
+    if args["record"] == "last" {
+        return Err(crate::i18n::storage_text("server.storage.analysis_unlinked").into());
+    }
     let tool = args["tool"]
         .as_str()
         .filter(|s| !s.trim().is_empty())
-        .ok_or_else(|| format!("`tool` is required: one of {}", TOOLS.join(", ")))?;
+        .ok_or_else(|| Fail::from(format!("`tool` is required: one of {}", TOOLS.join(", "))))?;
     // The tool's own arguments, without the name (each tool refuses an argument it does not know).
     let rest = match args.as_object() {
         Some(o) => Value::Object(o.iter().filter(|(k, _)| k.as_str() != "tool").map(|(k, v)| (k.clone(), v.clone())).collect()),
-        None => return Err(format!("give the tool and its arguments: {tool} takes a record and its own arguments")),
+        None => return Err(Fail::from(format!("give the tool and its arguments: {tool} takes a record and its own arguments"))),
     };
     match tool {
         "board" => board(app, &rest),
@@ -532,14 +551,14 @@ pub fn route(app: &App, args: &Value) -> Result<Value, String> {
         "game_metrics" => game_metrics(app, &rest),
         "key_turns" => key_turns(app, &rest),
         "step_choice" => step_choice(app, &rest),
-        other => Err(format!("unknown analysis tool {other:?}: use one of {}", TOOLS.join(", "))),
+        other => Err(Fail::from(format!("unknown analysis tool {other:?}: use one of {}", TOOLS.join(", ")))),
     }
 }
 
 /// `step_choice`: the Watch `choice` that opens a step id (its `k` indexes the record's responses). `games:watch`
 /// replays every response of both seats and emits a frame per pick, so the frame at step `k` is the picks of the
 /// earlier responses whatever seat the step belongs to; the same sum works for the user's and the opponent's steps.
-pub fn step_choice(app: &App, args: &Value) -> Result<Value, String> {
+pub fn step_choice(app: &App, args: &Value) -> Result<Value, Fail> {
     only(args, &["record", "k"], "step_choice")?;
     let id = record_arg(args, "step_choice")?;
     let (rec, _seat) = open(app, &id)?;
@@ -548,14 +567,19 @@ pub fn step_choice(app: &App, args: &Value) -> Result<Value, String> {
         .filter(|v| !v.is_null())
         .and_then(super::host::whole)
         .filter(|n| *n <= i64::MAX as u64)
-        .ok_or("`k` is required: the `k` of an analysis step id from key_turns, decisions or game_metrics")? as i64;
+        .ok_or(Fail::from("`k` is required: the `k` of an analysis step id from key_turns, decisions or game_metrics"))? as i64;
     let row = rec
         .table
         .iter()
         .find(|r| r.k == k)
-        .ok_or_else(|| format!("the game has no step {k}: use a step id from key_turns, decisions or game_metrics"))?;
-    // The Watch frame at response k comes after every pick of the responses before it (both seats' picks).
-    let choice: i64 = rec.responses.iter().take(k as usize).map(|r| r.opt.as_ref().map_or(0, Vec::len) as i64).sum();
+        .ok_or_else(|| Fail::from(format!("the game has no step {k}: use a step id from key_turns, decisions or game_metrics")))?;
+    // The Watch frame at response k comes after every pick of the responses before it (both seats' picks). A seat
+    // record carries one frame per response of its viewer, so its `choice` is the response index itself.
+    let choice: i64 = if rec.kind == "seat" {
+        k
+    } else {
+        rec.responses.iter().take(k as usize).map(|r| r.opt.as_ref().map_or(0, Vec::len) as i64).sum()
+    };
     Ok(json!({"tool": "step_choice", "record": id, "k": k, "turn": row.turn, "choice": choice}))
 }
 
@@ -661,7 +685,8 @@ mod tests {
         assert_eq!(turns.len(), 1);
         assert_eq!(turns[0]["turn"], 1);
         assert!(turns[0]["lines"].as_array().is_some_and(|l| !l.is_empty()));
-        let line = turns[0]["summary"].as_str().unwrap();
+        // The summary is the analysis crate's structure: the English `text` beside its parts (P0-3/N1).
+        let line = turns[0]["summary"]["text"].as_str().unwrap();
         assert!(line.ends_with('.') && !line.contains("a hidden card"), "{line}");
         assert_steps(&rec, &t["ref"]["steps"]);
         let e = timeline(&app, &json!({"record": "sample-1", "from_turn": 3, "to_turn": 2})).unwrap_err();

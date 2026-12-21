@@ -49,7 +49,8 @@ class DownloadJob : JobService() {
     params = p
     kind = p.extras.getString("kind", DOWNLOADS) ?: DOWNLOADS
     channel(this)
-    show(p, JSONObject().put("title", if (kind == ANSWER) "" else "a download").put("state", "starting"))
+    val title = if (kind == ANSWER) "" else getString(R.string.notif_download_default)
+    show(p, JSONObject().put("title", title).put("state", "starting"))
     if (kind == DOWNLOADS) watchNetwork()
     val t = object : Runnable {
       override fun run() {
@@ -148,15 +149,23 @@ class DownloadJob : JobService() {
 
     private fun channel(c: Context) {
       val nm = c.getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-      nm.createNotificationChannel(NotificationChannel(CHANNEL, "Downloads", NotificationManager.IMPORTANCE_LOW).apply {
-        description = "Card art and on-device models downloading in the background"
-      })
-      nm.createNotificationChannel(NotificationChannel(ANSWERING, "Answering", NotificationManager.IMPORTANCE_LOW).apply {
-        description = "Ask answering with the app in the background"
-      })
-      nm.createNotificationChannel(NotificationChannel(ANSWERS, "Answers", NotificationManager.IMPORTANCE_DEFAULT).apply {
-        description = "An Ask answer is ready (or failed) while the app was in the background"
-      })
+      // Strings, not literals: the channel keeps the name it was created with for this install, so the locale in
+      // effect at the first job after an update is the one the user sees (Android never renames a channel).
+      nm.createNotificationChannel(
+        NotificationChannel(
+          CHANNEL, c.getString(R.string.channel_downloads), NotificationManager.IMPORTANCE_LOW
+        ).apply { description = c.getString(R.string.channel_downloads_desc) }
+      )
+      nm.createNotificationChannel(
+        NotificationChannel(
+          ANSWERING, c.getString(R.string.channel_answering), NotificationManager.IMPORTANCE_LOW
+        ).apply { description = c.getString(R.string.channel_answering_desc) }
+      )
+      nm.createNotificationChannel(
+        NotificationChannel(
+          ANSWERS, c.getString(R.string.channel_answers), NotificationManager.IMPORTANCE_DEFAULT
+        ).apply { description = c.getString(R.string.channel_answers_desc) }
+      )
     }
 
     private fun openApp(c: Context) = PendingIntent.getActivity(
@@ -167,8 +176,8 @@ class DownloadJob : JobService() {
     private fun answering(c: Context, s: JSONObject): Notification =
       Notification.Builder(c, ANSWERING)
         .setSmallIcon(android.R.drawable.stat_notify_chat)
-        .setContentTitle("Answering")
-        .setContentText(s.optString("title").ifEmpty { "Your question" })
+        .setContentTitle(c.getString(R.string.notif_answering))
+        .setContentText(s.optString("title").ifEmpty { c.getString(R.string.notif_question_placeholder) })
         .setProgress(0, 0, true)
         .setOngoing(true)
         .setOnlyAlertOnce(true)
@@ -185,7 +194,9 @@ class DownloadJob : JobService() {
       val ok = d.optBoolean("ok", false)
       val n = Notification.Builder(c, ANSWERS)
         .setSmallIcon(android.R.drawable.stat_notify_chat)
-        .setContentTitle(if (ok) "Answer ready" else "The answer failed: open Ask to see why and try again")
+        .setContentTitle(
+          if (ok) c.getString(R.string.notif_answer_ready) else c.getString(R.string.notif_answer_failed)
+        )
         .setContentText(d.optString("title"))
         .setAutoCancel(true)
         .setContentIntent(openApp(c))
@@ -194,20 +205,20 @@ class DownloadJob : JobService() {
     }
 
     private fun notification(c: Context, s: JSONObject): Notification {
-      val title = s.optString("title", "a download")
+      val title = s.optString("title", c.getString(R.string.notif_download_default))
       val bytes = s.optLong("bytes", 0)
       val total = s.optLong("total", 0)
       val gb = { b: Long -> "%.1f".format(b / 1e9) }
       val text = when (s.optString("state")) {
-        "waiting_wifi" -> "Waiting for Wi-Fi · ${gb(bytes)} of ${gb(total)} GB"
-        "starting" -> "Starting…"
-        else -> "${gb(bytes)} of ${gb(total)} GB"
+        "waiting_wifi" -> c.getString(R.string.notif_waiting_wifi, gb(bytes), gb(total))
+        "starting" -> c.getString(R.string.notif_starting)
+        else -> c.getString(R.string.notif_progress, gb(bytes), gb(total))
       }
       val open = openApp(c)
       val pct = if (total > 0) (bytes * 100 / total).toInt() else 0
       return Notification.Builder(c, CHANNEL)
         .setSmallIcon(android.R.drawable.stat_sys_download)
-        .setContentTitle("Downloading $title")
+        .setContentTitle(c.getString(R.string.notif_downloading, title))
         .setContentText(text)
         .setProgress(100, pct, total <= 0)
         .setOngoing(true)
@@ -232,11 +243,11 @@ class DownloadJob : JobService() {
         // Before Android 14 there are no user-initiated jobs: a plain job, which the system may run later or stop
         // sooner; the download still runs while the app is open.
         if (Build.VERSION.SDK_INT >= 34) b.setUserInitiated(true)
-        if (js.schedule(b.build()) == JobScheduler.RESULT_SUCCESS) "" else "Android refused the background job"
+        if (js.schedule(b.build()) == JobScheduler.RESULT_SUCCESS) "" else a.getString(R.string.job_refused)
       }
     } catch (e: Exception) {
       Log.w("decklight", "download job", e)
-      "Android refused the background job: ${e.message ?: e.javaClass.simpleName}"
+      a.getString(R.string.job_refused_detail, e.message ?: e.javaClass.simpleName)
     }
   }
 

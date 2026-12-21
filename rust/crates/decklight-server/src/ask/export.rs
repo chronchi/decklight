@@ -7,16 +7,18 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use base64::Engine as _;
 use serde_json::{Value, json};
 
+use super::Fail;
 use super::replay::{self, Game};
+use crate::i18n;
 use crate::server::App;
 
 /// The most games one export takes (Select all can tick hundreds; one share holds a few dozen files at most).
 const MAX_GAMES: usize = 50;
 
-fn turn_arg(args: &Value, key: &str) -> Result<Option<i32>, String> {
+fn turn_arg(args: &Value, key: &str) -> Result<Option<i32>, Fail> {
     match &args[key] {
         Value::Null => Ok(None),
-        v => v.as_u64().filter(|&t| t >= 1).map(|t| Some(t as i32)).ok_or_else(|| format!("`{key}` must be a turn number from 1")),
+        v => v.as_u64().filter(|&t| t >= 1).map(|t| Some(t as i32)).ok_or_else(|| format!("`{key}` must be a turn number from 1").into()),
     }
 }
 
@@ -28,21 +30,19 @@ fn file_name(base: &str, ext: &str) -> String {
     format!("{}.{ext}", if clean.is_empty() { "game" } else { clean })
 }
 
-pub(super) fn title_of(g: &Game) -> String {
-    title(g)
+/// The same title as English + `{msg, args}` (A16/A25): the frame carries the Text object.
+pub(super) fn title_text(h: &Value) -> decklight_view::English {
+    let you = h["your_deck"].as_str().map(str::to_string).unwrap_or_else(|| i18n::export_fallbacks("you").text);
+    let them = h["opponent_deck"].as_str().map(str::to_string).unwrap_or_else(|| i18n::export_fallbacks("them").text);
+    i18n::export_title(&you, &them)
 }
 
-pub(super) fn day_of(g: &Game) -> String {
-    day(g)
+pub(super) fn day_of(when: &Value) -> String {
+    when.as_str().unwrap_or("").chars().take(10).collect()
 }
 
-fn title(g: &Game) -> String {
-    let h = g.header();
-    format!("{} vs {}", h["your_deck"].as_str().unwrap_or("Your deck"), h["opponent_deck"].as_str().unwrap_or("opponent"))
-}
-
-fn day(g: &Game) -> String {
-    g.rec["created"].as_str().unwrap_or("").chars().take(10).collect()
+fn title(h: &Value) -> String {
+    title_text(h).text
 }
 
 fn part(from: Option<i32>, to: Option<i32>, last: i32) -> String {
@@ -56,18 +56,24 @@ fn part(from: Option<i32>, to: Option<i32>, last: i32) -> String {
 /// The two duelists' names in core order: the decks' names, marked when both play the same deck.
 fn names(g: &Game) -> [String; 2] {
     let decks = g.rec["decks"].as_array().cloned().unwrap_or_default();
-    let name = |s: usize| decks.get(s).and_then(|d| d["name"].as_str()).unwrap_or("Duelist").to_string();
+    let name = |s: usize| {
+        decks
+            .get(s)
+            .and_then(|d| d["name"].as_str())
+            .map(str::to_string)
+            .unwrap_or_else(|| i18n::export_fallbacks("duelist").text)
+    };
     let (a, b) = (name(0), name(1));
     if a != b {
         return [a, b];
     }
-    let tag = |s: usize| if s as i32 == g.me { "(you)" } else { "(opp)" };
+    let tag = |s: usize| i18n::export_seat_tag(if s as i32 == g.me { "you" } else { "opp" }).text;
     [format!("{} {}", a.chars().take(13).collect::<String>(), tag(0)), format!("{} {}", b.chars().take(13).collect::<String>(), tag(1))]
 }
 
 /// The responses an EDOPro replay keeps: all of them, the ones up to the end of `to_turn`, or the ones up to the
 /// `upto_choice`-th choice of the app (a play of the sequence).
-fn cut(app: &App, g: &Game, to_turn: Option<i32>, upto_choice: Option<u64>) -> Result<Option<usize>, String> {
+fn cut(app: &App, g: &Game, to_turn: Option<i32>, upto_choice: Option<u64>) -> Result<Option<usize>, Fail> {
     let responses = g.rec["responses"].as_array().cloned().unwrap_or_default();
     if let Some(c) = upto_choice {
         let mut seen = 0u64;
@@ -81,7 +87,8 @@ fn cut(app: &App, g: &Game, to_turn: Option<i32>, upto_choice: Option<u64>) -> R
     }
     let Some(t) = to_turn else { return Ok(None) };
     let raw: Vec<Vec<u8>> = responses.iter().map(|r| hex(r["r"].as_str().unwrap_or(""))).collect();
-    let out = decklight_edopro::record::replay_responses(app.engine, &g.rec, &raw).map_err(|e| format!("this game cannot be replayed: {e}"))?;
+    let out = decklight_edopro::record::replay_responses(app.engine, &g.rec, &raw)
+        .map_err(|e| Fail::from(format!("this game cannot be replayed: {e}")))?;
     Ok(out.turns.iter().position(|&x| x > t))
 }
 
@@ -89,43 +96,57 @@ fn hex(s: &str) -> Vec<u8> {
     (0..s.len() / 2).filter_map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).ok()).collect()
 }
 
+/// The English a line is exported as today (the locale comes with the catalogs; `ask/export.rs` is its one owner).
+fn english(text: &decklight_view::English) -> String {
+    text.text.clone()
+}
+
 /// One game's plays as text, turns `from..=to`, from the user's side of the table (the opponent's hand stays hidden).
-fn text_of(g: &Game, from: Option<i32>, to: Option<i32>) -> String {
-    let h = g.header();
-    let mut out = format!(
-        "{} · {} · {} turns · you went {} · {}\n",
-        title(g),
+/// A full record's replay and a seat record's folded stream share it: both give the same header, turn log and final LP.
+fn text_of(
+    h: &Value, turns: &[replay::TurnLog], final_lp: (i64, i64), from: Option<i32>, to: Option<i32>,
+) -> String {
+    // Every line is built by the catalog constructor and exported as its English for now; the export brief swaps
+    // `english(...)` for the request's locale (A13-A15 keep the English frozen until then).
+    let you = h["your_deck"].as_str().map(str::to_string).unwrap_or_else(|| i18n::export_fallbacks("you").text);
+    let them = h["opponent_deck"].as_str().map(str::to_string).unwrap_or_else(|| i18n::export_fallbacks("them").text);
+    let mut out = english(&i18n::export_header(
+        &you,
+        &them,
         h["result"].as_str().unwrap_or(""),
-        h["turns"],
+        h["turns"].clone(),
         h["you_went"].as_str().unwrap_or("?"),
-        day(g)
-    );
-    for t in g.turns.iter().filter(|t| from.is_none_or(|f| t.turn >= f) && to.is_none_or(|x| t.turn <= x)) {
-        out += &format!("\nTurn {} · {} · LP you {} · opponent {}\n", t.turn, if t.yours { "your turn" } else { "opponent's turn" }, t.lp.0, t.lp.1);
+        &day_of(&h["when"]),
+    ));
+    for t in turns.iter().filter(|t| from.is_none_or(|f| t.turn >= f) && to.is_none_or(|x| t.turn <= x)) {
+        out += &format!("\n{}\n", english(&i18n::export_turn(t.turn as i64, t.yours, t.lp.0, t.lp.1)));
         for e in &t.events {
             out += &format!("  {e}\n");
         }
     }
-    if to.is_none_or(|x| x >= g.turns.last().map_or(0, |t| t.turn)) {
-        out += &format!("\nEnd: {} · LP you {} · opponent {}\n", h["result"].as_str().unwrap_or(""), g.final_lp.0, g.final_lp.1);
+    if to.is_none_or(|x| x >= turns.last().map_or(0, |t| t.turn)) {
+        out += &format!(
+            "\n{}\n",
+            english(&i18n::export_end(h["result"].as_str().unwrap_or(""), final_lp.0, final_lp.1))
+        );
     }
     out
 }
 
 /// `args`: `ids` (games), `as` ("yrp" or "txt"), optional `from_turn`/`to_turn`, optional `upto_choice` (EDOPro
 /// replay up to a play). Result: `files` [{name, mime, data (base64)}], and `text` for a text export.
-pub fn export(app: &App, args: &Value, cancel: &AtomicBool) -> Result<Value, String> {
+pub fn export(app: &App, args: &Value, cancel: &AtomicBool) -> Result<Value, Fail> {
     let ids: Vec<String> = args["ids"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
     if ids.is_empty() {
-        return Err("no game to export: open a game or tick some in Select".into());
+        return Err(i18n::export_no_game().into());
     }
     if ids.len() > MAX_GAMES {
-        return Err(format!("{} games ticked: export at most {MAX_GAMES} at a time", ids.len()));
+        return Err(i18n::export_too_many(ids.len(), MAX_GAMES).into());
     }
     let (from, to) = (turn_arg(args, "from_turn")?, turn_arg(args, "to_turn")?);
     if let (Some(a), Some(b)) = (from, to) {
         if a > b {
-            return Err(format!("from turn {a} is after to turn {b}: pick the turns again"));
+            return Err(i18n::export_turn_order(a, b).into());
         }
     }
     let upto_choice = args["upto_choice"].as_u64();
@@ -135,23 +156,42 @@ pub fn export(app: &App, args: &Value, cancel: &AtomicBool) -> Result<Value, Str
     let mut texts = Vec::new();
     for id in &ids {
         if cancel.load(Ordering::Relaxed) {
-            return Err("stopped".into());
+            return Err(i18n::export_stopped().into());
         }
-        let g = replay::open(app, id, cancel).map_err(|e| if ids.len() > 1 { format!("game {id}: {e}") } else { e })?;
-        let last = g.turns.last().map_or(1, |t| t.turn);
-        let name = format!("{} {}{}", title(&g), day(&g), part(from, to, last));
-        match format {
-            "yrp" => {
-                let upto = cut(app, &g, to, upto_choice)?;
+        let opened = replay::open_any(app, id, cancel, false, false)
+            .map_err(replay::linked_game_error)
+            .map_err(|e| if ids.len() > 1 { Fail::from(i18n::export_game(id, &e)) } else { replay::path_failure(e) })?;
+        let h = match &opened {
+            replay::Opened::Full(g) => g.header(),
+            replay::Opened::Seat(s) => s.header(),
+        };
+        let turns: &[replay::TurnLog] = match &opened {
+            replay::Opened::Full(g) => &g.turns,
+            replay::Opened::Seat(s) => &s.turns,
+        };
+        let last = turns.last().map_or(1, |t| t.turn);
+        let name = format!("{} {}{}", title(&h), day_of(&h["when"]), part(from, to, last));
+        match (&opened, format) {
+            (replay::Opened::Full(g), "yrp") => {
+                let upto = cut(app, g, to, upto_choice)?;
                 let ts = chrono::DateTime::parse_from_rfc3339(g.rec["created"].as_str().unwrap_or(""))
                     .map(|d| d.timestamp().max(0) as u64)
                     .unwrap_or(0);
-                let data = decklight_edopro::yrp::record_to_yrpx(app.engine, &app.root, &g.rec, names(&g), upto, ts)
-                    .map_err(|e| format!("could not make the EDOPro replay of {}: {e}", title(&g)))?;
+                let data = decklight_edopro::yrp::record_to_yrpx(app.engine, &app.root, &g.rec, names(g), upto, ts)
+                    .map_err(|e| Fail::from(i18n::export_replay_failed(&title(&h), &e)))?;
                 files.push(json!({"name": file_name(&name, "yrpX"), "mime": "application/octet-stream", "data": b64(&data)}));
             }
-            "txt" => texts.push((name, text_of(&g, from, to))),
-            other => return Err(format!("cannot export as {other:?}: pick EDOPro replay or Text (video, GIF and image are made on the phone)")),
+            // A seat record has no engine replay to write: the .yrpX file needs a full record's seed state and both
+            // seats' choices (plan §8.2; the sheet does not offer the format, and a direct call says why).
+            (replay::Opened::Seat(_), "yrp") => return Err(i18n::export_seat_replay().into()),
+            (_, "txt") => {
+                let final_lp = match &opened {
+                    replay::Opened::Full(g) => g.final_lp,
+                    replay::Opened::Seat(s) => s.final_lp,
+                };
+                texts.push((name, text_of(&h, turns, final_lp, from, to)));
+            }
+            (_, other) => return Err(i18n::export_bad_format(other).into()),
         }
     }
     // Two games of the same decks on the same day share a name: number them, or one file replaces the other.
@@ -228,9 +268,9 @@ mod tests {
         assert_eq!(both["files"][0]["name"], "2 games.txt");
 
         // Fail loud with what to do.
-        assert!(export(&app, &json!({"ids": [], "as": "yrp"}), &no).unwrap_err().contains("tick"));
-        assert!(export(&app, &json!({"ids": [id], "as": "mp4"}), &no).unwrap_err().contains("made on the phone"));
-        assert!(export(&app, &json!({"ids": [id], "as": "txt", "from_turn": 3, "to_turn": 2}), &no).unwrap_err().contains("pick the turns again"));
+        assert!(export(&app, &json!({"ids": [], "as": "yrp"}), &no).unwrap_err().text().contains("tick"));
+        assert!(export(&app, &json!({"ids": [id], "as": "mp4"}), &no).unwrap_err().text().contains("made on the phone"));
+        assert!(export(&app, &json!({"ids": [id], "as": "txt", "from_turn": 3, "to_turn": 2}), &no).unwrap_err().text().contains("pick the turns again"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

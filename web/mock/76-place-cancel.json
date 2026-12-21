@@ -371,7 +371,9 @@
      "side": "you",
      "zone": "mzone",
      "seq": 0
-    }
+    },
+    "msg": "view.zone.mzone",
+    "args": {"side": "you", "zone": "mzone", "seq": 0, "col": 1, "slot": null}
    },
    {
     "index": 1,
@@ -382,7 +384,9 @@
      "side": "you",
      "zone": "mzone",
      "seq": 1
-    }
+    },
+    "msg": "view.zone.mzone",
+    "args": {"side": "you", "zone": "mzone", "seq": 1, "col": 2, "slot": null}
    },
    {
     "index": 2,
@@ -393,7 +397,9 @@
      "side": "you",
      "zone": "mzone",
      "seq": 2
-    }
+    },
+    "msg": "view.zone.mzone",
+    "args": {"side": "you", "zone": "mzone", "seq": 2, "col": 3, "slot": null}
    },
    {
     "index": 3,
@@ -404,7 +410,9 @@
      "side": "you",
      "zone": "szone",
      "seq": 0
-    }
+    },
+    "msg": "view.zone.szone",
+    "args": {"side": "you", "zone": "szone", "seq": 0, "col": 1, "slot": null}
    },
    {
     "index": 4,
@@ -415,18 +423,24 @@
      "side": "you",
      "zone": "szone",
      "seq": 1
-    }
+    },
+    "msg": "view.zone.szone",
+    "args": {"side": "you", "zone": "szone", "seq": 1, "col": 2, "slot": null}
    },
    {
     "index": 5,
     "verb": "cancel",
     "label": "Cancel",
     "card": null,
-    "where": null
+    "where": null,
+    "msg": "view.label.cancel",
+    "args": {}
    }
   ],
   "min": 0,
-  "max": 0
+  "max": 0,
+  "msg": "view.prompt.place_card",
+  "args": {"card": 49721684}
  },
  "log": [
   {
@@ -439,7 +453,7 @@
   {
    "n": 2,
    "actor": "you",
-   "text": "Normal Summoned Mitsurugi no Mikoto, Saji",
+   "text": "Normal Summons Mitsurugi no Mikoto, Saji",
    "card": {
     "uid": "ym1",
     "code": 18176525,
@@ -454,14 +468,18 @@
     "counters": 0,
     "overlays": []
    },
-   "kind": "summon"
+   "kind": "summon",
+   "msg": "view.say.summon",
+   "args": {"card": 18176525}
   },
   {
    "n": 3,
    "actor": "bot",
-   "text": "sets a card",
+   "text": "Sets a monster",
    "card": null,
-   "kind": "mset"
+   "kind": "mset",
+   "msg": "view.hidden.mset",
+   "args": {}
   }
  ],
  "thinking": null,

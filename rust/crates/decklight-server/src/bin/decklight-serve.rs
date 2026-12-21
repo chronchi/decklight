@@ -51,6 +51,8 @@ async fn main() {
                 c.product_budget_s = val().parse().unwrap_or_else(|_| die("--search-budget"))
             }
             "--packs-dir" => c.packs_dir = PathBuf::from(val()),
+            // The release ships stock card data only: never read `config/app/pack_source.json` or mount a pack.
+            "--stock-cards" => c.stock_cards = true,
             "--root" => c.root = PathBuf::from(val()),
             // The Android app reads the engine's scripts from `CardScripts.pack` (its directory is replaced at the
             // Bot stage); this switch lets the laptop compare transcripts against that source.
@@ -64,7 +66,7 @@ async fn main() {
                      [--onnx D] [--records D] [--pics-dir D] [--ask-dir D] [--fixed-seed N] [--test-opponent stream] \
                      [--replay-threads N] [--ort-threads N] [--s1-table P] [--opp-deck-prior DIR[,DIR]] \
                      [--belief-timeout S] [--belief-stop-first-fail 0|1] [--search-budget S] [--packs-dir D] \
-                     [--scripts-pack] [--staged] [--stage-delay cards:1,bot:5]"
+                     [--stock-cards] [--scripts-pack] [--staged] [--stage-delay cards:1,bot:5]"
                 );
                 return;
             }

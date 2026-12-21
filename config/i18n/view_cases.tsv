@@ -1,0 +1,164 @@
+key	args	en
+view.hidden.activate	{}	Activates a face-down card
+view.hidden.attack	{}	Attacks with a hidden monster
+view.hidden.effect_no	{}	Declines a hidden effect
+view.hidden.effect_yes	{}	Uses a hidden effect
+view.hidden.mset	{}	Sets a monster
+view.hidden.option	{}	Chooses an effect
+view.hidden.other	{}	Makes a hidden move
+view.hidden.place	{}	Chooses a zone
+view.hidden.position	{}	Chooses a position
+view.hidden.repos	{}	Changes a monster's position
+view.hidden.select	{}	Selects a card
+view.hidden.spsummon	{}	Special summons a monster
+view.hidden.sset	{}	Sets a spell/trap
+view.hidden.summon	{}	Summons a monster
+view.label.activate	{"card":100}	Activate #100
+view.label.attack	{"card":101}	Attack with #101
+view.label.cancel	{}	Cancel
+view.label.card_zone	{"card":101,"zone":"mzone"}	#101 (mzone)
+view.label.change_position	{"card":100}	Change #100's position
+view.label.declare_code	{"code":"0x1f"}	Declare (0x1f)
+view.label.declare_number	{"n":1}	Declare 1
+view.label.declare_number	{"n":2}	Declare 2
+view.label.declare_number	{"n":3}	Declare 3
+view.label.decline	{"card":100}	No — decline #100
+view.label.decline	{"card":101}	No — decline #101
+view.label.direct_attack	{"card":101}	Direct attack with #101
+view.label.done	{}	Done
+view.label.dont_chain	{}	Don't chain
+view.label.end_turn	{}	End the turn
+view.label.kind	{"kind":"rps","card":100}	rps #100
+view.label.no	{}	No
+view.label.normal_summon	{"card":100}	Normal Summon #100
+view.label.option	{"n":1}	Option 1
+view.label.option	{"n":2}	Option 2
+view.label.option_fallback	{"index":4}	Option 4
+view.label.pass	{}	Pass
+view.label.pos_attack	{}	Attack Position
+view.label.pos_choose	{}	Choose a position
+view.label.pos_defense	{}	Defense Position
+view.label.pos_fd_attack	{}	Face-down Attack
+view.label.pos_fd_defense	{}	Face-down Defense
+view.label.put_next	{"card":100}	Put #100 next
+view.label.put_next	{"card":101}	Put #101 next
+view.label.remove_counter	{}	Remove a counter
+view.label.remove_from	{"card":100}	Remove from #100
+view.label.remove_from	{"card":101}	Remove from #101
+view.label.select_face_down	{}	Select a face-down card
+view.label.set_monster	{"card":100}	Set #100 (monster)
+view.label.set_spell	{"card":100}	Set #100
+view.label.special_summon	{"card":100}	Special Summon #100
+view.label.to_battle	{}	Go to Battle Phase
+view.label.to_main2	{}	Go to Main Phase 2
+view.label.unselect	{}	Unselect
+view.label.unselect_card	{"card":100}	Unselect #100
+view.label.yes	{}	Yes
+view.label.yes_card	{"card":100}	Yes — use #100
+view.label.yes_card	{"card":101}	Yes — use #101
+view.phase.short.battle	{}	Battle
+view.phase.short.draw	{}	Draw
+view.phase.short.end	{}	End
+view.phase.short.main1	{}	Main 1
+view.phase.short.main2	{}	Main 2
+view.phase.short.standby	{}	Standby
+view.prompt.announce	{}	Make your declaration
+view.prompt.announce_card	{}	Declare a card
+view.prompt.battle	{}	Battle Phase — choose your attack
+view.prompt.card	{}	Select the card(s)
+view.prompt.card_pick_one	{"prompt":{"msg":"view.prompt.card","args":{}}}	Select the card(s) (pick 1)
+view.prompt.card_pick_range	{"prompt":{"msg":"view.prompt.card","args":{}},"min":2,"max":3}	Select the card(s) (pick 2–3)
+view.prompt.chain	{"who":"opponent","said":{"msg":"view.say.activate","args":{"card":100}}}	Opponent: Activates #100. Chain?
+view.prompt.chain_plain	{}	Respond to the chain?
+view.prompt.choose	{}	Choose
+view.prompt.effectyn	{"card":100}	Use #100's effect?
+view.prompt.effectyn_in	{"card":100,"zone":"banished"}	Use #100's effect in the banishment?
+view.prompt.effectyn_in	{"card":100,"zone":"deck"}	Use #100's effect in the Deck?
+view.prompt.effectyn_in	{"card":100,"zone":"extra"}	Use #100's effect in the Extra Deck?
+view.prompt.effectyn_in	{"card":100,"zone":"hand"}	Use #100's effect in the hand?
+view.prompt.effectyn_in	{"card":100,"zone":"overlay"}	Use #100's effect in the Xyz Materials?
+view.prompt.effectyn_in	{"card":100,"zone":"szone"}	Use #100's effect in the Spell & Trap Zone?
+view.prompt.effectyn_in	{"card":101,"zone":"mzone"}	Use #101's effect in the Monster Zone?
+view.prompt.effectyn_in	{"card":102,"zone":"gy"}	Use #102's effect in the GY?
+view.prompt.idle	{"phase":"battle"}	Your move — Battle Phase
+view.prompt.idle	{"phase":"draw"}	Your move — Draw Phase
+view.prompt.idle	{"phase":"end"}	Your move — End Phase
+view.prompt.idle	{"phase":"main1"}	Your move — Main Phase 1
+view.prompt.idle	{"phase":"main2"}	Your move — Main Phase 2
+view.prompt.idle	{"phase":"standby"}	Your move — Standby Phase
+view.prompt.option	{}	Choose one of the effect's options
+view.prompt.place	{}	Choose a zone
+view.prompt.position	{}	Choose a battle position
+view.prompt.sort	{}	Order the cards
+view.prompt.yesno	{}	Answer yes or no
+view.say.activate	{"card":100}	Activates #100
+view.say.attack	{"card":100}	Attacks with #100
+view.say.cancel	{}	Cancels
+view.say.choose	{"card":100}	Chooses #100
+view.say.declare_attribute	{}	Declares the attribute
+view.say.declare_card	{"card":0}	Declares the card
+view.say.declare_card	{"card":100}	Declares the card #100
+view.say.declare_number	{}	Declares the number
+view.say.declare_type	{}	Declares the type
+view.say.effect_no	{"card":100}	Declines the effect of #100
+view.say.effect_yes	{"card":100}	Uses the effect of #100
+view.say.end_turn	{}	Ends the turn
+view.say.finish	{}	Finishes the selection
+view.say.mset	{"card":100}	Sets a monster #100
+view.say.order	{"card":100}	Orders #100
+view.say.pass	{}	Passes
+view.say.place	{"card":100}	Places #100
+view.say.place_anonymous	{}	Chooses a zone
+view.say.plays	{"card":100}	Plays #100
+view.say.position_for	{"card":100}	Chooses position for #100
+view.say.remove_counters	{"card":100}	Removes counters from #100
+view.say.repos	{"card":100}	Changes the position of #100
+view.say.rock_paper_scissors	{}	Plays rock-paper-scissors
+view.say.select	{"card":100}	Selects #100
+view.say.spsummon	{"card":100}	Special Summons #100
+view.say.sset	{"card":100}	Sets a spell/trap #100
+view.say.summon	{"card":100}	Normal Summons #100
+view.say.to_battle	{}	Enters the Battle Phase
+view.say.to_main2	{}	Goes to Main Phase 2
+view.say.unselect	{"card":100}	Unselects #100
+view.stats.bot_attack	{"card":200}	Bot attacked with #200
+view.stats.by	{"card":100}	by #100
+view.stats.chart_now	{}	now
+view.stats.chart_turn	{"n":1}	T1
+view.stats.damage_bot	{"n":1100}	Bot took 1100 damage
+view.stats.damage_sub	{"n":1100}	1100 damage
+view.stats.damage_sub	{"n":1200}	1200 damage
+view.stats.damage_taken	{"n":1300}	You took 1300 damage
+view.stats.join	{"a":{"msg":"view.stats.by","args":{"card":100}},"b":{"msg":"view.stats.winchance_span","args":{"a":50,"b":55}}}	by #100 · you were 50%, then 55%
+view.stats.negated	{"card":100}	#100 was negated
+view.stats.negated_activation	{}	activation negated
+view.stats.negated_anon	{}	A card was negated
+view.stats.negated_bot	{"card":200}	Bot's #200 was negated
+view.stats.negated_bot_anon	{}	Bot's card was negated
+view.stats.negated_effect	{}	effect negated
+view.stats.negated_you	{"card":100}	Your #100 was negated
+view.stats.negated_you_anon	{}	Your card was negated
+view.stats.winchance_span	{"a":55,"b":61}	you were 55%, then 61%
+view.stats.wipe_bot	{"n":3}	Bot lost 3 cards from the field
+view.stats.wipe_you	{"n":3}	You lost 3 cards from the field
+view.stats.your_attack	{"card":101}	Your #101 attacked
+view.zone.emz	{"side":"opp","zone":"emz","seq":null,"col":null,"slot":"left"}	Extra Monster Zone (left)
+view.zone.emz	{"side":"opp","zone":"emz","seq":null,"col":null,"slot":"right"}	Extra Monster Zone (right)
+view.zone.emz	{"side":"you","zone":"emz","seq":null,"col":null,"slot":"left"}	Extra Monster Zone (left)
+view.zone.emz	{"side":"you","zone":"emz","seq":null,"col":null,"slot":"right"}	Extra Monster Zone (right)
+view.zone.field	{"side":"opp","zone":"field","seq":null,"col":null,"slot":null}	Opponent's Field Zone
+view.zone.field	{"side":"you","zone":"field","seq":null,"col":null,"slot":null}	Your Field Zone
+view.zone.mzone	{"side":"opp","zone":"mzone","seq":0,"col":5,"slot":null}	Opponent's Monster Zone 5
+view.zone.mzone	{"side":"opp","zone":"mzone","seq":2,"col":3,"slot":null}	Opponent's Monster Zone 3
+view.zone.mzone	{"side":"opp","zone":"mzone","seq":4,"col":1,"slot":null}	Opponent's Monster Zone 1
+view.zone.mzone	{"side":"you","zone":"mzone","seq":0,"col":1,"slot":null}	Your Monster Zone 1
+view.zone.mzone	{"side":"you","zone":"mzone","seq":2,"col":3,"slot":null}	Your Monster Zone 3
+view.zone.mzone	{"side":"you","zone":"mzone","seq":4,"col":5,"slot":null}	Your Monster Zone 5
+view.zone.pendulum	{"side":"opp","zone":"pendulum","seq":null,"col":null,"slot":"left"}	Opponent's Pendulum Zone (left)
+view.zone.pendulum	{"side":"opp","zone":"pendulum","seq":null,"col":null,"slot":"right"}	Opponent's Pendulum Zone (right)
+view.zone.pendulum	{"side":"you","zone":"pendulum","seq":null,"col":null,"slot":"left"}	Your Pendulum Zone (left)
+view.zone.pendulum	{"side":"you","zone":"pendulum","seq":null,"col":null,"slot":"right"}	Your Pendulum Zone (right)
+view.zone.szone	{"side":"opp","zone":"szone","seq":0,"col":5,"slot":null}	Opponent's Spell & Trap Zone 5
+view.zone.szone	{"side":"opp","zone":"szone","seq":4,"col":1,"slot":null}	Opponent's Spell & Trap Zone 1
+view.zone.szone	{"side":"you","zone":"szone","seq":0,"col":1,"slot":null}	Your Spell & Trap Zone 1
+view.zone.szone	{"side":"you","zone":"szone","seq":4,"col":5,"slot":null}	Your Spell & Trap Zone 5

@@ -352,7 +352,7 @@
    {
     "index": 0,
     "verb": "activate",
-    "label": "Activate Mitsurugi no Mikoto, Aramasa",
+    "label": "Activate Mitsurugi no Mikoto, Aramasa (\"You can Tribute this card; add 1 'Mitsurugi' monster from your Deck to your hand.\")",
     "card": {
      "uid": "yh2",
      "code": 40543231,
@@ -372,35 +372,45 @@
      "zone": "hand",
      "seq": 1
     },
-    "effect": "You can Tribute this card; add 1 'Mitsurugi' monster from your Deck to your hand."
+    "effect": "You can Tribute this card; add 1 'Mitsurugi' monster from your Deck to your hand.",
+    "msg": "view.label.activate_effect",
+    "args": {"card": 40543231, "effect": "You can Tribute this card; add 1 'Mitsurugi' monster from your Deck to your hand."}
    },
    {
     "index": 1,
     "verb": "pass",
-    "label": "Pass (do not respond)",
+    "label": "Pass",
     "card": null,
     "where": null,
-    "effect": null
+    "effect": null,
+    "msg": "view.label.pass",
+    "args": {}
    },
    {
     "index": 2,
     "verb": "to_battle",
-    "label": "Battle",
+    "label": "Go to Battle Phase",
     "card": null,
     "where": null,
-    "effect": null
+    "effect": null,
+    "msg": "view.label.to_battle",
+    "args": {}
    },
    {
     "index": 3,
     "verb": "end_turn",
-    "label": "End turn",
+    "label": "End the turn",
     "card": null,
     "where": null,
-    "effect": null
+    "effect": null,
+    "msg": "view.label.end_turn",
+    "args": {}
    }
   ],
   "min": 0,
-  "max": 0
+  "max": 0,
+  "msg": "view.prompt.idle",
+  "args": {"phase": "main1"}
  },
  "log": [
   {
@@ -413,7 +423,7 @@
   {
    "n": 2,
    "actor": "you",
-   "text": "Normal Summoned Mitsurugi no Mikoto, Saji",
+   "text": "Normal Summons Mitsurugi no Mikoto, Saji",
    "card": {
     "uid": "ym1",
     "code": 18176525,
@@ -428,14 +438,18 @@
     "counters": 0,
     "overlays": []
    },
-   "kind": "summon"
+   "kind": "summon",
+   "msg": "view.say.summon",
+   "args": {"card": 18176525}
   },
   {
    "n": 3,
    "actor": "bot",
-   "text": "sets a card",
+   "text": "Sets a monster",
    "card": null,
-   "kind": "mset"
+   "kind": "mset",
+   "msg": "view.hidden.mset",
+   "args": {}
   }
  ],
  "thinking": null,

@@ -1,4 +1,5 @@
 // Deck model and legality. Pure ES module: no DOM.
+import {t} from "./i18n.js";
 
 export const FORMATS = {
   standard: { name: 'Standard', main: [40, 60], extra: [0, 15], side: [0, 15], copies: 3, banlist: null },
@@ -34,10 +35,10 @@ function resolveFormat(format) {
   return format ?? FORMATS.standard;
 }
 
-function countProblem(label, n, range) {
+function countProblem(key, label, n, range) {
   const [min, max] = range;
-  if (n < min) return { kind: `${label.toLowerCase()}_count`, text: `${label} ${n}/${min} · ${min - n} more` };
-  if (n > max) return { kind: `${label.toLowerCase()}_count`, text: `${label} ${n}/${max} · ${n - max} too many` };
+  if (n < min) return { kind: `${key}_count`, text: t('app.deck.under', {label, n, min, more: min - n}) };
+  if (n > max) return { kind: `${key}_count`, text: t('app.deck.over', {label, n, max, over: n - max}) };
   return null;
 }
 
@@ -49,12 +50,12 @@ export function validate(deck, format, { nameOf = (code) => String(code), aliasO
   const fmt = resolveFormat(format);
   const n = counts(deck);
   const problems = [];
-  for (const [label, key] of [
-    ['Main', 'main'],
-    ['Extra', 'extra'],
-    ['Side', 'side'],
+  for (const [key, label] of [
+    ['main', t('app.deck.main')],
+    ['extra', t('app.deck.extra')],
+    ['side', t('app.deck.side')],
   ]) {
-    const p = countProblem(label, n[key], fmt[key]);
+    const p = countProblem(key, label, n[key], fmt[key]);
     if (p) problems.push(p);
   }
 
@@ -76,7 +77,7 @@ export function validate(deck, format, { nameOf = (code) => String(code), aliasO
     if (group.count > fmt.copies) {
       problems.push({
         kind: 'copies',
-        text: `${fmt.copies} copies max: ${nameOf(group.minCode)} ×${group.count}`,
+        text: t('app.deck.copies', {n: fmt.copies, card: nameOf(group.minCode), count: group.count}),
         codes: [group.minCode],
       });
     }
@@ -86,19 +87,19 @@ export function validate(deck, format, { nameOf = (code) => String(code), aliasO
   if (banlist) {
     for (const code of banlist.forbidden ?? []) {
       if ((groups.get(aliasOf(code))?.count ?? 0) > 0) {
-        problems.push({ kind: 'banlist', text: `Forbidden: ${nameOf(code)}`, codes: [code] });
+        problems.push({ kind: 'banlist', text: t('app.deck.forbidden', {card: nameOf(code)}), codes: [code] });
       }
     }
     for (const code of banlist.limited ?? []) {
       const used = groups.get(aliasOf(code))?.count ?? 0;
       if (used > 1) {
-        problems.push({ kind: 'banlist', text: `Limited (1): ${nameOf(code)} ×${used}`, codes: [code] });
+        problems.push({ kind: 'banlist', text: t('app.deck.limited', {card: nameOf(code), used}), codes: [code] });
       }
     }
     for (const code of banlist.semi ?? []) {
       const used = groups.get(aliasOf(code))?.count ?? 0;
       if (used > 2) {
-        problems.push({ kind: 'banlist', text: `Semi-limited (2): ${nameOf(code)} ×${used}`, codes: [code] });
+        problems.push({ kind: 'banlist', text: t('app.deck.semi', {card: nameOf(code), used}), codes: [code] });
       }
     }
   }

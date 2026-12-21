@@ -285,7 +285,11 @@ impl DescribeState {
 
     /// Start (or resume) the download. A second call while running is a no-op. The sink receives status
     /// frames at most every 500 ms and once at the end.
-    pub fn start(self: &Arc<Self>, sink: Arc<dyn Fn(Value) + Send + Sync>) -> Result<(), String> {
+    pub(crate) fn start(
+        self: &Arc<Self>,
+        lease: crate::storage_assets::Lease,
+        sink: Arc<dyn Fn(Value) + Send + Sync>,
+    ) -> Result<(), String> {
         if self.installed() || self.is_downloading() {
             return Ok(());
         }
@@ -307,6 +311,8 @@ impl DescribeState {
             if let Err(e) = &result {
                 *st.error.lock().unwrap() = Some(e.clone());
             }
+            // All writes are finished. Release the storage lease before reporting idle.
+            drop(lease);
             st.downloading.store(false, Ordering::SeqCst);
             st.refresh_bytes();
             sink(st.status());
@@ -346,20 +352,10 @@ impl DescribeState {
         self.cancel.store(true, Ordering::SeqCst);
     }
 
-    pub fn remove(&self) {
-        self.cancel();
-        // Let a running download notice the cancel and close its .part before the directory goes (up to 5 s).
-        for _ in 0..50 {
-            if !self.downloading.load(Ordering::SeqCst) {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        let _ = std::fs::remove_dir_all(&self.dir);
-        self.bytes.store(0, Ordering::SeqCst);
-        *self.error.lock().unwrap() = None;
-    }
+
 }
+
+pub(crate) const MODEL_ID: &str = "qwen3-embed-0.6b-fp16";
 
 const ENCODER_IDLE: Duration = Duration::from_secs(180);
 
@@ -431,6 +427,10 @@ impl Describe {
         let v = enc.encode(text, 512)?;
         *used = Instant::now();
         Ok(v)
+    }
+
+    pub(crate) fn loaded(&self) -> bool {
+        self.enc.lock().unwrap().is_some()
     }
 
     pub fn drop_encoder(&self) {

@@ -5,7 +5,12 @@
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
+use decklight_view::English;
 use serde_json::{Value, json};
+
+use crate::i18n;
+
+use super::Fail;
 
 use super::chat::{self, Event, Limits, Tools};
 use super::provider::{Provider, ProviderError};
@@ -48,17 +53,18 @@ pub struct Sent {
 
 /// A failed turn: the message and the action for the user. `user` is the stored question when there is one (Retry
 /// answers it again).
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 pub struct Failed {
-    pub message: String,
+    /// A11/A12: the sentence and its `{msg, args}` (the Ask screen renders the structure).
+    pub message: Fail,
     /// retry | replace_key | pick_model | switch_provider | new_chat | check_settings | none; the ws layer adds
     /// add_key (no key saved yet) and cancel (another answer is still running).
     pub action: &'static str,
     pub user: Option<String>,
 }
 
-fn failed(message: String, action: &'static str, user: Option<String>) -> Failed {
-    Failed { message, action, user }
+fn failed(message: impl Into<Fail>, action: &'static str, user: Option<String>) -> Failed {
+    Failed { message: message.into(), action, user }
 }
 
 /// "6 h", "25 min", "40 s".
@@ -90,41 +96,27 @@ fn is_about_images(msg: &str) -> bool {
 }
 
 /// A provider error as the message and action the user sees.
-pub fn explain(e: &ProviderError, provider: &str, max_wait: Duration) -> (String, &'static str) {
+pub fn explain(e: &ProviderError, provider: &str, max_wait: Duration) -> (English, &'static str) {
     match e {
-        ProviderError::Retryable { retry_after: Some(d), msg } if *d > max_wait => (
-            format!("{provider} limit reached: try again in {}, or switch to another provider or model ({msg})", span(*d)),
-            "switch_provider",
-        ),
-        ProviderError::Retryable { msg, .. } if is_offline(msg) => (
-            format!("Could not reach {provider}: no internet connection. Check Wi-Fi or mobile data, then try again ({msg})"),
-            "retry",
-        ),
-        ProviderError::Retryable { msg, .. } => (format!("{provider} did not answer after several tries ({msg}); try again"), "retry"),
-        ProviderError::Fatal { status: Some(401 | 403), msg } => {
-            (format!("{provider} rejected the key: replace it in Settings ({msg})"), "replace_key")
+        ProviderError::Retryable { retry_after: Some(d), msg } if *d > max_wait => {
+            (i18n::ask_limit_wait(provider, &span(*d), msg), "switch_provider")
         }
-        ProviderError::Fatal { status: Some(404), msg } => {
-            (format!("{provider} does not know this model: pick another one ({msg})"), "pick_model")
-        }
+        ProviderError::Retryable { msg, .. } if is_offline(msg) => (i18n::ask_offline(provider, msg), "retry"),
+        ProviderError::Retryable { msg, .. } => (i18n::ask_retry(provider, msg), "retry"),
+        ProviderError::Fatal { status: Some(401 | 403), msg } => (i18n::ask_rejected_key(provider, msg), "replace_key"),
+        ProviderError::Fatal { status: Some(404), msg } => (i18n::ask_unknown_model(provider, msg), "pick_model"),
         // Before the model rule: "This model's maximum context length is …" is about the chat's length.
-        ProviderError::Fatal { status: Some(_), msg } if is_too_long(msg) => (
-            format!("This chat is too long for the model: start a new chat or pick a model with a longer context ({msg})"),
-            "new_chat",
-        ),
+        ProviderError::Fatal { status: Some(_), msg } if is_too_long(msg) => (i18n::ask_too_long(msg), "new_chat"),
         // Before the model rule too: "this model does not support image input" is about the photo.
-        ProviderError::Fatal { status: Some(_), msg } if is_about_images(msg) => (
-            format!("{provider}'s model cannot read photos: pick a model that accepts images, or ask without the photo ({msg})"),
-            "pick_model",
-        ),
+        ProviderError::Fatal { status: Some(_), msg } if is_about_images(msg) => {
+            (i18n::ask_no_images(provider, msg), "pick_model")
+        }
         ProviderError::Fatal { status: Some(_), msg } if msg.to_lowercase().contains("model") => {
-            (format!("{provider} refused the model: pick another one ({msg})"), "pick_model")
+            (i18n::ask_refused_model(provider, msg), "pick_model")
         }
-        ProviderError::Fatal { status: Some(_), msg } => {
-            (format!("{provider} refused the request: check the provider settings ({msg})"), "check_settings")
-        }
-        ProviderError::Fatal { status: None, msg } => (format!("{msg}; try again"), "retry"),
-        ProviderError::Cancelled => ("Stopped.".into(), "none"),
+        ProviderError::Fatal { status: Some(_), msg } => (i18n::ask_refused(provider, msg), "check_settings"),
+        ProviderError::Fatal { status: None, msg } => (i18n::ask_fatal(msg), "retry"),
+        ProviderError::Cancelled => (i18n::ask_stopped(), "none"),
     }
 }
 
@@ -194,7 +186,7 @@ pub fn send(
         Input::New { parent, text, attach, meta } => {
             let text = text.trim();
             if text.is_empty() && attach.is_empty() {
-                return Err(failed("Type a question first.".into(), "none", None));
+                return Err(failed("Type a question first.", "none", None));
             }
             let parent = parent.map(str::to_string).or(chat.head.clone());
             let ids = store
@@ -205,7 +197,7 @@ pub fn send(
         Input::Again { user } => {
             let b = store.branch(chat_id, Some(user)).map_err(|e| failed(e, "none", None))?;
             if b.last().is_none_or(|r| r.role != "user") {
-                return Err(failed("Only a question can be answered again.".into(), "none", None));
+                return Err(failed("Only a question can be answered again.", "none", None));
             }
             store.set_head(chat_id, Some(user)).map_err(|e| failed(e, "retry", None))?;
             user.to_string()
@@ -254,7 +246,7 @@ pub fn send(
             meta["tokens"] = json!({"prompt": e.usage.prompt, "completion": e.usage.completion});
             let mut rows = e.partial.clone();
             complete_calls(&mut rows);
-            rows.push(json!({"error": message, "action": action}));
+            rows.push(json!({"error": message.text, "action": action}));
             // The failure is shown even if saving it fails; the save error then wins (the chat is in doubt).
             store.add_usage(chat_id, e.usage.prompt, e.usage.completion).map_err(|err| failed(err, "retry", Some(user.clone())))?;
             store.append(chat_id, Some(&user), &rows, &meta).map_err(|err| failed(err, "retry", Some(user.clone())))?;
