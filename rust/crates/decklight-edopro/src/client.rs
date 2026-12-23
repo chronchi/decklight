@@ -290,6 +290,10 @@ pub struct ClientConfig {
     /// Opponent to act: wait for their reported game clock + 30 s, at most this many seconds
     /// (a room's clock is ~3 min; the bot's search must never lose on time).
     pub clock_cap: Option<f64>,
+    /// Silence allowed between two duels of a match (at least `timeout`). Our deck goes out at once and the server
+    /// is then silent until the opponent is done changing theirs (Multirole: 185 s in a match made by its match
+    /// service, no limit in other rooms). Ends at the next duel's `MSG_START`.
+    pub side_timeout: Duration,
     pub record_dir: PathBuf,
     /// Write `<record>.stream.jsonl.gz` (the Python client's frame log: the header plus `{t, dir, proto, hex}`),
     /// which the audit scripts read.
@@ -317,6 +321,7 @@ impl Default for ClientConfig {
             timeout: Duration::from_secs(30),
             lobby_timeout: None,
             clock_cap: None,
+            side_timeout: Duration::from_secs(300),
             record_dir: PathBuf::from(DEFAULT_RECORD_DIR),
             stream_record: false,
             create: None,
@@ -949,6 +954,9 @@ impl<'e> ClientSession<'e> {
                         }
                         let t = f.payload[0] as u32;
                         if t == C::MSG_START {
+                            if let Some(sock) = self.sock.as_ref() {
+                                let _ = sock.set_read_timeout(Some(self.cfg.timeout)); // the siding limit ends here
+                            }
                             // A new duel of the match: its own `games[]` entry and turn count start here (the
                             // server announces the later duels with `STOC_DUEL_START` + a fresh `MSG_START`, not
                             // with `STOC_DUEL_END`; plan §7.1, B2-2).
@@ -1152,6 +1160,9 @@ impl<'e> ClientSession<'e> {
                         {
                             self.alert(&e);
                             return TIMEOUT;
+                        }
+                        if let Some(sock) = self.sock.as_ref() {
+                            let _ = sock.set_read_timeout(Some(self.cfg.timeout.max(self.cfg.side_timeout)));
                         }
                     }
                     STOC_DUEL_END => {

@@ -21,6 +21,7 @@ from decklight.edopro import protocol as P
 from decklight.edopro.bot import RandomBot
 from decklight.edopro.client import OK, TIMEOUT, ClientSession, DecisionOnlyView
 from decklight.edopro.host import DuelHost
+from decklight.engine import constants as C
 from decklight.engine.duel import DuelConfig, Engine
 from decklight.engine.env import PyEnv
 from decklight.play.agents import RandomAgent
@@ -306,6 +307,51 @@ def test_timeout_when_server_stays_silent():
     )
     assert session.run() == TIMEOUT
     srv.close()
+
+
+def _siding_match(tmp_path, side_s: float, side_timeout_s: float, last_s: float = 0.0) -> tuple[int, ClientSession]:
+    """Two duels against a scripted server: the opponent changes their deck for `side_s`, then thinks for `last_s`."""
+    start, win = bytes([C.MSG_START, 0]) + bytes(20), bytes([C.MSG_WIN, 1, 0])
+    ours, server = socket.socketpair()
+
+    def play():
+        for proto, payload in ((P.STOC_GAME_MSG, start), (P.STOC_GAME_MSG, win), (P.STOC_CHANGE_SIDE, b""),
+                               (P.STOC_DUEL_START, b"")):  # our deck is accepted at once
+            server.sendall(P.pack_frame(proto, payload))
+        for wait, proto, payload in ((side_s, P.STOC_GAME_MSG, start), (last_s, P.STOC_GAME_MSG, win),
+                                     (0.0, P.STOC_DUEL_END, b"")):
+            threading.Event().wait(wait)
+            try:
+                server.sendall(P.pack_frame(proto, payload))
+            except OSError:
+                return  # the client left
+
+    session = ClientSession(
+        "127.0.0.1", 1, "siding", ([89631139] * 40, [], []), RandomAgent(0),
+        view_factory=lambda seat, codes: DecisionOnlyView(seat, codes, cards={}),
+        timeout_s=0.5, side_timeout_s=side_timeout_s, record_dir=tmp_path,
+    )
+    session.sock = ours
+    thread = threading.Thread(target=play, daemon=True)
+    thread.start()
+    code = session._duel([])
+    session.close()
+    thread.join(10)
+    server.close()
+    return code, session
+
+
+def test_client_waits_while_the_opponent_changes_their_deck(tmp_path):
+    code, session = _siding_match(tmp_path, side_s=1.5, side_timeout_s=10.0)
+    assert code == OK, session.record.alerts
+    assert len(session.record.games) == 2
+
+
+def test_siding_limit_ends_the_wait_and_does_not_reach_the_next_duel(tmp_path):
+    code, session = _siding_match(tmp_path, side_s=3.0, side_timeout_s=1.0)
+    assert code == TIMEOUT and len(session.record.games) == 1
+    code, session = _siding_match(tmp_path, side_s=0.0, side_timeout_s=10.0, last_s=3.0)
+    assert code == TIMEOUT and len(session.record.games) == 1
 
 
 def test_decision_only_view_singletons():
