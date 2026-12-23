@@ -128,7 +128,7 @@ pub fn loc_id(location: u32) -> i32 {
 
 // ------------------------------------------------------------------ hand memory
 
-fn source_public(from_loc: u32, from_pos: u32) -> bool {
+pub fn source_public(from_loc: u32, from_pos: u32) -> bool {
     if from_loc & C::LOCATION_OVERLAY != 0 {
         return true;
     }

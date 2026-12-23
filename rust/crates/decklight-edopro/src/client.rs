@@ -23,6 +23,7 @@ use ygoenv_sys::{Decision, Engine};
 
 use crate::agent::{Agent, StreamAgent};
 use crate::log::PacketLog;
+use crate::match_memory::MatchMemory;
 use crate::protocol::{
     self, CTOS_CREATE_GAME, CTOS_HAND_RESULT, CTOS_HS_READY, CTOS_HS_START, CTOS_JOIN_GAME,
     CTOS_PLAYER_INFO, CTOS_REMATCH_RESPONSE, CTOS_RESPONSE, CTOS_TIME_CONFIRM, CTOS_TP_RESULT,
@@ -78,6 +79,8 @@ pub struct DuelRecord {
     pub chat: Vec<Value>,
     /// File name of the session's frame log (`<record>.stream.jsonl.gz`).
     pub stream: Option<String>,
+    /// Each duel's result and the opponent's cards it revealed.
+    pub match_memory: MatchMemory,
 }
 
 impl DuelRecord {
@@ -105,6 +108,7 @@ impl DuelRecord {
             "turns": self.turns,
             "games": self.games,
             "chat": self.chat,
+            "match_memory": self.match_memory.to_json(),
         });
         if let Some(s) = &self.stream {
             v["stream"] = json!(s);
@@ -982,6 +986,7 @@ impl<'e> ClientSession<'e> {
                                     DuelView::Stream(v)
                                 }
                             });
+                            self.record.match_memory.note(&f.payload, None);
                             if let SeatAgent::Stream(a) = &mut self.agent {
                                 if let Err(e) = a.begin(seat, &self.main, &self.extra, &f.payload) {
                                     self.alert(&e);
@@ -1018,6 +1023,8 @@ impl<'e> ClientSession<'e> {
                             ));
                             return TIMEOUT;
                         }
+                        let state = self.view.as_ref().and_then(|v| v.stream()).map(|v| &v.state);
+                        self.record.match_memory.note(&f.payload, state);
                         if let Err(e) = self.agent_fed(&f.payload) {
                             self.alert(&e);
                             return TIMEOUT;
