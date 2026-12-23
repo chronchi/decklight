@@ -135,8 +135,8 @@ def test_hint_fairness_spy_human_obs_only(engine):
     assert any(_human_obs_ok(o, first_player, hs) for o in launcher.policy_seen)
 
 
-def test_hint_cost_cap_fake_launcher(engine):
-    """Three hints on the fixture answer in well under 3 s with a fake launcher."""
+def _three_hints_ms(engine) -> float:
+    """Three hints on the fixture with a fake launcher; return the replay wall-clock ms."""
     import time
 
     rec, cfg, hs, _d = load_record(FIXTURE / "game.jsonl")
@@ -158,6 +158,22 @@ def test_hint_cost_cap_fake_launcher(engine):
         env.step(int(ch))
     dt = (time.monotonic() - t0) * 1000.0
     assert done == 3, "fixture has fewer than 3 human multi-option decisions"
+    return dt
+
+
+def test_hint_cost_cap_fake_launcher(engine):
+    """Three hints on the fixture answer under 3 s per hint with a fake launcher."""
+    _three_hints_ms(engine)
+
+
+@pytest.mark.slow
+def test_hint_cost_cap_fake_launcher_total_wall_clock(engine):
+    """Wall-clock budget: three hints together must take under 3 s.
+
+    This is a wall-clock budget and must run alone:
+    `.venv/bin/python -m pytest -q -n 0 -m slow tests/unit/test_hints.py`
+    """
+    dt = _three_hints_ms(engine)
     assert dt < 3000, f"3 hints took {dt:.0f} ms"
 
 

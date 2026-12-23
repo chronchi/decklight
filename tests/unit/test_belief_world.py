@@ -1134,9 +1134,11 @@ def _cut_after(items: list, i: int) -> int:
 def _adopt(items: list, init: dict, cut: int, cfg, core: str) -> dict:
     from decklight.search.belief_world import BeliefAdopt
 
+    # timeout_s guards against a hang, it is not a speed check: 5 s timed out (5.56 s) under the 16-file
+    # parallel fresh-clone run (runs/fresh-clone-20261222-1752).
     return BeliefAdopt().world({"mode": "world", "viewer": 0, "items": items, "init": init, "cut": cut,
                                 "completion": {"main": list(cfg.deck1.main), "extra": list(cfg.deck1.extra)},
-                                "timeout_s": 5.0, "core": core})
+                                "timeout_s": 30.0, "core": core})
 
 
 def test_standard_core_stream_tolerates_only_what_a_client_cannot_see(cpp_full_stream):

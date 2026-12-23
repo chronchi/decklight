@@ -25,8 +25,9 @@ the app loads it from YGOPRODeck when shown, or not at all if you turn it off.
    cd decklight
    scripts/release/fetch_release.sh
    ```
-   The script also installs the Linux core libraries and the public opponent-deck prior from the `decklight-serve`
-   asset, so the desktop install ships the playing bot; a checkout that already has them is left unchanged.
+   The script also installs the Linux core libraries, the card-text tables and the public opponent-deck prior from
+   the `decklight-serve` asset, so the desktop install ships the playing bot and Portuguese card text; a checkout that
+   already has them is left unchanged.
 3. Build and install the app for your user (no sudo):
    ```bash
    rust/app/install_linux.sh

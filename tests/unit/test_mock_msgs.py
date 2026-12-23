@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 MOCK = ROOT / "web" / "mock"
@@ -30,7 +33,7 @@ def walk(value):
 
 
 def test_every_frame_file_exists():
-    assert len(FRAMES) == 41
+    assert len(FRAMES) == 45
 
 
 def test_rewriter_adds_no_duplicate_keys():
@@ -52,6 +55,8 @@ def test_rewriter_adds_no_duplicate_keys():
 
 
 def test_rewriter_is_idempotent():
+    if not shutil.which("node"):
+        pytest.skip("node is not installed: mock_msgs.py renders the catalog with node")
     proc = subprocess.run([sys.executable, str(SCRIPT), "--check"], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr + proc.stdout
 
@@ -166,6 +171,8 @@ def test_every_review_slot_renders_to_its_label():
 
 
 def test_rewriter_turns_old_wording_into_the_catalog(tmp_path):
+    if not shutil.which("node"):
+        pytest.skip("node is not installed: mock_msgs.py renders the catalog with node")
     frame = {
         "t": "state",
         "view": {"phase": "main1", "you": {}, "bot": {}},

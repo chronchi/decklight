@@ -5,10 +5,11 @@
 # Usage: bash scripts/release/fetch_release.sh [TAG] [options]
 #   TAG default v0.4.0.
 #   --file PATH        local models tarball (offline / test), instead of the download
-#   --serve-file PATH  local server tarball (offline / test; it carries the Linux core libraries and the prior)
+#   --serve-file PATH  local server tarball (offline / test; it carries the Linux core libraries, the card-text
+#                      tables and the prior)
 #   --root DIR         install into DIR instead of the repo root
-#   --no-core          do not fetch or install the server tarball: skips both the Linux core libraries and the
-#                      opponent-deck prior unit (the release ships no card-data update asset)
+#   --no-core          do not fetch or install the server tarball: skips the Linux core libraries, the card-text
+#                      tables and the opponent-deck prior unit (the release ships no card-data update asset)
 #   --force            overwrite a file or prior unit whose content differs
 #   Per file: an existing destination with the same sha256 is skipped; a different sha is refused without --force.
 #   The prior unit is extracted from the verified serve tarball, validated, and replaces
@@ -125,6 +126,27 @@ if [ "$DO_CORE" -eq 1 ]; then
     fi
     install_member "$SERVE" "$member" "$DEST/build/rust/$lib"
   done
+
+  # The locale card-text tables (`data/cache/app/locale/<tag>/texts.cdb`) also ship inside the serve tarball.
+  LOCALE_PTBR=0
+  while IFS= read -r raw_member; do
+    member="${raw_member#./}"
+    case "$member" in
+      data/cache/app/locale/*/texts.cdb)
+        tag="${member#data/cache/app/locale/}"
+        tag="${tag%/texts.cdb}"
+        if [ -z "$tag" ] || [ "$tag" = "." ] || [ "$tag" = ".." ] || [ "${tag#*/}" != "$tag" ]; then
+          continue
+        fi
+        install_member "$SERVE" "$raw_member" "$DEST/$member"
+        if [ "$tag" = "pt-BR" ]; then LOCALE_PTBR=1; fi
+        ;;
+    esac
+  done < "$TMP/serve.members"
+  if [ "$LOCALE_PTBR" -ne 1 ]; then
+    echo "fetch_release: $SERVE_NAME has no data/cache/app/locale/pt-BR/texts.cdb" >&2
+    exit 1
+  fi
 
   # The stock opponent-deck prior ships inside the checksum-verified serve tarball. Extract and validate it
   # into a temporary directory before touching any existing destination.

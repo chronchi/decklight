@@ -134,7 +134,10 @@ def locale_text_files() -> list[str]:
     d = ROOT / LOCALE_DIR
     found = sorted(p.relative_to(ROOT).as_posix() for p in d.glob("*/texts.cdb")) if d.is_dir() else []
     if not any(f.startswith(f"{LOCALE_DIR}/pt-BR/") for f in found):
-        die(f"missing {LOCALE_DIR}/pt-BR/texts.cdb: run scripts/app/build_card_text.py --lang pt-BR")
+        die(
+            f"missing {LOCALE_DIR}/pt-BR/texts.cdb: run scripts/release/fetch_release.sh (the decklight-serve "
+            "asset carries it) or build it with scripts/app/build_card_text.py --lang pt-BR"
+        )
     return found
 
 
