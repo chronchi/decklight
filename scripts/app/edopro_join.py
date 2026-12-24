@@ -95,6 +95,8 @@ def build_parser(kv: dict) -> argparse.ArgumentParser:
                     help="seconds of lobby silence before leaving (an idle room host); default: --timeout")
     ap.add_argument("--clock-cap", type=float, default=None,
                     help="opponent to act: wait for their game clock + 30 s, at most this many s (default: --timeout only)")
+    ap.add_argument("--side-timeout", type=float, default=300.0,
+                    help="seconds of silence allowed between two duels of a match, while the opponent changes their deck")
     ap.add_argument("--debug", action="store_true", default=bool(kv.get("debug", False)))
     ap.add_argument("--serve", type=int, default=None, metavar="PORT")
     ap.add_argument("--stale-cards-ok", action="store_true",
@@ -211,7 +213,7 @@ def run_duel(args, catalog: dict | None = None) -> int:
             {"main": list(deck.main), "extra": list(deck.extra)}, engine.cards, seat=seat),
         proto=proto, password=args.password or "", gameid=args.roomid,
         hand=args.hand or 0, timeout_s=args.timeout, lobby_timeout_s=args.lobby_timeout, record_dir=args.record_dir,
-        clock_cap_s=args.clock_cap,
+        clock_cap_s=args.clock_cap, side_timeout_s=args.side_timeout,
     )
     if isinstance(agent, arms.ArmedAgent):
         agent.response_counter = lambda: session.record.n_responses
@@ -266,7 +268,7 @@ class ServeState:
                               ("version", "Version"), ("hand", "Hand")):
                 if q.get(key) not in (None, ""):
                     argv.append(f"{flag}={q[key]}")
-            for flag in ("agent", "ckpt", "emb", "device", "record-dir", "timeout",
+            for flag in ("agent", "ckpt", "emb", "device", "record-dir", "timeout", "side-timeout",
                          "pro-version", "client-version"):
                 val = getattr(self.args, flag.replace("-", "_"))
                 if val not in (None, ""):

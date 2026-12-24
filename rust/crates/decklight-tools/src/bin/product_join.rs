@@ -16,7 +16,7 @@
 //!
 //!   product_join --deck decks/pool/blue-eyes.ydk --host eu.projectignis.org --port 7911 --roomid N \
 //!                [--name NAME] [--password P] [--hand 1..3] [--timeout 30] [--lobby-timeout 15] \
-//!                [--clock-cap 900] [--think 0.8,2.5] [--record-dir DIR] [--seed S] \
+//!                [--side-timeout 300] [--clock-cap 900] [--think 0.8,2.5] [--record-dir DIR] [--seed S] \
 //!                [--onnx DIR] [--s1-table PATH | --no-s1] --opp-deck-prior DIRS \
 //!                [--belief-timeout 2] [--belief-stop-first-fail 1] [--belief-permuted 0|1] \
 //!                [--search-budget 120] [--max-searches 0] [--conf-skip 0.9] [--out FILE.jsonl] \
@@ -627,6 +627,11 @@ fn main() {
                 cfg.lobby_timeout = Some(Duration::from_secs_f64(
                     need().parse().unwrap_or_else(|_| die("--lobby-timeout")),
                 ))
+            }
+            "--side-timeout" => {
+                cfg.side_timeout = Duration::from_secs_f64(
+                    need().parse().unwrap_or_else(|_| die("--side-timeout")),
+                )
             }
             "--clock-cap" => cfg.clock_cap = Some(need().parse().unwrap_or_else(|_| die("--clock-cap"))),
             "--record-dir" => cfg.record_dir = PathBuf::from(need()),

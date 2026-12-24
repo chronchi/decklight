@@ -87,6 +87,9 @@ fn main() -> std::process::ExitCode {
             "--room-notes" => cfg.room_notes = need(),
             "--hand" => cfg.hand = need().parse().unwrap_or_else(|_| die("--hand")),
             "--timeout" => cfg.timeout = Duration::from_secs_f64(need().parse().unwrap_or_else(|_| die("--timeout"))),
+            "--side-timeout" => {
+                cfg.side_timeout = Duration::from_secs_f64(need().parse().unwrap_or_else(|_| die("--side-timeout")))
+            }
             "--record-dir" => cfg.record_dir = PathBuf::from(need()),
             "--packet-log" => cfg.packet_log = Some(PathBuf::from(need())),
             "--agent" => {

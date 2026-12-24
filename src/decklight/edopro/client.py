@@ -261,11 +261,15 @@ class ClientSession:
         lobby_timeout_s: float | None = None,  # silence allowed before the duel starts (None: timeout_s)
         clock_cap_s: float | None = None,  # opponent to act: wait their clock + 30 s, at most this (None: timeout_s only)
         surrender_at: int | None = None,  # surrender (CTOS_SURRENDER) instead of the decision after this many responses
+        side_timeout_s: float = 300.0,  # silence allowed between two duels of a match (the opponent changes their deck)
     ) -> None:
         # Rooms with a game clock: while the server reports the opponent's clock (STOC_TIME_LIMIT), silence is allowed
         # until their last reported clock runs out + 30 s, capped (rooms with ~12 h clocks). Before the first report
-        # (lobby, siding) the stall limit applies.
+        # (lobby) the stall limit applies.
         self.clock_cap_s = clock_cap_s
+        # Our deck goes out at once and the server is then silent until the opponent is done (Multirole: 185 s in a
+        # match made by its match service, no limit in other rooms), so siding has its own limit, up to MSG_START.
+        self.side_timeout_s = side_timeout_s
         self.surrender_at = surrender_at
         self.surrendered = False
         self.lobby_timeout_s = lobby_timeout_s
@@ -629,6 +633,8 @@ class ClientSession:
                         continue
                     t = payload[0]
                     if t == C.MSG_START:
+                        if self.sock is not None:
+                            self.sock.settimeout(self.timeout_s)  # the siding limit ends here
                         self._duels = getattr(self, "_duels", 0) + 1
                         seat = payload[1] & 0xF if len(payload) >= 2 else seat
                         self.record.seat = seat
@@ -707,6 +713,8 @@ class ClientSession:
                 elif proto == P.STOC_CHANGE_SIDE:
                     # Match siding: resend the same deck.
                     self.send(P.CTOS_UPDATE_DECK, P.pack_update_deck(self.main, self.extra, self.side))
+                    if self.sock is not None:
+                        self.sock.settimeout(max(self.timeout_s, self.side_timeout_s))
                 elif proto == P.STOC_DUEL_END:
                     self.record.duel_end = True
                     if view is not None and view.winner is not None:

@@ -10,7 +10,7 @@ use decklight_cards::{CardData, Deck, build_engine, default_cdbs, index_scripts,
 use decklight_core::constants as C;
 use decklight_core::messages as M;
 use decklight_edopro::agent::{Agent, StreamBot};
-use decklight_edopro::client::{BAD_ARGS, ClientConfig, ClientSession, TIMEOUT};
+use decklight_edopro::client::{BAD_ARGS, ClientConfig, ClientSession, OK, TIMEOUT};
 use decklight_edopro::host::{
     AgentKind, DuelHost, HostConfig, MAX_FRAME_PAYLOAD, replay_frames,
 };
@@ -373,6 +373,65 @@ fn client_ends_on_a_malformed_select_from_the_server() {
     assert_eq!(code, TIMEOUT);
     assert!(s.record.alerts.iter().any(|a| a.contains("cannot build a decision")), "{:?}", s.record.alerts);
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Two duels against a scripted server: the opponent changes their deck for `side`, then thinks for `last`.
+fn siding_match(tag: &str, side: Duration, side_timeout: Duration, last: Duration) -> (i32, usize) {
+    let (port, server) = fake_server(move |s, r| {
+        s.write_all(&P::pack_frame(P::STOC_HS_PLAYER_ENTER, &P::pack_hs_player_enter("srv", 0))).unwrap();
+        s.write_all(&P::pack_frame(P::STOC_JOIN_GAME, &P::HostInfo::default().pack())).unwrap();
+        s.write_all(&P::pack_frame(P::STOC_TYPE_CHANGE, &[0x10])).unwrap();
+        let mut buf = [0u8; 4096];
+        'ready: loop {
+            match s.read(&mut buf) {
+                Ok(0) | Err(_) => return,
+                Ok(n) => {
+                    if r.feed(&buf[..n]).unwrap_or_default().iter().any(|f| f.proto == P::CTOS_HS_READY) {
+                        break 'ready;
+                    }
+                }
+            }
+        }
+        let start = P::pack_frame(P::STOC_GAME_MSG, &P::build_start(8000, 40, 0, 40, 0, 0));
+        let win = P::pack_frame(P::STOC_GAME_MSG, &[C::MSG_WIN as u8, 1, 0]);
+        let duel_start = P::pack_frame(P::STOC_DUEL_START, &[]);
+        // The second DUEL_START: our deck is accepted at once.
+        for frame in [&duel_start, &start, &win, &P::pack_frame(P::STOC_CHANGE_SIDE, &[]), &duel_start] {
+            s.write_all(frame).unwrap();
+        }
+        for (wait, frame) in [(side, start), (last, win), (Duration::ZERO, P::pack_frame(P::STOC_DUEL_END, &[]))] {
+            std::thread::sleep(wait);
+            if s.write_all(&frame).is_err() {
+                return; // the client left
+            }
+        }
+        // Read until the client closes, so that a reset does not discard the last frames.
+        while matches!(s.read(&mut buf), Ok(n) if n > 0) {}
+    });
+    let root = temp_dir(tag);
+    let engine: &'static Engine = Box::leak(Box::new(Engine::new()));
+    let cards: &'static BTreeMap<u32, CardData> = Box::leak(Box::new(BTreeMap::new()));
+    let cfg = ClientConfig {
+        port,
+        record_dir: root.to_path_buf(),
+        timeout: Duration::from_millis(500),
+        side_timeout,
+        ..ClientConfig::default()
+    };
+    let mut s = ClientSession::new(engine, cards, cfg, vec![], vec![], vec![], Box::new(StreamBot::new(1)));
+    let code = s.run();
+    server.join().unwrap();
+    let _ = std::fs::remove_dir_all(&root);
+    (code, s.record.games.len())
+}
+
+#[test]
+fn client_waits_while_the_opponent_changes_their_deck() {
+    let ms = Duration::from_millis;
+    assert_eq!(siding_match("side-wait", ms(1500), ms(10_000), ms(0)), (OK, 2));
+    // The siding limit ends the wait, and it does not reach the next duel.
+    assert_eq!(siding_match("side-limit", ms(3000), ms(1000), ms(0)), (TIMEOUT, 1));
+    assert_eq!(siding_match("side-next", ms(0), ms(10_000), ms(3000)), (TIMEOUT, 1));
 }
 
 #[test]
