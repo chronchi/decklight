@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from decklight.edopro import protocol as P
+from decklight.edopro.match_memory import MatchMemory
 from decklight.engine import constants as C
 from decklight.engine import messages as M
 from decklight.engine.actions import make_decision
@@ -270,6 +271,7 @@ class ClientSession:
         # Our deck goes out at once and the server is then silent until the opponent is done (Multirole: 185 s in a
         # match made by its match service, no limit in other rooms), so siding has its own limit, up to MSG_START.
         self.side_timeout_s = side_timeout_s
+        self.memory = MatchMemory()  # each duel's result and the opponent's cards it revealed
         self.surrender_at = surrender_at
         self.surrendered = False
         self.lobby_timeout_s = lobby_timeout_s
@@ -447,6 +449,7 @@ class ClientSession:
             rec = dict(self.record.__dict__)
             if isinstance(rec["winner"], tuple):
                 rec["winner"] = list(rec["winner"])
+            rec["match_memory"] = self.memory.to_json()
             rec["stream"] = self._save_stream(path.with_suffix(".stream.jsonl.gz"))
             path.write_text(json.dumps(rec, indent=1, default=str) + "\n")
         except OSError as e:
@@ -640,6 +643,7 @@ class ClientSession:
                         self.record.seat = seat
                         view = self.view_factory(seat if seat is not None else 0, self.full_deck)
                         view.feed(payload)  # deck and extra counts: without it the opponent's deck read 0 all duel
+                        self.memory.note(payload)
                         continue
                     if t == C.MSG_RETRY:
                         self.record.retries += 1
@@ -653,6 +657,7 @@ class ClientSession:
                         self._win_reason = payload[2]  # StreamView keeps only the winner
                     self._note_event(t, payload)
                     view.feed(payload)
+                    self.memory.note(payload, getattr(view, "state", None))
                     self.live.message(t, payload, seat, view)
                     while True:
                         auto = view.take_auto()
